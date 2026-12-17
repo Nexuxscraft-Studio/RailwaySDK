@@ -1,0 +1,4 @@
+# Project configuration (loaded by Codex when the repository is trusted).
+# No model, approval or sandbox overrides.
+[agents]
+max_concurrent_threads_per_session = 3

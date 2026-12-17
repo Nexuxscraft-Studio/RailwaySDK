@@ -1,0 +1,36 @@
+# Unreal generated outputs (root and plugins)
+**/Binaries/
+**/DerivedDataCache/
+**/Intermediate/
+**/Saved/
+**/.vs/
+*.sln
+*.suo
+*.user
+*.VC.db
+*.VC.opendb
+*.opensdf
+*.sdf
+*.ipch
+*.pdb
+*.obj
+*.pch
+*.log
+
+# Native build/test output
+/build/
+/out/
+CMakeUserPresets.json
+
+# Local editor/tool config, credentials
+.idea/
+.vscode/
+.claude/settings.local.json
+CLAUDE.local.md
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
+Thumbs.db
