@@ -1,0 +1,80 @@
+# RailwaySDK architecture V1.6
+
+Status: agreed direction and proposed interfaces, not an implementation inventory. UE 5.9 is the chosen target; verify the installed patch version, compiler and optional plugin compatibility before compiling.
+
+## System boundaries
+
+```mermaid
+flowchart TD
+    H["HSBSimulator: Selketalbahn + T1"] --> API["C++ API / optional Blueprints / Data Assets"]
+    API --> SDK["RailwaySDK reusable UE plugin"]
+    E["RailwayEditor: route, track, ranges, graphs"] --> SDK
+    SDK --> T["Track + Rendering"]
+    SDK --> P["Physics + Vehicle + Controls"]
+    SDK --> G["Geo"]
+    SDK --> D["Definitions"]
+    SDK --> A["Audio"]
+    T --> C["RailwayCore: SI, clock, math, IDs, contracts"]
+    P --> C
+    G --> C
+    D --> C
+    A --> C
+    SDK --> UE["Unreal Engine 5 integration"]
+```
+
+Root RailwaySDK.uproject is a development/test host. Reusable implementation belongs in Plugins/RailwaySDK. The HSB Simulator is a separate repository/project; routes and vehicles can be content or C++ extension plugins. Runtime must not depend on editor modules. Native core should have a standalone CMake/test path where practical. Actual module split can be introduced incrementally; listed modules are ownership domains, not instructions to generate empty modules now.
+
+| Domain | Responsibility |
+|---|---|
+| RailwayCore | SI units, math, simulation time/fixed step, IDs, contracts, logging and tests |
+| RailwayDefinitions | Versioned definitions, Primary Data Asset adapters, discovery and validation |
+| RailwayTrack | Own geometry, network topology, routes through turnouts, track rules and ranges |
+| RailwayRendering | Rails, sleepers, ballast, procedural turnout rendering, instancing, LOD |
+| RailwayPhysics | Traction, resistance, brakes, adhesion, grade, vehicle dynamics and coupled solvers |
+| RailwayVehicle | Vehicle composition, powertrain, brake, suspension, couplings, control/state interface |
+| RailwayGeo | CRS/vertical datum, transformations, DEM/LiDAR/KML imports, optional Cesium |
+| RailwayAudio | State-driven MetaSounds, RPM/load, rail joints, squeal and brake audio |
+| RailwayEditor | UE editor tools, route wizard, track laying, network editing, validation/debuggers |
+| RailwayMarkers / RailwayMap | Secondary: track ranges and 2D route map; initially may live in Track/Editor |
+| RailwayInput / RailwayControls | Later: Enhanced Input integration, switches, levers, interlocks and state mapping |
+
+## Track and routes
+
+Own mathematical geometry: lines, circular arcs, clothoids, grade/vertical curves and cant; evaluate distance along the track with explicit frames and continuous connections. Network nodes, segment IDs, turnout paths, and switch state are authoritative. UE splines may serve as previews only. Build meshes from the same geometry used by physics, map and audio. Procedural turnouts require compatible geometry and validated paths, not arbitrary parameters or fixed premade switches. Support stock rails, blades, frog/check rails and sleeper/fastener assets as development proceeds.
+
+TrackDefinition describes reusable visual/technical profile and material characteristics. TrackRuleDefinition describes operational rules (e.g. speed by direction/interval); it does not clamp train velocity. Track segments refer to both. Use stable network references; topology edits must validate or remap dependent markers. Meterspur (1000 mm) is the first test gauge, not a hardcoded engine-wide limit.
+
+## Route Creation Wizard and georeferencing
+
+Before creating a route level, collect name/ID, geographical origin latitude/longitude, origin elevation and vertical datum, projected CRS, world heading/axis convention, and optional World Partition/Cesium settings. Produce a map, RouteDefinition, GeoDefinition and initial network with a single authoritative transform. Geographic origin, operational route start and player spawn are separate. Protect established origins from accidental edits; migration must transform dependent data coherently.
+
+Start with scale 1:1, DGM/DEM and LiDAR near corridor, KML as approximate reference, optional distant terrain via Cesium. ETRS89/UTM and DHHN2016/NHN are candidates for the German route; choose the correct zone and transformation for source data and verify accuracy. Treat ellipsoidal vs orthometric heights explicitly, along with projection/curvature and axis handedness. Convert SI to UE centimetres at the boundary. Cesium remains optional until compatibility and data licensing are verified.
+
+## Definitions and editor authoring
+
+Use typed UE Primary Data Assets for major reusable definitions, and stable references or appropriate subobjects for instances. Runtime data must be usable without editor dependencies.
+
+- RouteDefinition: metadata, map, GeoDefinition, network, default rules, station references.
+- GeoDefinition, TrackDefinition, TrackRuleDefinition, TrackNetworkDefinition, TurnoutDefinition.
+- StationDefinition: stable station ID, localized name, type/operational roles, route/location, optional bounds and platform references.
+- PlatformDefinition: reusable 3D assets, start/middle/end components, dimensions, snap anchor, default top height over rail and lateral offset, placement policy. PlatformMarker: track range, side, station and optional asset reference. StopMarker: position/direction and stopping constraints.
+- VehicleDefinition: stable ID, models, physical properties, system/physics graph references, cabs and audio. EngineDefinition, TransmissionDefinition, BrakeDefinition, wheelset/bogie, suspension and coupling definitions as required.
+- Later: CabDefinition, ControlDefinition, InputDefinition, InstrumentDefinition, InteractionDefinition, ElectricalDefinition, AudioDefinition, AnimationDefinition; passenger/scenario/timetable/signalling definitions only when those systems enter scope.
+
+Editor design inspired by TSW's workflow, not copied proprietary code/assets. Route Map generated from the shared track network, dark schematic view, layers and selection/camera navigation, later live trains. Network Edit Mode / Edit Ranges selects start/end along one or multiple connected segments. Mark platforms, sidings, destinations, stops and other zones independently of 3D meshes. Reuse TrackRule as the authoritative source for speed restrictions rather than duplicate speed data.
+
+Platform placement: select a PlatformDefinition from a range; auto-align with track geometry. A defined top-edge snap anchor and default height (e.g. 22 cm as an illustrative value, not verified HSB data) determine the model's vertical placement, not vertical scaling. Preserve original width/height and scale; distinguish rigid repeated segments from explicitly deformable components. Validate clearances in curves, handle grade without blindly inheriting cant, and update generated placements on geometry edits. Support manual visual models and marker-only platforms. Later generalize to track attachments.
+
+## Physics and vehicle systems
+
+Own C++ railway physics; UE is the host, not the authority for traction/braking. Start with a simple longitudinal test vehicle before adding complex powertrains. Fixed timestep independent of rendering, explicit state, numerical/energy checks and tests. Physics Graph describes physical topology; a validator/compiler constructs a runtime representation resolved by coupled solvers, not a one-direction Blueprint execution graph. Physical ports should model conjugate quantities and feedback (torque/angular velocity, force/velocity, pressure/flow, voltage/current, thermal quantities). Control and telemetry ports are distinct. Solver design and time step remain open until validated. C++ custom nodes must remain possible. Visual editor and live debugging follow the runtime/API.
+
+Controls: Enhanced Input and interactive cab objects map to typed commands; stateful buttons, switches, detented/continuous levers and interlocks drive system state, not direct arbitrary force/velocity changes. Instruments, animations and MetaSounds consume typed telemetry. Keep custom C++ extensions and optional Blueprints. Separate system/control graph from physical solver as appropriate; avoid duplicating native UE animation/audio graphs.
+
+## Deferred operations
+
+AI trains, timetable, signalling, dispatcher, passenger and scenario systems are later scope. Preserve extension points through stable track/station/vehicle identities and interfaces, but do not build speculative frameworks during foundation.
+
+## First reference content
+
+HSB Simulator: Selketalbahn and historic T1 (GHE 187 001). Realistic physics and original sounds are priorities. Technical data, gear ratios, brake behavior, dimensions, track rules and recordings require source validation and licensing; examples are not measurements. Start on synthetic test track before real-world terrain. No third-party IP or assets are assumed available.

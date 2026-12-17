@@ -1,0 +1,20 @@
+# RailwaySDK roadmap
+
+The owner approves scope. This is the proposed first ten builds; each build must have evidence before completion. Architecture V1.6 is a long-term target, not a request to implement all modules now.
+
+| Build | Scope | Acceptance gate |
+|---|---|---|
+| 001 Foundation | Repo, shared agent rules, blank C++ UE host, plugin skeleton, RailwayCore | Project opens; native/editor target builds; core SI/time/logging smoke tests; documentation and evidence |
+| 002 Definitions | Minimal typed definitions/registration/validation, stable IDs | Load a test definition, reject invalid data; tests |
+| 003 Geometry | Own straight/arc/transition and grade geometry foundations | Numerical position/tangent/length tests and continuity |
+| 004 Rendering | Basic procedural rails and instanced sleepers | Visible synthetic track; geometry agreement |
+| 005 Track editor | Basic own track placement and editing | Create/edit/save/reload test track |
+| 006 Network and rules | Topology, directed traversal, segment rules | Connectivity, rule interval and persistence tests |
+| 007 Turnouts | First validated procedural turnout and traversal paths | Both paths traversable, switch state and mesh checks |
+| 008 Geo and route wizard | Route origin, height, heading, map/definition creation; geodata transform foundations | Reference coordinate and round-trip tests; editor creates empty georeferenced route |
+| 009 Physics | Fixed-step longitudinal vehicle, resistance, grade, traction and braking | Analytic/reference tests, stable integration |
+| 010 Driving prototype | Basic test vehicle on synthetic meterspur track | Drive, brake, traverse and reproduce recorded tests |
+
+Priorities beyond the first playable prototype: realistic vehicle models (T1), original/state-driven audio, terrain imports and small real route section; then secondary features such as track ranges/stations/platform snapping and route map, visual physics graphs and cab authoring. Physical node/runtime and control APIs evolve with real needs, not speculative graph UIs. AI, timetable, signalling, dispatcher, passenger and scenario systems are explicitly later.
+
+Build order can change with owner approval if integration reveals dependencies. No release date is promised.
