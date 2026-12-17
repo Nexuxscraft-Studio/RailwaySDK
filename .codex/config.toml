@@ -1,3 +1,6 @@
+# Project configuration (loaded by Codex when the repository is trusted).
+[agents]
+max_concurrent_threads_per_session = 3
+
 [mcp_servers."unreal-mcp"]
 url = "http://127.0.0.1:8000/mcp"
-
