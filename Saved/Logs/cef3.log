@@ -1,0 +1,5 @@
+[31324:28808:1217/231529.302:WARNING:chrome\browser\signin\account_consistency_mode_manager.cc:74] Desktop Identity Consistency cannot be enabled as no OAuth client ID and client secret have been configured.
+[23052:5396:1217/231829.563:ERROR:services\on_device_model\ml\gpu_blocklist.cc:118] Unable to get gpu adapter
+[23052:13736:1217/231829.564:ERROR:services\on_device_model\ml\gpu_blocklist.cc:118] Unable to get gpu adapter
+[31324:34464:1217/231831.765:ERROR:components\media_router\common\providers\cast\certificate\cast_crl.cc:446] CRL - Verification failed.
+[31324:34464:1217/231831.846:ERROR:components\media_router\common\providers\cast\certificate\cast_crl.cc:446] CRL - Verification failed.

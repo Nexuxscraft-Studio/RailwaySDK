@@ -1,0 +1,12 @@
+{
+  "BuildId": "61469031",
+  "Modules": {
+    "RailwaySDK": {
+      "Classes": [],
+      "Structs": [],
+      "Enums": [],
+      "Delegates": [],
+      "ScriptNames": {}
+    }
+  }
+}
