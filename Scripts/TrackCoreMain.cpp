@@ -4,6 +4,7 @@
 #include "TrackClothoidCases.h"
 #include "ReviewReferenceTests.inl"
 #include "BoundaryReviewTests.inl"
+#include "TrackProfileCases.h"
 #include <cstdio>
 
 int main()
@@ -38,6 +39,12 @@ int main()
 	ClothoidReviewReference(Near);
 	ClothoidReviewCoordinates(Near);
 	BoundaryReview(Near);
+	ProfileReference(Near);
+	ProfileTable(Near);
+	ProfileInverse(Near);
+	ProfileValidation(Near);
+	ProfileRange(Near);
+	ProfilePrecision(Near);
 	std::printf("TrackCore: %d failures\n", Failures);
 	return Failures ? 1 : 0;
 }

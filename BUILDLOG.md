@@ -186,3 +186,52 @@ Verified on feature/build003-04-review-fixes, master 6f02f44, Claude review e9cd
 - Ran Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE with UE 5.9. Succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset / ToolsetRegistry dependency warning remains.
 - Ran ./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack with English culture, NullRHI and MCP port 50388. Report/RailwayCore-f788bcce-3890-439e-b233-95fa4a2e06b7/index.json records 32/32 passed (29 existing + 3 review), zero test warnings.
 - Independent read-only RailwayQA checked Appendix A literals and the automation report. No blockers or unresolved Critical/High findings. Claude's original review supplied the references. No new Claude run.
+
+## Build 003.5 — Vertical Track Profiles (2026-12-19)
+
+Verified implementation 089d2d2 on feature/build003-05-vertical-profile from master 8df9308 (PR #10 merged). Draft for owner review.
+
+- The internal BuildWithProfile stage expands PVIs independently of plan segmentation. It requires the first station at zero, snaps the final station within the alignment tolerance and rejects incomplete coverage, overlap, invalid lengths, non-finite data and grades of magnitude ≥ 0.5. Grade breaks require explicit permission via MaxGradeBreak. BuildHorizontal retains a level profile at zero elevation.
+- FStation measures horizontal arc length. FTrackDistance measures the uncanted reference line. Immutable tables share cursor lookup, boundary ownership and Reject/Clamp rules. EvaluatePitch returns radians. Tangent and curvature include the profile. Full frame and cant integration remain in 003.6, general description validation in 003.7.
+- Constant grades use analytic lengths. Parabolas use GL-6, including tiny grade changes. Neumaier prefixes support direct lookup and safeguarded Newton inversion with bisection fallback, step tolerance 1e-12 × max(1, s) and 32 iterations. Only test builds expose a lower cap.
+
+Verification
+
+1. Ran `./Scripts/Test-TrackCore.ps1` in VS 2022 x64 Developer PowerShell, MSVC 14.44 C++20 /O2 /W4 /WX /fp:precise. Engine dependency scan passed and standalone TrackCore reported zero failures without UE headers.
+2. UE 5.9 `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset / ToolsetRegistry dependency warning remains.
+3. Ran `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack` with English culture, NullRHI and verified MCP port 52027. Report/RailwayCore-ea9065d8-366c-4c39-b313-931628bdab81/index.json records 38 passed, zero warnings, failures or skipped tests. Compared test paths against 003.4.1. All 32 regressions passed plus Profile.Reference, Table, Inverse, Validation, Range and Precision.
+4. Shared tests cover V1–V6, all V4 rows and d(800), T-V-KAPPA, 50 T-V-INVERSE stations, monotonicity, exact prefixes, one-sided queries, forced NotConverged, invalid inputs, tiny changes and 10,000 intervals across 200 km at 90 km elevation. Large-coordinate comparisons use the 003.4.1 four-ULP rule. Reference tolerances unchanged.
+
+Independent RailwayQA review found no Critical or High defects in V1–V6. Addressed the iteration hook and mixed-plan coverage findings before the final test run. RailwayQA verified both fixes, the final report and /fp:precise. QA independently obtained V4 d(800) = 800.085325334887237 m. The prescribed single GL-6 panel exceeds the 1e-10 m distance budget for an extreme 1 km parabola from −49% to +49% by producing about +8.247e-7 m error against the analytic integral. The reference cases pass. Review this envelope before relying on such extreme profiles. No quadrature or grade-policy change.
+
+### GL-6 accuracy investigation
+
+For a single 1,000 m vertical parabola with opposite grades of equal magnitude, the absolute quadrature error crosses the 1e-10 m distance budget at **about 445.585 ‰ total grade change** (−222.7924 ‰ to +222.7924 ‰ or the reverse). This is a numerical observation for symmetric curves. Length and mean grade both affect the threshold.
+
+We compared one GL-6 panel with the analytic length `L × (F(g1) − F(g0)) / (g1 − g0)`, where `F(g) = (g × sqrt(1 + g²) + asinh(g)) / 2` and grades are ratios. We used 60-digit decimal arithmetic and bisection. The table isolates quadrature error. A separate binary64 calculation showed that rounding dominates at ordinary grades and can shift the apparent crossing slightly.
+
+| Horizontal curve length (m) | Symmetric total grade change at budget (‰) |
+|---:|---:|
+| 10 | 661.93 |
+| 20 | 623.25 |
+| 50 | 575.80 |
+| 80 | 552.97 |
+| 100 | 542.47 |
+| 200 | 511.17 |
+| 500 | 472.68 |
+| 1,000 | 445.58 |
+
+| Grades over 1,000 m (‰) | Absolute quadrature error (m) |
+|---|---:|
+| −40 to +40 | 1.26e-19 |
+| −70 to +70 | 1.03e-16 |
+| −222.5 to +222.5 | 9.85e-11 |
+| −223 to +223 | 1.01e-10 |
+| −240 to +240 | 2.39e-10 |
+| −100 to +380 | 2.98e-12 |
+| 0 to +480 | 1.56e-10 |
+| −490 to +490 | 8.25e-7 |
+
+The ±40 ‰ and ±70 ‰ examples leave ample margin for conventional and steep adhesion railways. Extreme rack railway profiles warrant individual checks. Even the ±490 ‰ stress case differs by about 0.825 µm. The discrepancy affects 3D distance and its inverse. Elevation, grade, pitch and curvature at a fixed horizontal station are evaluated independently.
+
+Retain single-panel GL-6, existing tolerances and grade validation. The distance budget is not guaranteed across the entire accepted grade range. Build 003.7 will check extreme transitions against the analytic reference.

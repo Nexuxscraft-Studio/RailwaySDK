@@ -94,6 +94,12 @@ Acceptance: J1 table, T-J-CONT, T-J-GAP, T-J-KINK, T-J-G2, T-J-STATIONS, T-LONG-
 
 Mandatory 003.7 gate (M-3): verify position and unit tangent continuity on valid chains. Inject gaps and direction kinks separately in explicit poses. Verify curvature continuity and the prescribed severity for jumps under each applicable validation policy. Require positive and negative cases for elevation, grade and cant continuity. Check the reported rule and station for each defect. Review pose plausibility limits and optional equal-curvature spiral warnings (L-5/6).
 
+### Extreme grade changes (003.7 validation)
+
+Compare single-panel GL-6 distances against independent high-precision analytic references for symmetric crests and sags, asymmetric transitions and several lengths from 10 to 1,000 m. Include 445 ‰ and 446 ‰ symmetric changes over 1,000 m, the equal-change cases −240 to +240 ‰ and −100 to +380 ‰, and the ±490 ‰ stress case from BUILDLOG.md (003.5). Verify that the builder accepts valid extreme grades and rejects magnitudes ≥ 0.5.
+
+Record absolute distance errors against the 1e-10 m budget, distinguish binary64 rounding from quadrature error and check monotonicity and inverse accuracy separately. A roundtrip alone can hide a shared distance bias. Report any exceedances and the affected range. Keep GL-6 and the existing tolerances unchanged.
+
 ## 003.8 — Distance queries and projection
 
 Scope: `ProjectPoint`, `ProjectPointNear`, AABBs, candidate merge/sort/flags, `EvaluateTrackFrames`, `SampleStations`.

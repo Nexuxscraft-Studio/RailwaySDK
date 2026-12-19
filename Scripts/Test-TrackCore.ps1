@@ -12,7 +12,7 @@ $Output = Join-Path $Root "Report/TrackCore-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $Output | Out-Null
 Push-Location $Output
 try {
-    & cl.exe /nologo /std:c++20 /utf-8 /EHsc /O2 /fp:precise /W4 /WX /Fe:TrackCore.exe `
+    & cl.exe /nologo /DRAILWAYTRACK_STANDALONE_TESTS /std:c++20 /utf-8 /EHsc /O2 /fp:precise /W4 /WX /Fe:TrackCore.exe `
         "/I$Track/Public" "/I$Track/Private" "/I$Track/Private/Tests" "/I$Modules/RailwayCore/Public" `
         @Sources "$PSScriptRoot/TrackCoreMain.cpp"
     if ($LASTEXITCODE -ne 0) { throw 'TrackCore compilation failed' }

@@ -1,5 +1,6 @@
 #include "TrackHorizontalBuilder.h"
 #include "TrackCore/TrackConstants.h"
+#include "TrackProfileMath.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -15,6 +16,53 @@ FTrackAlignment::FTrackAlignment(FPassKey)
 }
 
 std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildHorizontal(
+	std::span<const FHorizontalElementDesc> Elements, EHorizontalError* OutError)
+{
+	auto Alignment = BuildPlan(Elements, OutError);
+	if (Alignment)
+	{
+		Alignment->Profile.push_back({FStation{}, Alignment->HorizontalLength, 0, 0, 0, {}});
+		Alignment->Length3D = FTrackDistance(Alignment->HorizontalLength);
+	}
+	return Alignment;
+}
+
+std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildWithProfile(
+	std::span<const FHorizontalElementDesc> Elements, std::span<const FProfilePointDesc> Points,
+	double MaxGradeBreak, EProfileError* OutError, EHorizontalError* HorizontalError)
+{
+	if (OutError) *OutError = EProfileError::None;
+	auto Alignment = BuildPlan(Elements, HorizontalError);
+	if (!Alignment) return nullptr;
+
+	const auto Error = BuildProfile(Points, FStation(Alignment->HorizontalLength), MaxGradeBreak, Alignment->Profile);
+	if (Error != EProfileError::None)
+	{
+		if (OutError) *OutError = Error;
+		return nullptr;
+	}
+
+	// Neumaier prefixes in reference-line metres, independent of plan segmentation.
+	double Sum = 0, Correction = 0;
+	for (auto& E : Alignment->Profile)
+	{
+		E.CumulativeDistance3D = FTrackDistance(Sum + Correction);
+		const double Length = ProfileMath::Distance(E, E.Length);
+		const double Next = Sum + Length;
+		Correction += Sum >= Length ? (Sum - Next) + Length : (Length - Next) + Sum;
+		Sum = Next;
+		const double End = Sum + Correction;
+		if (!std::isfinite(End) || End <= E.CumulativeDistance3D.Value)
+		{
+			if (OutError) *OutError = std::isfinite(End) ? EProfileError::NonMonotonicStations : EProfileError::NonFinite;
+			return nullptr;
+		}
+	}
+	Alignment->Length3D = FTrackDistance(Sum + Correction);
+	return Alignment;
+}
+
+std::shared_ptr<FTrackAlignment> FTrackAlignmentBuilder::BuildPlan(
 	std::span<const FHorizontalElementDesc> Elements, EHorizontalError* OutError)
 {
 	auto Fail = [OutError](EHorizontalError Error)
