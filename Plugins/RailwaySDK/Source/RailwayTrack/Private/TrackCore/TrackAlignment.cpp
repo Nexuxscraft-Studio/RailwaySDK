@@ -191,8 +191,64 @@ TTrackResult<FTrackVec2> FTrackAlignment::EvaluatePlanPosition(
 	return {P, Result.Status};
 }
 
+static FTrackVec2 RotatePlan(FTrackVec2 Direction, FTrackVec2 V)
+{
+	return {Direction.X * V.X - Direction.Y * V.Y, Direction.Y * V.X + Direction.X * V.Y};
+}
+
+static double Turn(double K, double Rate, double U)
+{
+	return U * (K + 0.5 * (Rate * U));
+}
+
+// GL-8 in the knot frame. No division by the curvature change, even at the arc limit.
+static FTrackVec2 IntegratePiece(double K, double Rate, double Distance)
+{
+	const double Half = 0.5 * Distance;
+	FTrackVec2 Sum{};
+	for (int I = 0; I < K_ClothoidQuadratureOrder; ++I)
+	{
+		const double Phase = Turn(K, Rate, Half * (1 + K_GL8Nodes[I]));
+		Sum = Sum + FTrackVec2{std::cos(Phase), std::sin(Phase)} * K_GL8Weights[I];
+	}
+	return Sum * Half;
+}
+
+void BuildClothoidKnots(FHorizontalElement& E)
+{
+	const double K = std::max(std::abs(E.K0), std::abs(E.K1));
+	const int N = std::max(1, static_cast<int>(std::ceil(K * E.Length / K_ClothoidHeadingBudget)));
+	const double H = E.Length / N;
+	E.Knots.clear();
+	E.Knots.reserve(N + 1);
+	FTrackVec2 Local{};
+	for (int I = 0; I <= N; ++I)
+	{
+		const double U = I == N ? E.Length : I * H;
+		const double Angle = Turn(E.K0, E.Rate, U);
+		const double Heading = E.StartHeading + Angle;
+		const double Kap = I == N ? E.K1 : E.K0 + E.Rate * U;
+		E.Knots.push_back({Local, {std::cos(Heading), std::sin(Heading)}, Kap});
+		if (I < N)
+		{
+			Local = Local + RotatePlan({std::cos(Angle), std::sin(Angle)}, IntegratePiece(Kap, E.Rate, H));
+		}
+	}
+}
+
 FTrackVec2 PlanPosition(const FHorizontalElement& E, double U)
 {
+	if (E.Type == EHorizontalElementType::Clothoid)
+	{
+		const auto N = E.Knots.size() - 1;
+		const double H = E.Length / N;
+		const auto I = U == E.Length ? N : std::min(N - 1, static_cast<std::size_t>(U / H));
+		const auto& Knot = E.Knots[I];
+		const auto Offset = RotatePlan(E.Knots.front().Direction, Knot.LocalPosition);
+		const double Tau = U - I * H;
+		if (I == N || Tau == 0) return E.StartPos + Offset;
+		return E.StartPos + Offset + RotatePlan(Knot.Direction, IntegratePiece(Knot.Curvature, E.Rate, Tau));
+	}
 	// The chord follows the mean heading. Never subtract two distant radius vectors.
 	const double HalfTurn = 0.5 * (E.K0 * U);
 	const double Mean = E.StartHeading + HalfTurn;
@@ -210,7 +266,7 @@ TTrackResult<double> FTrackAlignment::EvaluateHeading(
 		return {{}, Result.Status};
 	}
 	const auto& E = Horizontal[Result.Value.Index];
-	return {WrapAngle(E.StartHeading + E.K0 * Result.Value.LocalStation), Result.Status};
+	return {WrapAngle(E.StartHeading + Turn(E.K0, E.Rate, Result.Value.LocalStation)), Result.Status};
 }
 
 TTrackResult<FTrackVec3> FTrackAlignment::EvaluateTangent(
@@ -226,7 +282,9 @@ TTrackResult<FTrackCurvature> FTrackAlignment::EvaluateCurvature(
 {
 	const auto Result = FindElementAtStation(S, Side, Policy, Cursor);
 	if (!Result.IsOk() && Result.Status != ETrackStatus::Clamped) return {{}, Result.Status};
-	return {{Horizontal[Result.Value.Index].K0, 0, 0}, Result.Status};
+	const auto& E = Horizontal[Result.Value.Index];
+	const double U = Result.Value.LocalStation;
+	return {{U == E.Length ? E.K1 : E.K0 + E.Rate * U, E.Rate, 0}, Result.Status};
 }
 
 TTrackResult<double> FTrackAlignment::GetArcRadius(std::int32_t Index) const

@@ -52,6 +52,9 @@ if ($IncludeDefinitions) {
 }
 if ($IncludeTrack) {
     if (!$Output.Contains('LogRailwayTrack: RailwayTrack runtime loaded')) { throw 'Track module did not start' }
+    foreach ($Case in 'Reference', 'Continuity', 'Integration') {
+        if ("Railway.Track.Clothoid.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed clothoid test $Case" }
+    }
     foreach ($Case in 'Reference', 'Small', 'Integration') {
         if ("Railway.Track.Arc.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed arc test $Case" }
     }

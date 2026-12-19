@@ -1,6 +1,7 @@
 #include "TrackFoundationCases.h"
 #include "TrackStraightCases.h"
 #include "TrackArcCases.h"
+#include "TrackClothoidCases.h"
 #include <cstdio>
 
 int main()
@@ -29,6 +30,9 @@ int main()
 	ArcReference(Near);
 	ArcSmall(Near);
 	ArcIntegration(Near);
+	ClothoidReference(Near);
+	ClothoidContinuity(Near);
+	ClothoidIntegration(Near);
 	std::printf("TrackCore: %d failures\n", Failures);
 	return Failures ? 1 : 0;
 }
