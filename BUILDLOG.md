@@ -131,17 +131,3 @@ Verified locally on `feature/build003-01-track-foundation` from master `e35bd2d`
 1. In x64 VS 2022 Developer PowerShell run `./Scripts/Test-TrackCore.ps1`. MSVC 14.44, `cl.exe /std:c++20 /utf-8 /EHsc /O2 /fp:precise /W4 /WX` on TrackAlignment.cpp, TrackTypes.cpp and TrackCoreMain.cpp with SDK includes only and no API definition. Forbidden symbol scan passed. Output `TrackCore: 0 failures`.
 2. Run `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` with UE 5.9. Succeeded. Existing FabToolset dependency warning persists. UBT response `Plugins/RailwaySDK/Intermediate/Build/Win64/x64/UnrealEditor/Development/RailwayTrack/RailwayTrack.Shared.rsp` line 31 sets `/fp:precise`, matching standalone. No fast-mode override needed.
 3. Run `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack`. English NullRHI, isolated MCP port 54244, module startup and smoke checks passed. 19/19 succeeded (5 Core, 9 Definitions, 5 Track). Report `Report/RailwayCore-7ce552fa-4fca-4717-9bcc-6312246292af/index.json`. Shared cases cover C1, F1 axes, 1000 seeded synthetic bases, 20 synthetic T-R-1 frames, T-H-GL, wrapping, invalid inputs and compile-time restrictions.
-
-## Build 003.2 — Straight elements (2026-12-19)
-
-Verified locally on `feature/build003-02-straight-elements` based on `f3cfc41` (003.1, PR #5). Stacked against the 003.1 branch while master is at `e35bd2d`. Pending owner review.
-
-- Added straight runtime elements, stored explicit start poses, Neumaier prefix stations, immutable lookup with binary fallback, cursor serial and neighbour checks, side selection and endpoint tolerance. Exact joints use the stored next prefix and return the authored length on the preceding side.
-- The private horizontal construction stage accepts straight descriptors only. `EvaluatePlanPosition` returns horizontal XY in metres. The future 3D centre query needs profile and cant. Derived poses, continuity reporting, ID uniqueness and lookup by ID remain in 003.7. No arcs, clothoids, assets or physics.
-- Independent RailwayQA reviewed source, tests, runners and editor evidence. No blocking findings. Added a 10,000 × 0.1 m series to exercise compensation in addition to the 100 km lookup case.
-
-### Reproduction from project root
-
-1. x64 VS 2022 Developer PowerShell, `./Scripts/Test-TrackCore.ps1`. MSVC 14.44 C++20 with /O2 /W4 /WX /fp:precise, no UE headers or predefined API macro. Boundary scan passed. Output `TrackCore: 0 failures`.
-2. UE 5.9 `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset dependency warning persists.
-3. `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack` passed 23/23, zero test warnings, English NullRHI, isolated MCP port 55665. Report `Report/RailwayCore-17df1b25-fd3f-4b73-8454-3d1a83678308/index.json`. All 19 regressions and four Straight cases passed. Coverage includes H1, T-H-STRAIGHT-OFFSET, T-LONG-2 lookup, T-R-3, T-API-6 sequential/random field-wise bit comparisons, non-finite inputs, Reject/Clamp and tolerance boundaries.
