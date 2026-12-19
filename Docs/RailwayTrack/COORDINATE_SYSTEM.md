@@ -178,7 +178,7 @@ FMatrix M(FPlane(T,0), FPlane(R,0), FPlane(U,0), FPlane(0,0,0,1));   // rows = X
 FQuat   Q(M);                                                         // then RouteToWorld.GetRotation() * Q
 ```
 
-Required test (VALIDATION_AND_TESTS T-UE-2): `Q.RotateVector(FVector::ForwardVector) ≈ T`, `RightVector ≈ R`, `UpVector ≈ U`. `FRotator` (Yaw = ψ, Pitch = θ) may be used for display only. Do not derive it by hand from φ: UE's roll sign convention must be verified, not assumed (open question O-08). The basis-vector construction avoids the issue.
+Required test (VALIDATION_AND_TESTS T-UE-2): `Q.RotateVector(FVector::ForwardVector) ≈ T`, `RightVector ≈ R`, `UpVector ≈ U`. `FRotator` (Yaw = ψ, Pitch = θ) may be used for display only. Do not derive it by hand from φ: UE 5.9 displays positive roll for positive cant in F1 (+2.865983982599° verified in 003.9, O-08). The basis-vector construction avoids the issue.
 
 ### 9.3 Unreal splines
 

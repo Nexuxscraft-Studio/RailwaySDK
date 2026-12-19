@@ -51,6 +51,9 @@ if ($IncludeDefinitions) {
     }
 }
 if ($IncludeTrack) {
+    foreach ($Case in 'Unreal.Position', 'Unreal.Rotation', 'Unreal.Route', 'Unreal.Schema', 'Debug.J1', 'Projection.Reference') {
+        if ("Railway.Track.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed track test $Case" }
+    }
     foreach ($Case in 'Reference', 'Validation', 'LongChain', 'ExtremeGrades', 'NonFinite') {
         if ("Railway.Track.Builder.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed builder test $Case" }
     }
