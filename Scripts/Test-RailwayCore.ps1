@@ -1,5 +1,6 @@
 # Run after building RailwaySDKEditor Win64 Development.
-param([string]$Editor = 'UnrealEditor-Cmd.exe', [switch]$IncludeDefinitions)
+param([string]$Editor = 'UnrealEditor-Cmd.exe', [switch]$IncludeDefinitions, [switch]$IncludeTrack)
+if ($IncludeTrack) { $IncludeDefinitions = $true }
 $Filter = if ($IncludeDefinitions) { 'Railway.' } else { 'Railway.Core' }
 
 $ErrorActionPreference = 'Stop'
@@ -47,6 +48,12 @@ foreach ($Case in 'FrameTimes', 'InvalidInputs', 'Lifecycle', 'Precision', 'Unit
 if ($IncludeDefinitions) {
     foreach ($Case in 'Route', 'Geo', 'Track', 'TrackRule', 'TrackNetwork', 'Turnout', 'Station', 'Platform', 'Vehicle') {
         if ("Railway.Definitions.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed definition test $Case" }
+    }
+}
+if ($IncludeTrack) {
+    if (!$Output.Contains('LogRailwayTrack: RailwayTrack runtime loaded')) { throw 'Track module did not start' }
+    foreach ($Case in 'Basis', 'Cant', 'Reverse', 'Quadrature', 'Invalid') {
+        if ("Railway.Track.Foundation.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed track test $Case" }
     }
 }
 if ($Passed.Count -ne $Results.tests.Count) { throw "Incomplete suite. See $Report" }

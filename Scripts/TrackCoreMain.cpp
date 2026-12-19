@@ -1,0 +1,25 @@
+#include "TrackFoundationCases.h"
+#include <cstdio>
+
+int main()
+{
+	using namespace Railway::Track::Tests;
+	int Failures = 0;
+	auto Near = [&](const char* Label, double Actual, double Expected, double Tolerance)
+	{
+		const double Error = std::abs(Actual - Expected);
+		if (!(Error <= Tolerance))
+		{
+			std::fprintf(stderr, "%s actual %.17g expected %.17g error %.17g tolerance %.17g\n",
+				Label, Actual, Expected, Error, Tolerance);
+			++Failures;
+		}
+	};
+	Basis(Near);
+	Cant(Near);
+	Reverse(Near);
+	Quadrature(Near);
+	Invalid(Near);
+	std::printf("TrackCore: %d failures\n", Failures);
+	return Failures ? 1 : 0;
+}

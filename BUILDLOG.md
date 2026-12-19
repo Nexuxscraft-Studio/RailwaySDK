@@ -116,3 +116,18 @@ Date; build ID; branch/commit/PR; scope and changed files; test commands and obs
   - NOT RUN: C++/UE.
 
 Status: documentation complete for review; Build 003 implementation (003.1–003.10) not started. Next action: owner review of decisions and open questions, then Codex implements 003.1.
+
+## Build 003.1 — RailwayTrack foundation (2026-12-19)
+
+Verified locally on `feature/build003-01-track-foundation` from master `e35bd2d` (PR #4 including `36d065f`). Pending owner review. Build 003.2 onward remains open.
+
+- Registered RailwayTrack at runtime. TrackUnreal owns module startup. TrackCore provides strong SI scalars, IDs, vectors, results, frame math, cant conversions, angle wrapping, orientation and GL-6/8 constants. No changes to RailwayCore or RailwayDefinitions.
+- Scope clarification. The previous handoff lists O-01 as blocking 003.1, while IMPLEMENTATION_ROADMAP assigns asset integration to 003.9. The owner requested the module and 003.1 only. O-01 remains undecided. No asset or config changes. The projection record exists solely for T-F-STATIC. No projection or alignment algorithms. The arc and projection corrections in 36d065f apply to later builds.
+- API §7 lists static helpers without an owning type. Used exported namespace functions per architecture §4. Invalid cant resets output and returns InvalidInput. Non-finite angles wrap to NaN. Invalid basis/frame inputs produce default objects. Normalize returns zero for zero or non-finite vectors. Raw arithmetic follows floating-point semantics.
+- Independent RailwayQA review identified uninitialized fields on plain default construction. Added member defaults and regression coverage. Follow-up confirmed the fix and found no blockers.
+
+### Reproduction from project root
+
+1. In x64 VS 2022 Developer PowerShell run `./Scripts/Test-TrackCore.ps1`. MSVC 14.44, `cl.exe /std:c++20 /utf-8 /EHsc /O2 /fp:precise /W4 /WX` on TrackAlignment.cpp, TrackTypes.cpp and TrackCoreMain.cpp with SDK includes only and no API definition. Forbidden symbol scan passed. Output `TrackCore: 0 failures`.
+2. Run `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` with UE 5.9. Succeeded. Existing FabToolset dependency warning persists. UBT response `Plugins/RailwaySDK/Intermediate/Build/Win64/x64/UnrealEditor/Development/RailwayTrack/RailwayTrack.Shared.rsp` line 31 sets `/fp:precise`, matching standalone. No fast-mode override needed.
+3. Run `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack`. English NullRHI, isolated MCP port 54244, module startup and smoke checks passed. 19/19 succeeded (5 Core, 9 Definitions, 5 Track). Report `Report/RailwayCore-7ce552fa-4fca-4717-9bcc-6312246292af/index.json`. Shared cases cover C1, F1 axes, 1000 seeded synthetic bases, 20 synthetic T-R-1 frames, T-H-GL, wrapping, invalid inputs and compile-time restrictions.

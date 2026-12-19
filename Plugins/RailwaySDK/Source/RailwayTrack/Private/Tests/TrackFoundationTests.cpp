@@ -1,0 +1,66 @@
+#include "TrackFoundationCases.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+namespace Railway::Track::Tests
+{
+static auto Reporter(FAutomationTestBase& Test)
+{
+	return [&Test](const char* Label, double Actual, double Expected, double Tolerance)
+	{
+		const double Error = std::abs(Actual - Expected);
+		if (!(Error <= Tolerance))
+		{
+			Test.AddError(FString::Printf(TEXT("%s actual %.17g expected %.17g error %.17g tolerance %.17g"),
+				ANSI_TO_TCHAR(Label), Actual, Expected, Error, Tolerance));
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackBasisTest, "Railway.Track.Foundation.Basis",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackBasisTest::RunTest(const FString&)
+{
+	Basis(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackCantTest, "Railway.Track.Foundation.Cant",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackCantTest::RunTest(const FString&)
+{
+	Cant(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackReverseTest, "Railway.Track.Foundation.Reverse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackReverseTest::RunTest(const FString&)
+{
+	Reverse(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackQuadratureTest, "Railway.Track.Foundation.Quadrature",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackQuadratureTest::RunTest(const FString&)
+{
+	Quadrature(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackInvalidTest, "Railway.Track.Foundation.Invalid",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackInvalidTest::RunTest(const FString&)
+{
+	Invalid(Reporter(*this));
+	return !HasAnyErrors();
+}
+}
+#endif
