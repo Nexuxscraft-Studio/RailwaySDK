@@ -18,3 +18,5 @@ The planned reusable plugin lives at `Plugins/RailwaySDK/`; the root Unreal proj
 Codex: `.codex/config.toml`, `.codex/agents/`; Claude Code: `CLAUDE.md`, `.claude/agents/`. Both follow the same [project rules](AGENTS.md) and [agent responsibilities](Docs/AGENT_ROLES.md). No credentials or model subscriptions are configured here.
 
 This repository is public. Do not commit credentials, proprietary Unreal Engine source, unlicensed assets or restricted data. A software license has not yet been selected; public visibility is not an open-source license.
+
+For Build 003.10 see [validation](Docs/RailwayTrack/FINAL_VALIDATION.md), [editor quickstart](Docs/RailwayTrack/EDITOR_QUICKSTART.md) and [benchmarks](Docs/RailwayTrack/BENCHMARKS.md).

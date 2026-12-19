@@ -90,3 +90,5 @@ Call Validate for load-free field checks. It replaces the output errors. Overrid
 ### Build 003 track geometry (proposed)
 
 The RailwayTrack architecture, mathematics and API are specified in `Docs/RailwayTrack/` (ARCHITECTURE, MATHEMATICS, COORDINATE_SYSTEM, API_SPECIFICATION, VALIDATION_AND_TESTS, IMPLEMENTATION_ROADMAP). Key points, pending owner approval: one runtime module `RailwayTrack` with an engine-independent `Core/` folder; geometry in the Build 002 route-local frame (X forward, Y right, Z up, metres); horizontal station as the canonical parameter with derived 3D distance; straight/arc/clothoid elements with stored start poses; PVI profiles with parabolic vertical curves; signed cant with exact asin conversion and a per-alignment pivot; a gravity-referenced track frame; immutable, thread-safe runtime alignments; Unreal conversion by ×100 without an axis flip. No network topology or turnouts in Build 003.
+
+For compiled alignment ownership, module dependencies and cache layout see the [Build 003.10 implementation review](Docs/RailwayTrack/ARCHITECTURE.md#build-00310-implementation-review).

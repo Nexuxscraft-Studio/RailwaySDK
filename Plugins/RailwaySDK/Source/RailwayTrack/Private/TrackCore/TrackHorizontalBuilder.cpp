@@ -50,6 +50,8 @@ static void BuildPlanBox(FHorizontalElement& E, FTrackVec2 End)
 
 static std::atomic<std::uint64_t> NextAlignmentSerial{1};
 
+FTrackAlignment::~FTrackAlignment() = default;
+
 FTrackAlignment::FTrackAlignment(FPassKey)
 	: Serial(NextAlignmentSerial.fetch_add(1, std::memory_order_relaxed))
 {

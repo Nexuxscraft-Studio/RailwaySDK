@@ -40,7 +40,7 @@ void ClothoidReference(Report Near)
 	Sample("H7", Spiral(-.005, .005, 80), 80, 79.786802078520021, -5.327240557455447, 0, .005);
 	Sample("H8", Spiral(.005, 0, 60), 60, 59.640513962152175, 5.984585448073732, .15, 0);
 	Sample("H9", Spiral(.002, .002 + 1e-12, 100), 100, 99.334665397281717, 9.966711081025899, .20000000005, .002000000001);
-	Sample("H10", Spiral(0, .05, 200), 200, 36.819929947006837, 52.231959934603659, 5 - 2*K_Pi, .05);
+	Sample("H10", Spiral(0, .05, 200), 200, 36.819929947006837, 52.231959934603653, 5 - 2*K_Pi, .05);
 	const auto Long = Spiral(.0001, 1./9000, 5000);
 	Sample("5000 off-grid", Long, 375.123456789, 375.03493464892477, 7.054597635302518, .03766869857649259, .00010083360768175333);
 	Sample("5000 end", Long, 5000, 4777.021210039955, 1266.89171223581, 19./36, 1./9000);
@@ -69,6 +69,7 @@ void ClothoidContinuity(Report Near)
 	const auto A = FTrackConstruction::BuildHorizontal(std::array{Spiral(0, .05, 200)});
 	Near("H10 build", bool(A), 1, 0);
 	if (!A) return;
+	Near("Past-end knot access", FTrackConstruction::GetKnots(*A, 1).empty(), 1, 0);
 	const auto Knots = FTrackConstruction::GetKnots(*A, 0);
 	Near("H10 ten pieces plus origin", static_cast<double>(Knots.size()), 11, 0);
 	for (std::size_t I = 0; I < Knots.size(); ++I)

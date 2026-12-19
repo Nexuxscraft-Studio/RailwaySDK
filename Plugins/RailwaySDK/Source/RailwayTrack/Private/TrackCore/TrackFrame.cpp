@@ -1,4 +1,5 @@
 #include "TrackCore/TrackAlignment.h"
+#include "TrackRuntimeRecords.h"
 #include "TrackCore/TrackConstants.h"
 #include <algorithm>
 #include <cmath>

@@ -3,6 +3,9 @@
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "RailwayDefinitions.h"
 #include <cmath>
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace Railway::Track::Tests
 {
@@ -107,6 +110,23 @@ bool FTrackSchemaConversion::RunTest(const FString&)
 	TestTrue(TEXT("GUID word order"), Id.Hi == 0xfedcba9876543210ULL && Id.Lo == 0xabcdef0123456789ULL && ToGuid(Id) == E.ElementId);
 	FTrackBuildReport Report;
 	TestTrue(TEXT("Converted description builds"), bool(FTrackAlignmentBuilder::Build(D,{},Report)));
+	// Exercise reflected data ownership across independent archive lifetimes.
+	for (int32 Cycle = 0; Cycle < 64; ++Cycle)
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter Output(Bytes, true);
+		FObjectAndNameAsStringProxyArchive Writer(Output, false);
+		FRailwayAlignmentData::StaticStruct()->SerializeItem(Writer, &Data, nullptr);
+		if (!TestFalse(TEXT("Schema write"), Writer.IsError())) return false;
+		FRailwayAlignmentData Reloaded;
+		FMemoryReader Input(Bytes, true);
+		FObjectAndNameAsStringProxyArchive Reader(Input, false);
+		FRailwayAlignmentData::StaticStruct()->SerializeItem(Reader, &Reloaded, nullptr);
+		if (!TestTrue(TEXT("Schema read"), !Reader.IsError() && Input.AtEnd()
+			&& FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&Data, &Reloaded, 0))) return false;
+		if (!TestTrue(TEXT("Rebuild after reload"), ToDesc(Reloaded,D,Errors)
+			&& bool(FTrackAlignmentBuilder::Build(D,{},Report)))) return false;
+	}
 	E.ElementId.Invalidate();
 	E.Type = static_cast<ERailwayHorizontalElementType>(255);
 	E.StartPositionMeters.Y = std::numeric_limits<double>::quiet_NaN();

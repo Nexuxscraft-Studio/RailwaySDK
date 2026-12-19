@@ -2,6 +2,7 @@
 
 #include "TrackCore/TrackConstants.h"
 #include "TrackCore/TrackElements.h"
+#include "TrackRuntimeRecords.h"
 
 namespace Railway::Track::ProfileMath
 {

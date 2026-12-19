@@ -1,6 +1,6 @@
 # RailwayTrack — architecture (Build 003)
 
-Status: **proposed architecture, awaiting owner approval**. Nothing described here is implemented. Codex implements it in sub-builds 003.1–003.10 ([IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md)).
+Build 003.10 review draft. Design targets below remain the baseline. See [final validation](FINAL_VALIDATION.md) for implementation evidence and outstanding decisions.
 
 Companion documents: [MATHEMATICS.md](MATHEMATICS.md) (formulas, algorithms, evidence), [COORDINATE_SYSTEM.md](COORDINATE_SYSTEM.md) (frames, signs, Unreal mapping), [API_SPECIFICATION.md](API_SPECIFICATION.md) (C++ interface), [VALIDATION_AND_TESTS.md](VALIDATION_AND_TESTS.md) (rules, reference cases, tolerances).
 
@@ -257,3 +257,9 @@ No lookup tables, SIMD or caches beyond the clothoid knots are planned until a m
 | O-08 | Verify Unreal `FRotator` roll sign for display only | Verified in 003.9 on F1. Positive cant gives positive display roll. Never used for geometry |
 | O-09 | Should Build 006 allow gauge change inside an alignment? | No; gauge changes at nodes only |
 | O-10 | Mapping to Build 002 fields: `MaxCantMeters` ("rail height difference") is compared with h (measured along U0, this spec) or h·cos θ (vertical)? Platform `HeightMeters` ("above rail level") is measured from which rail point under cant/LowRail? | Compare MaxCantMeters with h (differs < 0.2 % for \|g\| ≤ 0.063). Platform height: decide in the platform build, relative to the running-surface point of the platform-side rail, measured along Z |
+
+## Build 003.10 implementation review
+
+TrackUnreal converts schema data into owning descriptions and metres into engine centimetres. TrackCore has no engine lifecycle hooks. The module exposes engine dependencies for reflected headers and keeps RailwayCore and RailwayDefinitions private. Runtime vectors belong to the noncopyable alignment. Keep its owner alive until readers finish and discard borrowed spans before releasing it. Give each reader separate cursor and projection output storage.
+
+The knot stores two local position components, two direction components and curvature. Retain the five doubles to preserve the validated evaluator. This costs 40 bytes per knot against the original 32-byte estimate. Reassess recomputation only with accuracy and timing comparisons.
