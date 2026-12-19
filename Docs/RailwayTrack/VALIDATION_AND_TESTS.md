@@ -253,3 +253,11 @@ Warnings: `CurvatureJump`, `CantGradientJump`, `CantRampTransitionMismatch`, `Ca
 - They do not validate real-world track data, design limits or comfort criteria. Those require sourced data and licensed standards.
 - They do not prove race freedom (only a smoke test) or cross-platform bitwise reproducibility (not promised).
 - The performance numbers in ARCHITECTURE §11 remain targets until 003.10 measures them.
+
+## Build 003.4.1 regression suite
+
+Both runners execute the three Railway.Track.Review cases. See [Claude review, Appendix A](REVIEWS/BUILD003_04_REVIEW.md) for all 15 independent positions and headings.
+
+- ClothoidReviewReference checks off-grid and later pieces, inflections, the 64-piece limit and a 5 km spiral. Additional checks include mirrored H10, H9 and a constant-curvature spiral against the circular solution.
+- ClothoidReviewCoordinates checks the 90 km pose and rotates and translates H10 to 200 km. Compare Euclidean XY error using the global position rule in MATHEMATICS.md. Local floors are 1e−11 m through 1 km and 1e−10 m for 5 km. Heading tolerance is 1e−13 rad. Existing thresholds remain unchanged.
+- BoundaryReview checks Before and After at four J1 joins and a signed arc jump. Compare both curvature and rate with literals. The jump distinguishes side selection even when rates agree. Chain validation belongs to 003.7.

@@ -174,3 +174,15 @@ Implementation `3f3ec78` on `feature/build003-04-clothoids` from master `617907c
 2. UE 5.9.0 CL 61469031, `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset dependency warning persists.
 3. `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack` passed 29/29 with zero test warnings. All 26 regressions plus Clothoid.Reference, Continuity and Integration. Report `Report/RailwayCore-358daa84-b7df-40f5-8e68-dfe44a8dc4d6/index.json`.
 4. Shared literal tests cover H5, H5m, H5L, H6–H10, T-H-9, T-H-KNOTS, T-H-SUBSTATION for all three types, 5000 m and validation. Separately ran track_reference.py report_knot_algorithm and compared standalone MSVC EvaluatePlanPosition via a temporary driver to d_eval_element for the same nine cases and 41 stations each including off-grid offsets. Maximum Euclidean errors were 3.60e-13 m through 1 km and 9.38e-13 m at 5 km, rounded up. No tolerances changed.
+
+## Build 003.4.1 — Mathematical Review & Hardening (2026-12-19)
+
+Verified on feature/build003-04-review-fixes, master 6f02f44, Claude review e9cdd6f, implementation a37cdb9. Ready for owner review.
+
+- M-1/M-4: all 15 Appendix A samples pass, including the 90 km pose. Added rotated 200 km, mirrored, near-constant and constant cases. Four binary64 spacings at the largest reference component cover global rounding where it exceeds the local budget. No existing tolerance changed.
+- M-2: ten one-sided checks pass. No evaluator defect found. M-3 is a mandatory 003.7 gate in IMPLEMENTATION_ROADMAP.md.
+- L-1: both outer GL-8 literals now round to the nearest double (one ULP correction). L-2: literal ramp rates and the missing end-dominant nextafter limit case improve detection without changing runtime behaviour. Direct mirror comparison remains optional. L-3 through L-6 and L-8 follow the roadmap. Equal curvature retains spiral semantics, including InvalidInput for GetArcRadius. L-7 knot tolerance and partial-piece roundoff remain under observation. No new profile, builder or physics work.
+- Ran ./Scripts/Test-TrackCore.ps1 in VS 2022 x64 Developer PowerShell (MSVC C++20 /O2 /W4 /WX /fp:precise). Boundary scan passed, zero failures.
+- Ran Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE with UE 5.9. Succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset / ToolsetRegistry dependency warning remains.
+- Ran ./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack with English culture, NullRHI and MCP port 50388. Report/RailwayCore-f788bcce-3890-439e-b233-95fa4a2e06b7/index.json records 32/32 passed (29 existing + 3 review), zero test warnings.
+- Independent read-only RailwayQA checked Appendix A literals and the automation report. No blockers or unresolved Critical/High findings. Claude's original review supplied the references. No new Claude run.
