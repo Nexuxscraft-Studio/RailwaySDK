@@ -159,3 +159,18 @@ Verified locally on `feature/build003-03-circular-arcs` from `dad5026`, identica
 1. x64 VS 2022 Developer PowerShell, `./Scripts/Test-TrackCore.ps1`. MSVC 14.44 C++20 /O2 /W4 /WX /fp:precise, boundary scan passed, `TrackCore: 0 failures`.
 2. UE 5.9.0 CL 61469031, `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset dependency warning persists.
 3. `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack` passed 26/26, zero test warnings. Report `Report/RailwayCore-7ebb9b77-631f-4787-9cca-ad8d3f6b0286/index.json`. All 23 regressions plus Arc.Reference, Arc.Small and Arc.Integration cover H2/H3 mirror symmetry, H4, H11, T-H-ARC-CENTRE, T-H-ARC-SMALL with 36d065f tolerances, mixed joints and invalid inputs.
+
+## Build 003.4 — Clothoid track elements (2026-12-19)
+
+Implementation `3f3ec78` on `feature/build003-04-clothoids` from master `617907c`. Locally verified. Draft pending mathematical Claude review and owner approval.
+
+- Signed linear curvature and rate, analytic heading and horizontal tangent. Composite GL-8 uses a 1 rad budget and N+1 cached boundaries for N pieces. Each knot stores five doubles including the absolute direction. Queries integrate at most one partial piece. Equal endpoint curvatures remain on the same quadrature path. Both curvatures must satisfy |k| <= 1/m and K times length must be <= 64 rad.
+- Explicit start poses and flat track remain in force. No automatic chaining, elevation profiles, vehicle physics or meshes.
+- Independent read-only RailwayQA found no blockers after the cache rebuild fix. Final mathematical Claude review NOT RUN here (no Claude session or CLI available). Review MATHEMATICS sections 4.3–4.6 against this branch before merge.
+
+### Reproduction from project root
+
+1. x64 VS 2022 Developer PowerShell, `./Scripts/Test-TrackCore.ps1`. MSVC 14.44 C++20 /O2 /W4 /WX /fp:precise, boundary scan passed, zero failures.
+2. UE 5.9.0 CL 61469031, `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset dependency warning persists.
+3. `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack` passed 29/29 with zero test warnings. All 26 regressions plus Clothoid.Reference, Continuity and Integration. Report `Report/RailwayCore-358daa84-b7df-40f5-8e68-dfe44a8dc4d6/index.json`.
+4. Shared literal tests cover H5, H5m, H5L, H6–H10, T-H-9, T-H-KNOTS, T-H-SUBSTATION for all three types, 5000 m and validation. Separately ran track_reference.py report_knot_algorithm and compared standalone MSVC EvaluatePlanPosition via a temporary driver to d_eval_element for the same nine cases and 41 stations each including off-grid offsets. Maximum Euclidean errors were 3.60e-13 m through 1 km and 9.38e-13 m at 5 km, rounded up. No tolerances changed.
