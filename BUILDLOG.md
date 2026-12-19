@@ -73,3 +73,40 @@ Date; build ID; branch/commit/PR; scope and changed files; test commands and obs
 - Ran `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeDefinitions` with English culture and NullRHI. Passed 14/14 including five Core regressions and nine definition cases with valid and invalid inputs, IDs and in-memory serialization. The interactive English editor also passed 14/14 via `Automation RunTests Railway.`.
 - Unreal MCP created, saved and opened a synthetic Geo asset. WidgetFinder confirmed visible identity, display name, latitude, longitude, heading and datum fields. Reloading its package preserved RailwayGeoDefinition:Smoke002, Synthetic origin and 12.3456789 degrees latitude. Removed the temporary asset. Individual UI inspections of the other eight types were not run.
 - Independent railway-qa review led to editor checks for dangling required references and a regression test. Authors must still ensure unique definition IDs across assets of the same type. Next action is owner review of both branch ancestry and the schema.
+
+## Build 003 — RailwayTrack architecture and mathematics (documentation, pending owner review)
+
+2026-12-19 · `feature/build003-track-architecture` from `master` at `a553861` (Builds 001 and 002 verified as ancestors) · draft PR against master.
+
+- Added `Docs/RailwayTrack/` with ARCHITECTURE, MATHEMATICS, COORDINATE_SYSTEM, API_SPECIFICATION, VALIDATION_AND_TESTS and IMPLEMENTATION_ROADMAP. Short Build 003 notes went into the top-level ARCHITECTURE.md and ROADMAP.md. No production C++, no change to RailwayCore, RailwayDefinitions, project settings or the engine.
+- Main decisions (D-01…D-19, all awaiting approval):
+  - route-local frame from Build 002;
+  - horizontal station as the canonical parameter;
+  - straight/arc/clothoid with stored start poses, clothoids evaluated by composite Gauss–Legendre (n = 8, Θ = 1 rad) with a knot cache;
+  - PVI profiles with parabolic vertical curves;
+  - signed cant with φ = asin(h/e) and a per-alignment pivot;
+  - gravity-referenced yaw–pitch–roll frame;
+  - immutable alignments;
+  - a single RailwayTrack module with an engine-independent `TrackCore/` folder.
+
+  Open questions O-01…O-10 need owner decisions. O-01 (geometry asset container) and the module/.uplugin entry block sub-build 003.1.
+- Isolated reference prototype `Docs/RailwayTrack/Reference/track_reference.py` (standard library only; clearly marked not production) ran with `python -I track_reference.py` on CPython 3.11.0, Windows. Results are recorded in MATHEMATICS §4.4–4.6 and §6.3 and in VALIDATION_AND_TESTS §2–3:
+  - 50-digit decimal references;
+  - the normative knot algorithm reached ≤ 3.7e-12 m (≤ 7.4e-16·L) at end, interior and off-grid stations;
+  - a 600-element / 56.25 km chain reached 4.3e-11 m;
+  - frame sweep ≤ 2.3e-16;
+  - parabola vs circle ≤ 0.32 mm.
+- Independent read-only reviews by railway-qa, railway-physics and railway-core. Findings were incorporated:
+  - a Track-local strong scalar, because `TQuantity` has no default constructor;
+  - a normative class declaration and plain projection-flag bitmask;
+  - floating-point mode verification in 003.1;
+  - `TrackCore/` naming;
+  - frame angular velocity ω = ψ′Z − θ′Rh − φ′T (checked numerically by finite differences, 3e-13);
+  - one-sided frame queries;
+  - LowRail centre-path slope;
+  - corrected V5/P2–P4 test expectations;
+  - prototype measurement of the normative knot algorithm;
+  - reference digits rounded directly from 50-digit values.
+- NOT RUN: any C++ compile, UE build or automation test (none were added). Performance and memory figures are proposed targets, not measurements.
+
+Status: documentation complete for review; Build 003 implementation (003.1–003.10) not started. Next action: owner review of decisions and open questions, then Codex implements 003.1.

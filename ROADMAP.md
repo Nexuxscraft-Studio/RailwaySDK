@@ -6,7 +6,7 @@ The owner approves scope. This is the proposed first ten builds; each build must
 |---|---|---|
 | 001 Foundation | Repo, shared agent rules, blank C++ UE host, plugin skeleton, RailwayCore | Project opens; native/editor target builds; core SI/time/logging smoke tests; documentation and evidence |
 | 002 Definitions | Minimal typed definitions/registration/validation, stable IDs | Load a test definition, reject invalid data; tests |
-| 003 Geometry | Own straight/arc/transition and grade geometry foundations | Numerical position/tangent/length tests and continuity |
+| 003 Geometry | Own straight/arc/clothoid, vertical profile, cant, track frame, chaining, projection and debug drawing (sub-builds 003.1–003.10, `Docs/RailwayTrack/IMPLEMENTATION_ROADMAP.md`) | Reference-value tests per sub-build, continuity and projection tests, UE debug view of a synthetic alignment, independent review |
 | 004 Rendering | Basic procedural rails and instanced sleepers | Visible synthetic track; geometry agreement |
 | 005 Track editor | Basic own track placement and editing | Create/edit/save/reload test track |
 | 006 Network and rules | Topology, directed traversal, segment rules | Connectivity, rule interval and persistence tests |
