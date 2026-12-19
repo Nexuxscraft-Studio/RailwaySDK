@@ -203,3 +203,35 @@ Verification
 4. Shared tests cover V1–V6, all V4 rows and d(800), T-V-KAPPA, 50 T-V-INVERSE stations, monotonicity, exact prefixes, one-sided queries, forced NotConverged, invalid inputs, tiny changes and 10,000 intervals across 200 km at 90 km elevation. Large-coordinate comparisons use the 003.4.1 four-ULP rule. Reference tolerances unchanged.
 
 Independent RailwayQA review found no Critical or High defects in V1–V6. Addressed the iteration hook and mixed-plan coverage findings before the final test run. RailwayQA verified both fixes, the final report and /fp:precise. QA independently obtained V4 d(800) = 800.085325334887237 m. The prescribed single GL-6 panel exceeds the 1e-10 m distance budget for an extreme 1 km parabola from −49% to +49% by producing about +8.247e-7 m error against the analytic integral. The reference cases pass. Review this envelope before relying on such extreme profiles. No quadrature or grade-policy change.
+
+### GL-6 accuracy investigation
+
+For a single 1,000 m vertical parabola with opposite grades of equal magnitude, the absolute quadrature error crosses the 1e-10 m distance budget at **about 445.585 ‰ total grade change** (−222.7924 ‰ to +222.7924 ‰ or the reverse). This is a numerical observation for symmetric curves. Length and mean grade both affect the threshold.
+
+We compared one GL-6 panel with the analytic length `L × (F(g1) − F(g0)) / (g1 − g0)`, where `F(g) = (g × sqrt(1 + g²) + asinh(g)) / 2` and grades are ratios. We used 60-digit decimal arithmetic and bisection. The table isolates quadrature error. A separate binary64 calculation showed that rounding dominates at ordinary grades and can shift the apparent crossing slightly.
+
+| Horizontal curve length (m) | Symmetric total grade change at budget (‰) |
+|---:|---:|
+| 10 | 661.93 |
+| 20 | 623.25 |
+| 50 | 575.80 |
+| 80 | 552.97 |
+| 100 | 542.47 |
+| 200 | 511.17 |
+| 500 | 472.68 |
+| 1,000 | 445.58 |
+
+| Grades over 1,000 m (‰) | Absolute quadrature error (m) |
+|---|---:|
+| −40 to +40 | 1.26e-19 |
+| −70 to +70 | 1.03e-16 |
+| −222.5 to +222.5 | 9.85e-11 |
+| −223 to +223 | 1.01e-10 |
+| −240 to +240 | 2.39e-10 |
+| −100 to +380 | 2.98e-12 |
+| 0 to +480 | 1.56e-10 |
+| −490 to +490 | 8.25e-7 |
+
+The ±40 ‰ and ±70 ‰ examples leave ample margin for conventional and steep adhesion railways. Extreme rack railway profiles warrant individual checks. Even the ±490 ‰ stress case differs by about 0.825 µm. The discrepancy affects 3D distance and its inverse. Elevation, grade, pitch and curvature at a fixed horizontal station are evaluated independently.
+
+Retain single-panel GL-6, existing tolerances and grade validation. The distance budget is not guaranteed across the entire accepted grade range. Build 003.7 will check extreme transitions against the analytic reference.
