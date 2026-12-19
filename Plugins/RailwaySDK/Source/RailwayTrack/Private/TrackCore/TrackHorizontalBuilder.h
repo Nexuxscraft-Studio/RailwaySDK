@@ -1,6 +1,6 @@
 #pragma once
 
-#include "TrackCore/TrackAlignment.h"
+#include "TrackCore/TrackAlignmentBuilder.h"
 #include "TrackProfileBuilder.h"
 #include <memory>
 #include <span>
@@ -21,13 +21,16 @@ void BuildClothoidKnots(FHorizontalElement& E);
 // Local station U is horizontal arc length in metres.
 FTrackVec2 PlanPosition(const FHorizontalElement& E, double U);
 
-// Internal construction stage for explicit poses. Full description validation belongs to 003.7.
-class FTrackAlignmentBuilder
+double PlanHeading(const FHorizontalElement& E, double U);
+
+// Private partial stages for component tests and the public checked builder.
+class FTrackConstruction
 {
 public:
 	static std::span<const FClothoidKnot> GetKnots(const FTrackAlignment& A, std::size_t Index)
 	{
-		return A.Horizontal.at(Index).Knots;
+		if (Index >= A.Horizontal.size()) return {};
+		return A.Horizontal[Index].Knots;
 	}
 
 	static std::shared_ptr<const FTrackAlignment> BuildHorizontal(std::span<const FHorizontalElementDesc> Elements,
@@ -42,10 +45,15 @@ public:
 		bool* OutCantSignMismatch = nullptr);
 
 private:
+	friend class FTrackAlignmentBuilder;
+	static bool FillDistances(FTrackAlignment& A, EProfileError* OutError, FTrackBuildReport* Report = nullptr);
+	static bool FillProfile(FTrackAlignment& A, std::span<const FProfilePointDesc> Points,
+		double MaxGradeBreak, EProfileError* OutError);
 	static std::shared_ptr<FTrackAlignment> BuildProfiledPlan(std::span<const FHorizontalElementDesc> Elements,
 		std::span<const FProfilePointDesc> Points, double MaxGradeBreak, EProfileError* OutError,
 		EHorizontalError* HorizontalError);
 	static std::shared_ptr<FTrackAlignment> BuildPlan(std::span<const FHorizontalElementDesc> Elements,
-		EHorizontalError* OutError);
+		EHorizontalError* OutError, const FTrackAlignmentDesc* Desc = nullptr,
+		const FTrackValidationPolicy* Policy = nullptr, FTrackBuildReport* Report = nullptr);
 };
 }

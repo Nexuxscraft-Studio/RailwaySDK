@@ -156,7 +156,7 @@ Sanity bounds (always errors, guard against data corruption): finite values ever
 
 ## 8. Identity (D-14)
 
-- `FTrackElementId` is 128-bit (`uint64 Hi, Lo`). It maps 1:1 to `FGuid` in Unreal. It is created once when an element is created, preserved through edits of its parameters, and never reused. Splitting an element keeps the ID on the first part and creates a new ID for the second. Merging keeps the first ID.
+- `FTrackElementId` is 128-bit (`uint64 Hi, Lo`). It maps 1:1 to `FGuid` in Unreal. For words A, B, C, D in display order, Hi = (uint64(A) << 32) | B and Lo = (uint64(C) << 32) | D, independent of host byte order. It is created once when an element is created, preserved through edits of its parameters, and never reused. Splitting an element keeps the ID on the first part and creates a new ID for the second. Merging keeps the first ID.
 - The alignment ID is the `FName` from `URailwayTrackNetworkDefinition::SegmentIds` (Build 002). Core stores it as an opaque `std::string` for diagnostics only. Runtime lookups use indices assigned at load.
 - Profile PVIs and cant points have no IDs in Build 003. Markers that need stable references to them (ranges, stops) refer to **stations on an alignment ID**. Remapping on edits is a Build 005/006 concern, recorded as risk K-05.
 

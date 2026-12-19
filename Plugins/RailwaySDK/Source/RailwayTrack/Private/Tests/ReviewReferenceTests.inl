@@ -18,7 +18,7 @@ template<class Report>
 void ReviewSample(Report Near, const char* Id, FHorizontalElementDesc D, double U,
 	double X, double Y, double Heading)
 {
-	const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{D});
+	const auto A = FTrackConstruction::BuildHorizontal(std::array{D});
 	Near(Id, bool(A), 1, 0);
 	if (!A) return;
 	const auto P = A->EvaluatePlanPosition(FStation(U));

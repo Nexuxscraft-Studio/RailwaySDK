@@ -18,7 +18,7 @@ void ArcReference(Report Near)
 {
 	for (double Sign : {1., -1.})
 	{
-		const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{ArcInput(Sign * 0.01, 50)});
+		const auto A = FTrackConstruction::BuildHorizontal(std::array{ArcInput(Sign * 0.01, 50)});
 		Near("H2/H3 build", bool(A), 1, 0);
 		if (!A) return;
 		Near("Arc length", A->GetHorizontalLength(), 50, 0);
@@ -41,7 +41,7 @@ void ArcReference(Report Near)
 		Near("H2/H3 mirrored Y", End.Value.Y, Sign * 12.241743810962728, 1e-11);
 	}
 	const FStation End(50 * K_Pi);
-	const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{ArcInput(0.01, End.Value)});
+	const auto A = FTrackConstruction::BuildHorizontal(std::array{ArcInput(0.01, End.Value)});
 	Near("H4 build", bool(A), 1, 0);
 	if (!A) return;
 	Near("H4 position", Length(A->EvaluatePlanPosition(End).Value - FTrackVec2{100, 100}), 0, 1e-11);
@@ -53,7 +53,7 @@ void ArcSmall(Report Near)
 {
 	for (double K : {1e-6, 1e-9, 1e-12, 1e-15})
 	{
-		const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{ArcInput(K, 100)});
+		const auto A = FTrackConstruction::BuildHorizontal(std::array{ArcInput(K, 100)});
 		Near("Small arc build", bool(A), 1, 0);
 		if (!A) return;
 		const FStation End(100);
@@ -75,7 +75,7 @@ void ArcIntegration(Report Near)
 	auto Arc = ArcInput(1, K_Pi);
 	Arc.StartPosition = {0, 10};
 	Arc.StartHeading = K_Pi / 2;
-	const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{Line, Arc});
+	const auto A = FTrackConstruction::BuildHorizontal(std::array{Line, Arc});
 	Near("Mixed build", bool(A), 1, 0);
 	if (!A) return;
 	FTrackCursor Cursor;
@@ -97,7 +97,7 @@ void ArcIntegration(Report Near)
 	auto Reject = [&](FHorizontalElementDesc D, EHorizontalError Expected)
 	{
 		EHorizontalError Error{};
-		Near("Invalid descriptor", bool(FTrackAlignmentBuilder::BuildHorizontal(std::array{D}, &Error)), 0, 0);
+		Near("Invalid descriptor", bool(FTrackConstruction::BuildHorizontal(std::array{D}, &Error)), 0, 0);
 		Near("Diagnostic", Error == Expected, 1, 0);
 	};
 	Reject(ArcInput(0, 1), EHorizontalError::TypeCurvatureMismatch);

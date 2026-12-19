@@ -24,7 +24,7 @@ void StraightReference(Report Near)
 {
 	// H1 and T-H-STRAIGHT-OFFSET
 	auto Input = StraightInputs(1, 100);
-	auto A = FTrackAlignmentBuilder::BuildHorizontal(Input);
+	auto A = FTrackConstruction::BuildHorizontal(Input);
 	Near("H1 build", bool(A), 1, 0);
 	if (!A) return;
 	for (double S : {0., 25., 100.})
@@ -36,7 +36,7 @@ void StraightReference(Report Near)
 	}
 	Input[0].StartPosition = {90000, -90000};
 	Input[0].StartHeading = 0.7;
-	A = FTrackAlignmentBuilder::BuildHorizontal(Input);
+	A = FTrackConstruction::BuildHorizontal(Input);
 	Near("Offset build", bool(A), 1, 0);
 	if (!A) return;
 	const auto End = A->EvaluatePlanPosition(FStation(100));
@@ -51,7 +51,7 @@ void StraightBoundaries(Report Near)
 	auto Input = StraightInputs(3, 10);
 	Input[1].Length = 15;
 	Input[2].StartPosition.X = 25;
-	const auto A = FTrackAlignmentBuilder::BuildHorizontal(Input);
+	const auto A = FTrackConstruction::BuildHorizontal(Input);
 	Near("Boundary build", bool(A), 1, 0);
 	if (!A) return;
 	FTrackCursor Cursor;
@@ -97,7 +97,7 @@ template<class Report>
 void StraightInvalid(Report Near)
 {
 	auto Input = StraightInputs(1, 10);
-	const auto A = FTrackAlignmentBuilder::BuildHorizontal(Input);
+	const auto A = FTrackConstruction::BuildHorizontal(Input);
 	Near("Valid baseline", bool(A), 1, 0);
 	if (!A) return;
 	using Limits = std::numeric_limits<double>;
@@ -118,15 +118,15 @@ void StraightInvalid(Report Near)
 		{
 			const double Saved = *Field;
 			*Field = X;
-			Near("Invalid descriptor", bool(FTrackAlignmentBuilder::BuildHorizontal(Input)), 0, 0);
+			Near("Invalid descriptor", bool(FTrackConstruction::BuildHorizontal(Input)), 0, 0);
 			*Field = Saved;
 		}
 	}
-	Near("Empty", bool(FTrackAlignmentBuilder::BuildHorizontal({})), 0, 0);
+	Near("Empty", bool(FTrackConstruction::BuildHorizontal({})), 0, 0);
 	for (double L : {0., -1.})
 	{
 		Input.front().Length = L;
-		Near("Invalid length", bool(FTrackAlignmentBuilder::BuildHorizontal(Input)), 0, 0);
+		Near("Invalid length", bool(FTrackConstruction::BuildHorizontal(Input)), 0, 0);
 	}
 }
 
@@ -134,8 +134,8 @@ template<class Report>
 void StraightLookup(Report Near)
 {
 	// T-LONG-2 and T-API-6. Compare every field, excluding object padding.
-	const auto A = FTrackAlignmentBuilder::BuildHorizontal(StraightInputs(10000, 10));
-	const auto B = FTrackAlignmentBuilder::BuildHorizontal(StraightInputs(10000, 0.1));
+	const auto A = FTrackConstruction::BuildHorizontal(StraightInputs(10000, 10));
+	const auto B = FTrackConstruction::BuildHorizontal(StraightInputs(10000, 0.1));
 	Near("Long builds", bool(A && B), 1, 0);
 	if (!A || !B) return;
 	Near("Count", A->GetElementCount(), 10000, 0);

@@ -15,14 +15,14 @@ void BoundaryReview(Report Near)
 		{
 			Elements[I].Id = {1, I + 1};
 			const auto& Previous = Elements[I - 1];
-			const auto Segment = FTrackAlignmentBuilder::BuildHorizontal(std::array{Previous});
+			const auto Segment = FTrackConstruction::BuildHorizontal(std::array{Previous});
 			Near("Boundary pose source", bool(Segment), 1, 0);
 			if (!Segment) break;
 			const FStation End(Previous.Length);
 			Elements[I].StartPosition = Segment->EvaluatePlanPosition(End).Value;
 			Elements[I].StartHeading = Segment->EvaluateHeading(End).Value;
 		}
-		return FTrackAlignmentBuilder::BuildHorizontal(Elements);
+		return FTrackConstruction::BuildHorizontal(Elements);
 	};
 	auto Check = [&](const auto& Chain, const char* Label, double S, ETrackSide Side, double K, double Rate)
 	{

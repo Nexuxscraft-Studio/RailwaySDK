@@ -251,3 +251,18 @@ Branch `feature/build003-06-cant-track-frame` from master 5e7f0a1 (003.5). Imple
 - Ran `./Scripts/Test-RailwayCore.ps1 -Editor <engine>/Binaries/Win64/UnrealEditor-Cmd.exe -IncludeTrack` in English with NullRHI and verified MCP port 65118. All 41 passed, zero test warnings, failures or skips. Local evidence in Report/RailwayCore-9c06ae48-ce37-4ab7-b9e4-3374defb1012/index.json. Includes 38 regressions and CantFrame.Reference, Sweep and Validation.
 - C1–C4 and F1 use fixed references. Basis checks at 1,000 seeded stations use 1e-14 tolerance. All 50 finite-difference checks of frame motion and LowRail slope passed at 1e-6. The large-coordinate check uses two ULPs. J1 and C2 tails extend to the V4 endpoint for fixture coverage only.
 - RailwayQA found no Critical or High issues. Moved BuildCant to private declarations and added pitched, canted gauge-point checks for both pivots following review. No outstanding QA findings. No automatic merge.
+
+## Build 003.7 — Alignment Builder & Continuity Validation
+
+Branch `feature/build003-07-alignment-builder` from master 75234da (PR #12). Implemented and locally verified for draft review.
+
+- Public Build returns an immutable alignment or a station-ordered diagnostic report on failure. Reuses the existing plan evaluators, PVI expansion, cant intervals, frames and distance integration. Added derived and imported poses, compensated station prefixes, ID lookup, operational rule checks and signed curvature jumps.
+- **003.4 M-3 resolved.** Explicit gaps above 1e-6 m and wrapped kinks above 1e-9 rad fail by default. Derived joins use the previous computed end. G2 is optional and warning-only. Tested unit tangents, one-sided curvature, height, grade and cant, including invalid steps and permitted breaks. No new projection or rendering scope.
+- Independent RailwayQA review found no Critical or High defects. Verified the correction retaining join diagnostics after duplicate IDs. Added a combined ID/gap/kink regression and direct invalid local-station and missing-knot checks. Documented the D-14 word order without adding persistence.
+
+### Final verification
+
+- x64 MSVC 14.44 C++20 standalone `./Scripts/Test-TrackCore.ps1`, /O2 /fp:precise /W4 /WX, zero failures. TrackCore header dependency scan passed.
+- UE 5.9 `Build.bat RailwaySDKEditor Win64 Development -Project=<project> -WaitMutex -NoHotReloadFromIDE` succeeded. Verified /fp:precise in RailwayTrack.Shared.rsp. UBT emitted an unrelated Fab/ToolsetRegistry dependency warning during makefile generation.
+- `./Scripts/Test-RailwayCore.ps1 -Editor <engine>/Binaries/Win64/UnrealEditor-Cmd.exe -IncludeTrack` passed twice in English with NullRHI, MCP ports 57725 and 60055. Final 46/46 including 41 regressions and five Builder tests. Local report `Report/RailwayCore-9d549652-71c2-4721-b4eb-e9374effcfce/index.json`.
+- Known 003.5 limitation confirmed by independent analytic and decimal GL-6 calculations and a local MSVC measurement harness. Five of seven extreme vertical curves exceed the absolute 1e-10 m distance budget, up to 8.247e-7 m. All monotonicity and inverse tests pass. See [measurements](Docs/RailwayTrack/VALIDATION_AND_TESTS.md#single-panel-gl-6-distance-envelope). Quadrature and tolerances unchanged per roadmap.

@@ -6,6 +6,8 @@
 #include "BoundaryReviewTests.inl"
 #include "TrackProfileCases.h"
 #include "CantFrameTests.inl"
+#include "AlignmentBuilderTests.inl"
+#include "BuilderNumericTests.inl"
 #include <cstdio>
 
 int main()
@@ -49,6 +51,11 @@ int main()
 	CantFrameReference(Near);
 	CantFrameSweep(Near);
 	CantFrameValidation(Near);
+	BuilderReference(Near);
+	BuilderValidation(Near);
+	BuilderLongChain(Near);
+	BuilderExtremeGrades(Near);
+	BuilderNonFinite(Near);
 	std::printf("TrackCore: %d failures\n", Failures);
 	return Failures ? 1 : 0;
 }

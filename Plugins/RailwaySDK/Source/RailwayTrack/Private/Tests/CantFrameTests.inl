@@ -18,7 +18,7 @@ inline auto CantFixture(const std::vector<FCantPointDesc>& Points, FTrackGaugeDe
 	Plan.front().StartHeading = Heading;
 	if (K != 0) Plan.front() = {{1,1}, EHorizontalElementType::Arc, 360, K, K, {}, Heading};
 	const std::vector<FProfilePointDesc> Profile{{0,10,0}, {360,10 + 360 * Grade,0}};
-	return FTrackAlignmentBuilder::BuildWithCant(Plan, Profile, Points, Gauge, Pivot);
+	return FTrackConstruction::BuildWithCant(Plan, Profile, Points, Gauge, Pivot);
 }
 
 template<class Report>
@@ -102,7 +102,7 @@ void CantFrameSweep(Report Near)
 		{{1,5}, E::Straight,530,0,0,{260.463226247245340,45.274477111484083},0.55}};
 	const std::vector<FProfilePointDesc> Profile{{0,100,0},{200,104,80},{500,98,120},{800,98,0}};
 	const std::vector<FCantPointDesc> Cant{{0,0},{50,0},{110,0.066},{300,0.066},{360,0},{800,0}};
-	const auto A = FTrackAlignmentBuilder::BuildWithCant(Plan, Profile, Cant, {1,1.1,0.014}, ECantPivot::LowRail);
+	const auto A = FTrackConstruction::BuildWithCant(Plan, Profile, Cant, {1,1.1,0.014}, ECantPivot::LowRail);
 	Near("J1 V4 C2 build", bool(A), 1, 0);
 	if (!A) return;
 	std::uint32_t Seed = 36;
@@ -182,7 +182,7 @@ void CantFrameValidation(Report Near)
 		const std::vector<FProfilePointDesc> Profile{{0,10,0},{360,10,0}};
 		bool Warning = false;
 		const std::vector<FCantPointDesc> Cant{{0,0.055},{360,0.055}};
-		const auto B = FTrackAlignmentBuilder::BuildWithCant(Plan,Profile,Cant,{1,1.1,0},
+		const auto B = FTrackConstruction::BuildWithCant(Plan,Profile,Cant,{1,1.1,0},
 			ECantPivot::Centerline,nullptr,0,&Warning);
 		Near("C4 build", bool(B), 1, 0);
 		if (!B) return;

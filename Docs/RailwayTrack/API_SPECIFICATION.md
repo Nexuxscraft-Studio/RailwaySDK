@@ -106,7 +106,7 @@ struct FTrackValidationPolicy { /* tolerances and switches of ARCHITECTURE §7; 
 enum class ETrackIssueSeverity : std::uint8_t { Warning, Error };
 enum class ETrackIssueCode : std::uint16_t { /* exactly the codes of VALIDATION_AND_TESTS §4, in that order */ };
 struct FTrackIssue { ETrackIssueSeverity Severity; ETrackIssueCode Code;
-                     FTrackElementId Element; double Station; double Value; double Limit; };
+                     FTrackElementId Element; double Station; double Value; double Limit; std::string Field; };
 struct FTrackBuildReport { std::vector<FTrackIssue> Issues; bool HasErrors() const; };
 
 class FTrackAlignmentBuilder {
@@ -338,8 +338,27 @@ bool    IsValidRouteToWorld(const FTransform& T);   // finite, scale == 1 within
 
 ## Build 003.6 implementation notes
 
-The internal FTrackAlignmentBuilder::BuildWithCant takes explicit plan poses, profile points, cant points, gauge parameters and pivot. It reuses the 003.5 profile builder. A flat cant profile has two zero heights at 0 and L. The older partial builders supply no gauge, so cant-dependent queries on their output return InvalidInput. No nominal gauge is inferred. The optional OutCantSignMismatch flag reports C4 across arc/ramp overlaps. The ordered validation report belongs to 003.7.
+The internal FTrackConstruction::BuildWithCant takes explicit plan poses, profile points, cant points, gauge parameters and pivot. It reuses the 003.5 profile builder. A flat cant profile has two zero heights at 0 and L. The older partial builders supply no gauge, so cant-dependent queries on their output return InvalidInput. No nominal gauge is inferred. The optional OutCantSignMismatch flag reports C4 across arc/ramp overlaps. The ordered validation report belongs to 003.7.
 
 EvaluateFrameRates(FStation, ETrackSide, EOutOfRangePolicy, FTrackCursor*) returns TTrackResult<FTrackFrameRates> with the same defaults and boundary ownership as EvaluateTrackFrame. HeadingRate, PitchRate and CantRate are derivatives of ψ, θ and φ per horizontal station metre. AngularVelocity is the route-local vector ω in rad/m from MATHEMATICS §8. Multiply by signed station speed to obtain rad/s. These values describe the basis of P even under LowRail. The centre offset is |h| U0 / 2 and its derivative can change abruptly at a sign reversal.
 
 Running surfaces use ±e/2 along R. Gauge points use ±G/2 along R and −d_G along U. EvaluateLeftRail and EvaluateRightRail select running surfaces. All rail sides refer to the alignment direction.
+
+## Build 003.7 implementation notes
+
+Use the public `TrackCore/TrackAlignmentBuilder.h` entry point for complete alignments. The private construction helpers support isolated regression fixtures. Supply both profiles in horizontal station metres, even for flat track. For example, a 100 m straight with a 2% grade and zero cant uses the following synthetic data.
+
+```cpp
+using namespace Railway::Track;
+FTrackAlignmentDesc Desc;
+Desc.GaugeParams = {1.435, 1.5, 0.014};
+Desc.Horizontal = {{{1, 1}, EHorizontalElementType::Straight, 100}};
+Desc.Profile = {{0, 0}, {100, 2}};
+Desc.Cant = {{0, 0}, {100, 0}};
+FTrackBuildReport Report;
+auto Alignment = FTrackAlignmentBuilder::Build(Desc, {}, Report);
+```
+
+Read `Report.Issues` even on success. `Field` identifies the input or rule, including for profile points without element IDs. The builder replaces the previous report. A failed build never publishes partial geometry. For explicit imports set `bDeriveStartPoses = false` and provide each element pose. The position and wrapped heading checks apply before publication. Duplicate stations cannot encode elevation or cant steps. A zero-length vertical curve permits only grade changes within `MaxGradeBreak`.
+
+`GetCurvatureJumps()` exposes a read-only span in station order for the lifetime of the alignment. Each entry contains horizontal `Station` and signed `Delta` (after minus before, in 1/m). This list is independent of the optional G2 warning. Use `FindElementById` for persistent references. Cursor serials distinguish runtime instances and are excluded from geometric reproducibility.

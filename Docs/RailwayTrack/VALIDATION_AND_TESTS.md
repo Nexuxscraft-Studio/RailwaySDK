@@ -267,3 +267,27 @@ Both runners execute the three Railway.Track.Review cases. See [Claude review, A
 Railway.Track.CantFrame.Reference covers the C1/C2 tables and F1, including both gauge points in the pitched and rolled frame. Sweep uses explicit J1 reference poses, extending the last straight and the zero tail of C2 to match V4 at 800 m. Sampling stays within the original J1 range [0,370] m. The 1,000 basis samples use seed 36 and a 32-bit LCG. The 50 derivative samples use s = 0.5 + 7.4 i m, i = 0…49. Central differences use δ = 0.001 m and tolerance 1e-6 for angular velocity and centre slope.
 
 Validation covers C3/C4, invalid geometry inputs, station policy, gauge separation, low-rail sign reversal and a 100,000 km plan offset. The large-coordinate X check allows two ULPs at the expected coordinate. Both runners use the same test bodies.
+
+## Build 003.7 acceptance evidence
+
+The five Builder tests run from the same C++ fixtures under MSVC and UE. Reference covers J1, both limits, combined grades and cant, offset poses and reverse cursor traversal. Validation covers M-3, ordered multi-error reports, invalid geometry and policy warnings. LongChain checks T-LONG-1 and compensated fractional prefixes. NonFinite mutates individual fields including limits (NaN means unchecked for optional limits). ExtremeGrades checks accepted grades, the strict 0.5 boundary and 51 station samples per case for monotonic distance and inverse error ≤ 1e-10 m.
+
+### Single-panel GL-6 distance envelope
+
+Reference lengths use 60-digit decimal arithmetic and the analytic integral of sqrt(1+g²) for linearly varying grade. The GL-6 column isolates quadrature bias using independently tabulated nodes and weights. MSVC errors are absolute differences from the rounded analytic lengths, measured with /fp:precise. The small differences between columns include binary64 rounding.
+
+| Length (m) | Grades (‰) | GL-6 bias (m) | MSVC error (m) | Within 1e-10 m |
+|---:|---:|---:|---:|:---:|
+| 1000 | −222.5 → 222.5 | 9.84677e-11 | 9.84528e-11 | yes |
+| 1000 | 223 → −223 | 1.01101e-10 | 1.01068e-10 | no |
+| 1000 | −240 → 240 | 2.39477e-10 | 2.39538e-10 | no |
+| 1000 | −100 → 380 | 2.97744e-12 | 2.95586e-12 | yes |
+| 1000 | −490 → 490 | 8.24670e-7 | 8.24670e-7 | no |
+| 100 | 490 → −490 | 8.24670e-8 | 8.24670e-8 | no |
+| 10 | −490 → 490 | 8.24670e-9 | 8.24670e-9 | no |
+
+The regression verifies both the budget classification and the predicted bias within two ULPs of the length. The 445–446 ‰ crossing applies to the symmetric 1 km case. Equal grade changes can have different biases. Roundtrips do not establish absolute distance accuracy.
+
+### Additional builder diagnostics
+
+PoseSanity rejects start norms above 10⁷ m or absolute input headings above 4π rad. EqualCurvatureClothoid warns without changing element type. InvalidPolicy, InvalidCurveLength and UnsupportedType distinguish bad limits, vertical curve definitions and unsupported enum values. The optional ramp comparison checks both ends against one transition and reports at the ramp start with infinite offset if no candidate exists. CantSignMismatch is reported once per affected arc.
