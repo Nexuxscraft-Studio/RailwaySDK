@@ -1,4 +1,5 @@
 #include "TrackFoundationCases.h"
+#include "TrackStraightCases.h"
 #include <cstdio>
 
 int main()
@@ -20,6 +21,10 @@ int main()
 	Reverse(Near);
 	Quadrature(Near);
 	Invalid(Near);
+	StraightReference(Near);
+	StraightBoundaries(Near);
+	StraightInvalid(Near);
+	StraightLookup(Near);
 	std::printf("TrackCore: %d failures\n", Failures);
 	return Failures ? 1 : 0;
 }

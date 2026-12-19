@@ -1,6 +1,7 @@
 #pragma once
 
-#include "TrackCore/TrackTypes.h"
+#include "TrackCore/TrackElements.h"
+#include <vector>
 
 namespace Railway::Track
 {
@@ -46,4 +47,48 @@ RAILWAYTRACK_API ETrackStatus CantHeightToAngle(double Height, double Width, dou
 RAILWAYTRACK_API ETrackStatus CantAngleToHeight(double Angle, double Width, double &OutHeight);
 RAILWAYTRACK_API double WrapAngle(double Angle);
 RAILWAYTRACK_API FTrackFrame OrientFrame(const FTrackFrame &Frame, ETrackDirection Direction);
+
+struct FTrackCursor
+{
+	std::uint64_t AlignmentSerial = 0;
+	std::int32_t Horizontal = -1, Profile = -1, Cant = -1;
+};
+
+struct FTrackElementLocation
+{
+	std::int32_t Index = -1;
+	FTrackElementId Id;
+	EHorizontalElementType Type = EHorizontalElementType::Straight;
+	FStation StartStation;
+	double Length = 0, LocalStation = 0; // m
+};
+
+class FTrackAlignment
+{
+	struct FPassKey { explicit FPassKey() = default; };
+	friend class FTrackAlignmentBuilder;
+
+public:
+	explicit FTrackAlignment(FPassKey);
+	FTrackAlignment(const FTrackAlignment&) = delete;
+	FTrackAlignment& operator=(const FTrackAlignment&) = delete;
+
+	RAILWAYTRACK_API double GetHorizontalLength() const;
+	RAILWAYTRACK_API std::int32_t GetElementCount() const;
+	RAILWAYTRACK_API TTrackResult<FTrackElementLocation> GetElement(std::int32_t Index) const;
+	RAILWAYTRACK_API TTrackResult<FTrackElementLocation> FindElementAtStation(FStation S,
+		ETrackSide Side = ETrackSide::After, EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject,
+		FTrackCursor* Cursor = nullptr) const;
+
+	// Route-local plan coordinates in metres, independent of elevation and cant.
+	RAILWAYTRACK_API TTrackResult<FTrackVec2> EvaluatePlanPosition(FStation S,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<double> EvaluateHeading(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+
+private:
+	std::vector<FHorizontalElement> Horizontal;
+	double HorizontalLength = 0;
+	const std::uint64_t Serial;
+};
 }

@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "TrackStraightCases.h"
 
 namespace Railway::Track::Tests
 {
@@ -60,6 +61,42 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackInvalidTest, "Railway.Track.Foundation.In
 bool FTrackInvalidTest::RunTest(const FString&)
 {
 	Invalid(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackStraightReferenceTest, "Railway.Track.Straight.Reference",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackStraightReferenceTest::RunTest(const FString&)
+{
+	StraightReference(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackStraightBoundariesTest, "Railway.Track.Straight.Boundaries",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackStraightBoundariesTest::RunTest(const FString&)
+{
+	StraightBoundaries(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackStraightInvalidTest, "Railway.Track.Straight.Invalid",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackStraightInvalidTest::RunTest(const FString&)
+{
+	StraightInvalid(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackStraightLookupTest, "Railway.Track.Straight.Lookup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackStraightLookupTest::RunTest(const FString&)
+{
+	StraightLookup(Reporter(*this));
 	return !HasAnyErrors();
 }
 }
