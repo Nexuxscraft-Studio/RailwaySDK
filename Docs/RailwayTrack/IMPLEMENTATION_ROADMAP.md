@@ -92,6 +92,8 @@ Scope: `FTrackAlignmentDesc`, `FTrackValidationPolicy` and `FTrackAlignmentBuild
 
 Acceptance: J1 table, T-J-CONT, T-J-GAP, T-J-KINK, T-J-G2, T-J-STATIONS, T-LONG-1, all §3.9 builder cases, T-R-2, and "all issues reported, not only the first" (a description with 3 independent errors yields 3 issues).
 
+Mandatory 003.7 gate (M-3): verify position and unit tangent continuity on valid chains. Inject gaps and direction kinks separately in explicit poses. Verify curvature continuity and the prescribed severity for jumps under each applicable validation policy. Require positive and negative cases for elevation, grade and cant continuity. Check the reported rule and station for each defect. Review pose plausibility limits and optional equal-curvature spiral warnings (L-5/6).
+
 ## 003.8 — Distance queries and projection
 
 Scope: `ProjectPoint`, `ProjectPointNear`, AABBs, candidate merge/sort/flags, `EvaluateTrackFrames`, `SampleStations`.
@@ -113,3 +115,9 @@ Acceptance: all tests green with evidence. Benchmark numbers recorded as measure
 ## Out of scope for Build 003 (do not implement)
 
 Network topology, nodes, directed traversal and turnouts (Builds 006/007); rail/sleeper meshes (004); editor tools (005); georeferencing and CRS transforms (008); vehicle physics, wheel–rail contact and comfort metrics (009); Bloss/sinusoidal transitions and circular vertical curves (on demand, O-06/O-07); BVH/grid spatial index (only after measurement).
+
+## Build 003.4 review follow-up
+
+- By 003.8, before adding projection callers, guard PlanPosition against missing clothoid knots, non-finite local station and stations outside [0,L]. Test each invalid input (L-6).
+- 003.10 (L-3/8): encapsulate horizontal runtime records and review the five-double knot layout. Extend the standalone boundary scan to shared test headers and UE types, macros and include paths. Audit GetKnots index handling, quadrature array sizes and public module dependencies.
+- Future nonlinear transitions (L-4): dispatch heading, integration and curvature by element type. Evaluate the station-dependent derivative instead of reusing the constant clothoid rate.

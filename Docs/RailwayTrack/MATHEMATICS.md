@@ -349,3 +349,9 @@ Candidates are filtered by `MaxPlanDistance` and optional `MaxVerticalDistance`,
 - Bloss transition curve: A. Bloss, 1936, as commonly cited in German railway alignment literature. The curvature polynomial above is the standard form. Verify against a primary or textbook source before use in production data (open question O-07).
 
 Railway design standards (e.g. EN 13803 for track alignment design parameters of 1435 mm and wider gauges, EN 13848 for track geometry quality, and national narrow-gauge regulations) define **limits and measurement conventions**, not the mathematics above. No parameter values were taken from them. Any limit used later must be sourced from a licensed copy with provenance.
+
+## Global position comparisons (003.4.1, M-4)
+
+Retain the local integration budget T. For a global reference point set M = max(|x_ref|, |y_ref|) in metres and compare the Euclidean position error with max(T, 4 × (nextafter(M, +∞) − M)). For normal binary64 M the upward spacing is 2^(floor(log2 M) − 52). At 90,000 m this is 1.45519e−11 m and the allowance is 5.82077e−11 m. One spacing first exceeds 1e−11 m at 65,536 m.
+
+Rounding the independent reference and adding the origin each cost up to half a spacing per component under round-to-nearest at that scale. Four spacings allow for both components and additional rounding of the computed offset. This regression allowance does not prove integration accuracy. Check local geometry separately at the origin because subtracting the origin afterwards cannot recover lost bits. Heading, curvature and validation thresholds are unchanged.
