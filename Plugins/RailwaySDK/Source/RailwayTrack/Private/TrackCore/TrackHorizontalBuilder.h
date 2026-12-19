@@ -6,10 +6,20 @@
 
 namespace Railway::Track
 {
+enum class EHorizontalError
+{
+	None, MissingData, ElementId, NonFinite, NonPositiveLength, TypeCurvatureMismatch,
+	CurvatureSanity, UnsupportedType, NonMonotonicStations
+};
+
+// Local station U is horizontal arc length in metres.
+FTrackVec2 PlanPosition(const FHorizontalElement& E, double U);
+
 // Internal construction stage for explicit poses. Full description validation belongs to 003.7.
 class FTrackAlignmentBuilder
 {
 public:
-	static std::shared_ptr<const FTrackAlignment> BuildHorizontal(std::span<const FHorizontalElementDesc> Elements);
+	static std::shared_ptr<const FTrackAlignment> BuildHorizontal(std::span<const FHorizontalElementDesc> Elements,
+		EHorizontalError* OutError = nullptr);
 };
 }

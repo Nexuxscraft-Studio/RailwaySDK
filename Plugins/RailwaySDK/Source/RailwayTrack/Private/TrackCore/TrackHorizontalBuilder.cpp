@@ -13,24 +13,41 @@ FTrackAlignment::FTrackAlignment(FPassKey)
 }
 
 std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildHorizontal(
-	std::span<const FHorizontalElementDesc> Elements)
+	std::span<const FHorizontalElementDesc> Elements, EHorizontalError* OutError)
 {
+	auto Fail = [OutError](EHorizontalError Error)
+	{
+		if (OutError) *OutError = Error;
+		return nullptr;
+	};
+	if (OutError) *OutError = EHorizontalError::None;
 	if (Elements.empty() || Elements.size() > (std::numeric_limits<std::int32_t>::max)())
 	{
-		return {};
+		return Fail(EHorizontalError::MissingData);
 	}
 	auto Alignment = std::make_shared<FTrackAlignment>(FTrackAlignment::FPassKey{});
 	Alignment->Horizontal.reserve(Elements.size());
 	double Sum = 0, Correction = 0;
 	for (const auto& Desc : Elements)
 	{
-		if (!Desc.Id.IsValid() || Desc.Type != EHorizontalElementType::Straight
-			|| Desc.StartCurvature != 0 || Desc.EndCurvature != 0
-			|| !std::isfinite(Desc.Length) || Desc.Length <= 0 || !std::isfinite(Desc.StartHeading)
+		if (!Desc.Id.IsValid()) return Fail(EHorizontalError::ElementId);
+		if (!std::isfinite(Desc.StartCurvature) || !std::isfinite(Desc.EndCurvature)
+			|| !std::isfinite(Desc.Length) || !std::isfinite(Desc.StartHeading)
 			|| !std::isfinite(Desc.StartPosition.X) || !std::isfinite(Desc.StartPosition.Y))
 		{
-			return {};
+			return Fail(EHorizontalError::NonFinite);
 		}
+		if (Desc.Length <= 0) return Fail(EHorizontalError::NonPositiveLength);
+		if (Desc.Type != EHorizontalElementType::Straight && Desc.Type != EHorizontalElementType::Arc)
+		{
+			return Fail(EHorizontalError::UnsupportedType);
+		}
+		if (Desc.StartCurvature != Desc.EndCurvature
+			|| (Desc.Type == EHorizontalElementType::Straight) != (Desc.StartCurvature == 0))
+		{
+			return Fail(EHorizontalError::TypeCurvatureMismatch);
+		}
+		if (std::abs(Desc.StartCurvature) > 1) return Fail(EHorizontalError::CurvatureSanity);
 
 		// Neumaier: retain the rounding residual separately for every prefix.
 		const double Start = Sum + Correction;
@@ -40,16 +57,16 @@ std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildHorizontal(
 		const double End = Sum + Correction;
 		if (!std::isfinite(End) || End <= Start)
 		{
-			return {}; // No representable interval for binary search.
+			return Fail(EHorizontalError::NonMonotonicStations); // No representable interval for binary search.
 		}
 		const double Heading = WrapAngle(Desc.StartHeading);
-		const auto Endpoint = Desc.StartPosition + FTrackVec2{std::cos(Heading), std::sin(Heading)} * Desc.Length;
-		if (!std::isfinite(Endpoint.X) || !std::isfinite(Endpoint.Y))
-		{
-			return {};
-		}
 		Alignment->Horizontal.push_back({Desc.Id, Desc.Type, FStation(Start), Desc.Length,
 			Desc.StartPosition, Heading, Desc.StartCurvature, Desc.EndCurvature});
+		const auto Endpoint = PlanPosition(Alignment->Horizontal.back(), Desc.Length);
+		if (!std::isfinite(Endpoint.X) || !std::isfinite(Endpoint.Y))
+		{
+			return Fail(EHorizontalError::NonFinite);
+		}
 	}
 	Alignment->HorizontalLength = Sum + Correction;
 	return Alignment;

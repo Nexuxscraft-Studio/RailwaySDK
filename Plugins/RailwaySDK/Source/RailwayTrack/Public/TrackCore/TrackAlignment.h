@@ -86,6 +86,16 @@ public:
 	RAILWAYTRACK_API TTrackResult<double> EvaluateHeading(FStation S, ETrackSide Side = ETrackSide::After,
 		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
 
+	// Horizontal-only alignments have zero grade and vertical curvature.
+	RAILWAYTRACK_API TTrackResult<FTrackVec3> EvaluateTangent(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackCurvature> EvaluateCurvature(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+
+	// Metres. InvalidInput for non-arcs, invalid indices or unrepresentable results.
+	RAILWAYTRACK_API TTrackResult<double> GetArcRadius(std::int32_t Index) const;
+	RAILWAYTRACK_API TTrackResult<FTrackVec2> GetArcCentre(std::int32_t Index) const;
+
 private:
 	std::vector<FHorizontalElement> Horizontal;
 	double HorizontalLength = 0;
