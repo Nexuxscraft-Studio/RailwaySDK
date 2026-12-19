@@ -145,3 +145,17 @@ Verified locally on `feature/build003-02-straight-elements` based on `f3cfc41` (
 1. x64 VS 2022 Developer PowerShell, `./Scripts/Test-TrackCore.ps1`. MSVC 14.44 C++20 with /O2 /W4 /WX /fp:precise, no UE headers or predefined API macro. Boundary scan passed. Output `TrackCore: 0 failures`.
 2. UE 5.9 `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset dependency warning persists.
 3. `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack` passed 23/23, zero test warnings, English NullRHI, isolated MCP port 55665. Report `Report/RailwayCore-17df1b25-fd3f-4b73-8454-3d1a83678308/index.json`. All 19 regressions and four Straight cases passed. Coverage includes H1, T-H-STRAIGHT-OFFSET, T-LONG-2 lookup, T-R-3, T-API-6 sequential/random field-wise bit comparisons, non-finite inputs, Reject/Clamp and tolerance boundaries.
+
+## Build 003.3 — Circular track elements (2026-12-19)
+
+Verified locally on `feature/build003-03-circular-arcs` from `dad5026`, identical tree to master after PR #6 (`e270e29`). Draft for master. PR #7 subsequently reverted 003.2 on master. Integration requires 003.2 to be present again. This change only implements 003.3.
+
+- Horizontal station is arc length in metres. Signed constant curvature drives the RailwayCore sinc chord, wrapped heading, unit tangent and curvature. Radius and centre are derived separately. Tangent and curvature assume the current flat profile. Explicit start poses remain required.
+- The internal builder reports TypeCurvatureMismatch for zero or unequal arc curvatures and nonzero straight curvature. Non-finite values and |κ| > 1 m⁻¹ are rejected. No clothoids, meshes or vehicle physics.
+- Independent read-only RailwayQA review of the diff, tests, tolerances and UE report found no blockers.
+
+### Reproduction from project root
+
+1. x64 VS 2022 Developer PowerShell, `./Scripts/Test-TrackCore.ps1`. MSVC 14.44 C++20 /O2 /W4 /WX /fp:precise, boundary scan passed, `TrackCore: 0 failures`.
+2. UE 5.9.0 CL 61469031, `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset dependency warning persists.
+3. `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack` passed 26/26, zero test warnings. Report `Report/RailwayCore-7ebb9b77-631f-4787-9cca-ad8d3f6b0286/index.json`. All 23 regressions plus Arc.Reference, Arc.Small and Arc.Integration cover H2/H3 mirror symmetry, H4, H11, T-H-ARC-CENTRE, T-H-ARC-SMALL with 36d065f tolerances, mixed joints and invalid inputs.

@@ -1,5 +1,7 @@
 #include "TrackCore/TrackAlignment.h"
 #include "TrackCore/TrackConstants.h"
+#include "TrackHorizontalBuilder.h"
+#include "RailwayMath.h"
 #include <algorithm>
 #include <cmath>
 
@@ -184,9 +186,19 @@ TTrackResult<FTrackVec2> FTrackAlignment::EvaluatePlanPosition(
 	{
 		return {{}, Result.Status};
 	}
-	const auto& E = Horizontal[Result.Value.Index];
-	const FTrackVec2 Direction{std::cos(E.StartHeading), std::sin(E.StartHeading)};
-	return {E.StartPos + Direction * Result.Value.LocalStation, Result.Status};
+	const auto P = PlanPosition(Horizontal[Result.Value.Index], Result.Value.LocalStation);
+	if (!std::isfinite(P.X) || !std::isfinite(P.Y)) return {};
+	return {P, Result.Status};
+}
+
+FTrackVec2 PlanPosition(const FHorizontalElement& E, double U)
+{
+	// The chord follows the mean heading. Never subtract two distant radius vectors.
+	const double HalfTurn = 0.5 * (E.K0 * U);
+	const double Mean = E.StartHeading + HalfTurn;
+	const double Chord = E.Type == EHorizontalElementType::Arc
+		? U * Math::Sinc(Units::FRadians(HalfTurn)) : U;
+	return E.StartPos + FTrackVec2{std::cos(Mean), std::sin(Mean)} * Chord;
 }
 
 TTrackResult<double> FTrackAlignment::EvaluateHeading(
@@ -197,6 +209,45 @@ TTrackResult<double> FTrackAlignment::EvaluateHeading(
 	{
 		return {{}, Result.Status};
 	}
-	return {Horizontal[Result.Value.Index].StartHeading, Result.Status};
+	const auto& E = Horizontal[Result.Value.Index];
+	return {WrapAngle(E.StartHeading + E.K0 * Result.Value.LocalStation), Result.Status};
+}
+
+TTrackResult<FTrackVec3> FTrackAlignment::EvaluateTangent(
+	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto Heading = EvaluateHeading(S, Side, Policy, Cursor);
+	if (!Heading.IsOk() && Heading.Status != ETrackStatus::Clamped) return {{}, Heading.Status};
+	return {{std::cos(Heading.Value), std::sin(Heading.Value), 0}, Heading.Status};
+}
+
+TTrackResult<FTrackCurvature> FTrackAlignment::EvaluateCurvature(
+	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto Result = FindElementAtStation(S, Side, Policy, Cursor);
+	if (!Result.IsOk() && Result.Status != ETrackStatus::Clamped) return {{}, Result.Status};
+	return {{Horizontal[Result.Value.Index].K0, 0, 0}, Result.Status};
+}
+
+TTrackResult<double> FTrackAlignment::GetArcRadius(std::int32_t Index) const
+{
+	if (Index < 0 || Index >= GetElementCount() || Horizontal[Index].Type != EHorizontalElementType::Arc)
+	{
+		return {};
+	}
+	const double Radius = 1 / std::abs(Horizontal[Index].K0);
+	if (!std::isfinite(Radius)) return {};
+	return {Radius, ETrackStatus::Ok};
+}
+
+TTrackResult<FTrackVec2> FTrackAlignment::GetArcCentre(std::int32_t Index) const
+{
+	const auto Radius = GetArcRadius(Index);
+	if (!Radius.IsOk()) return {};
+	const auto& E = Horizontal[Index];
+	const FTrackVec2 Right{-std::sin(E.StartHeading), std::cos(E.StartHeading)};
+	const auto Centre = E.StartPos + Right * std::copysign(Radius.Value, E.K0);
+	if (!std::isfinite(Centre.X) || !std::isfinite(Centre.Y)) return {};
+	return {Centre, ETrackStatus::Ok};
 }
 }

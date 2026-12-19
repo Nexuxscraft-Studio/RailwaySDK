@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "TrackStraightCases.h"
+#include "TrackArcCases.h"
 
 namespace Railway::Track::Tests
 {
@@ -97,6 +98,33 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackStraightLookupTest, "Railway.Track.Straig
 bool FTrackStraightLookupTest::RunTest(const FString&)
 {
 	StraightLookup(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackArcReferenceTest, "Railway.Track.Arc.Reference",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackArcReferenceTest::RunTest(const FString&)
+{
+	ArcReference(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackArcSmallTest, "Railway.Track.Arc.Small",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackArcSmallTest::RunTest(const FString&)
+{
+	ArcSmall(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackArcIntegrationTest, "Railway.Track.Arc.Integration",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackArcIntegrationTest::RunTest(const FString&)
+{
+	ArcIntegration(Reporter(*this));
 	return !HasAnyErrors();
 }
 }
