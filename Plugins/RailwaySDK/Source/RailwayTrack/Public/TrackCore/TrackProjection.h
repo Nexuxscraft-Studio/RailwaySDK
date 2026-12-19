@@ -1,9 +1,17 @@
 #pragma once
+#include <limits>
 
 #include "TrackCore/TrackTypes.h"
 
 namespace Railway::Track
 {
+struct FTrackProjectionOptions
+{
+	double MaxPlanDistance = 10;
+	double MaxVerticalDistance = std::numeric_limits<double>::infinity();
+	std::int32_t MaxCandidates = 8;
+};
+
 namespace EProjectionFlags
 {
 inline constexpr std::uint8_t None = 0, AtStart = 1, AtEnd = 2, Ambiguous = 4, Truncated = 8;

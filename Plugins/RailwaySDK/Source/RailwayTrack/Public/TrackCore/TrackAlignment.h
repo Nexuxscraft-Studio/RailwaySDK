@@ -2,6 +2,7 @@
 
 #include "TrackCore/TrackElements.h"
 #include "TrackCore/CantProfile.h"
+#include "TrackCore/TrackProjection.h"
 #include <vector>
 #include <span>
 
@@ -141,6 +142,17 @@ public:
 		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
 	RAILWAYTRACK_API TTrackResult<FTrackFrameRates> EvaluateFrameRates(FStation S, ETrackSide Side = ETrackSide::After,
 		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+
+	RAILWAYTRACK_API ETrackStatus EvaluateTrackFrames(std::span<const FStation> Stations, std::span<const ETrackSide> Sides,  // Sides empty = all After
+                                     std::span<FTrackFrame> OutFrames, std::span<ETrackStatus> OutStatus,
+                                     EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject) const;
+	RAILWAYTRACK_API ETrackStatus SampleStations(FStation S0, FStation S1, double MaxChordError, double MaxSpacing,
+                                std::vector<FStation>& OutStations) const;   // clears and fills OutStations
+
+	RAILWAYTRACK_API ETrackStatus ProjectPoint(const FTrackVec3& Q, const FTrackProjectionOptions& Options,
+                              std::span<FTrackProjection> Out, std::int32_t& OutCount) const;
+	RAILWAYTRACK_API ETrackStatus ProjectPointNear(const FTrackVec3& Q, FStation Hint, double Window, const FTrackProjectionOptions& Options,
+                                  std::span<FTrackProjection> Out, std::int32_t& OutCount, FTrackCursor* Cursor = nullptr) const;
 
 	// Metres. InvalidInput for non-arcs, invalid indices or unrepresentable results.
 	RAILWAYTRACK_API TTrackResult<double> GetArcRadius(std::int32_t Index) const;

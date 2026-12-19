@@ -10,6 +10,44 @@
 
 namespace Railway::Track
 {
+static void BuildPlanBox(FHorizontalElement& E, FTrackVec2 End)
+{
+	E.BoxMin = E.BoxMax = E.StartPos;
+	auto Include = [&](FTrackVec2 P)
+	{
+		E.BoxMin.X = std::min(E.BoxMin.X, P.X);
+		E.BoxMin.Y = std::min(E.BoxMin.Y, P.Y);
+		E.BoxMax.X = std::max(E.BoxMax.X, P.X);
+		E.BoxMax.Y = std::max(E.BoxMax.Y, P.Y);
+	};
+	Include(End);
+	double Pad = K_StationRelativeTolerance * E.Length;
+	if (E.Type == EHorizontalElementType::Arc)
+	{
+		// First passage of each axis tangent also covers all subsequent turns.
+		for (int I = 0; I < 4; ++I)
+		{
+			double A = std::remainder(I * K_Pi / 2 - E.StartHeading, 2 * K_Pi);
+			if (A * E.K0 < 0) A += std::copysign(2 * K_Pi, E.K0);
+			const double U = A / E.K0;
+			if (U <= E.Length) Include(PlanPosition(E, U));
+		}
+	}
+	else if (!E.Knots.empty())
+	{
+		const double H = E.Length / static_cast<double>(E.Knots.size() - 1);
+		for (std::size_t I = 1; I + 1 < E.Knots.size(); ++I)
+			Include(PlanPosition(E, H * static_cast<double>(I)));
+		Pad += std::max(std::abs(E.K0), std::abs(E.K1)) * H * H / 8;
+	}
+	Pad += K_StationRelativeTolerance * std::max(std::abs(E.StartPos.X), std::abs(E.StartPos.Y));
+	E.BoxMin.X -= Pad;
+	E.BoxMin.Y -= Pad;
+	E.BoxMax.X += Pad;
+	E.BoxMax.Y += Pad;
+}
+
+
 static std::atomic<std::uint64_t> NextAlignmentSerial{1};
 
 FTrackAlignment::FTrackAlignment(FPassKey)
@@ -234,7 +272,7 @@ std::shared_ptr<FTrackAlignment> FTrackConstruction::BuildPlan(
 				Warn(Code::CurvatureJump, "StartCurvature", Delta, Policy->MaxCurvatureJump);
 		}
 		if (!Valid) continue;
-		FHorizontalElement E{D.Id, D.Type, FStation(Start), D.Length, P, Heading, D.StartCurvature, D.EndCurvature, 0, {}};
+		FHorizontalElement E{D.Id, D.Type, FStation(Start), D.Length, P, Heading, D.StartCurvature, D.EndCurvature, 0, {}, {}, {}};
 		if (Spiral)
 		{
 			E.Rate = (E.K1 - E.K0) / E.Length;
@@ -254,6 +292,7 @@ std::shared_ptr<FTrackAlignment> FTrackConstruction::BuildPlan(
 			if (!Report) return nullptr;
 			continue;
 		}
+		BuildPlanBox(E, EndPosition);
 		HaveEnd = true;
 		A->Horizontal.push_back(std::move(E));
 	}

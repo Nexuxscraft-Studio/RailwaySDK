@@ -266,3 +266,14 @@ Branch `feature/build003-07-alignment-builder` from master 75234da (PR #12). Imp
 - UE 5.9 `Build.bat RailwaySDKEditor Win64 Development -Project=<project> -WaitMutex -NoHotReloadFromIDE` succeeded. Verified /fp:precise in RailwayTrack.Shared.rsp. UBT emitted an unrelated Fab/ToolsetRegistry dependency warning during makefile generation.
 - `./Scripts/Test-RailwayCore.ps1 -Editor <engine>/Binaries/Win64/UnrealEditor-Cmd.exe -IncludeTrack` passed twice in English with NullRHI, MCP ports 57725 and 60055. Final 46/46 including 41 regressions and five Builder tests. Local report `Report/RailwayCore-9d549652-71c2-4721-b4eb-e9374effcfce/index.json`.
 - Known 003.5 limitation confirmed by independent analytic and decimal GL-6 calculations and a local MSVC measurement harness. Five of seven extreme vertical curves exceed the absolute 1e-10 m distance budget, up to 8.247e-7 m. All monotonicity and inverse tests pass. See [measurements](Docs/RailwayTrack/VALIDATION_AND_TESTS.md#single-panel-gl-6-distance-envelope). Quadrature and tolerances unchanged per roadmap.
+
+## Build 003.8 — Distance Queries & Track Projection
+
+Branch feature/build003-08-track-projection from origin/master 0bc7306. Verified PR #13 merged and the tree matched d81b18e. Locally validated for draft review.
+
+- Reused the existing typed profile integration, inverse, frame and boundary queries. Added batch frames, boundary-aware station sampling and plan projection with reference-line height and 3D ranking. Immutable plan boxes prune only by MaxPlanDistance. A caller-owned heap evaluates the full candidate stream without allocation. Arc-centre representatives follow P4.
+- Closed L-6 by retaining existing guards and adding length and knot-spacing checks. Independent RailwayQA static review found no Critical or High defects. Bounded hinted arc turns and preserved aggregate knot field order in response. No UE asset, rendering or network changes.
+- x64 VS 2022 developer shell, Scripts/Test-TrackCore.ps1, C++20 /O2 /fp:precise /W4 /WX, header scan passed and zero failures. Three additional timed runs passed.
+- UE 5.9 Build.bat RailwaySDKEditor Win64 Development -Project=<project> -WaitMutex -NoHotReloadFromIDE succeeded. Verified /fp:precise in RailwayTrack.Shared.rsp.
+- Scripts/Test-RailwayCore.ps1 -Editor <engine>/Binaries/Win64/UnrealEditor-Cmd.exe -IncludeTrack passed 47/47 in English with NullRHI, MCP port 60062. Local report Report/RailwayCore-f2b3ff3c-d029-4582-bace-af817b20a988/index.json.
+- See Docs/RailwayTrack/VALIDATION_AND_TESTS.md for P1–P12, long chains, API tests and preliminary timings. No forced NotConverged test. Existing 003.5 single-panel GL-6 extreme-grade limitation remains unchanged. Full performance validation remains in 003.10.

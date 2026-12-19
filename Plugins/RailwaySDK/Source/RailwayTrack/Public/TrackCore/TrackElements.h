@@ -46,5 +46,6 @@ struct FHorizontalElement
 	double K0 = 0, K1 = 0; // 1/m
 	double Rate = 0; // 1/m^2
 	std::vector<FClothoidKnot> Knots; // N uniform pieces, including both endpoints
+	FTrackVec2 BoxMin{}, BoxMax{};
 };
 }

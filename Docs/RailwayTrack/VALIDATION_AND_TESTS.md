@@ -291,3 +291,11 @@ The regression verifies both the budget classification and the predicted bias wi
 ### Additional builder diagnostics
 
 PoseSanity rejects start norms above 10⁷ m or absolute input headings above 4π rad. EqualCurvatureClothoid warns without changing element type. InvalidPolicy, InvalidCurveLength and UnsupportedType distinguish bad limits, vertical curve definitions and unsupported enum values. The optional ramp comparison checks both ends against one transition and reports at the ramp start with infinite offset if no candidate exists. CantSignMismatch is reported once per affected arc.
+
+### Build 003.8 verification
+
+ProjectionTests.inl runs in the standalone runner and Railway.Track.Projection.Reference. P1 uses independently integrated plan samples (composite Simpson) and normal offsets. P2–P12 use the fixtures above. Extra cases cover a late nearest candidate, opposite joint derivatives, multi-turn centre representatives and a negative tiny arc at large coordinates. Newton convergence is checked by reference accuracy. No fixture forces exhaustion of the 50 iterations.
+
+Builder coverage includes T-API-2/3/4/6, T-LONG-1 with 1000 constructive projection queries (seed 38), T-LONG-2 and T-LONG-3. Long-chain round trips check consistency separately from independent geometric references.
+
+UE reported 8.79 ms for Projection.Reference and 13.44 ms for Builder.LongChain on one local run. Three PowerShell Measure-Command runs of the complete optimized standalone executable including startup took 41.92, 37.89 and 34.17 ms. These are fixture timings. Per-query benchmarks remain in 003.10.

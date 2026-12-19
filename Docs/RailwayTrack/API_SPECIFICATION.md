@@ -292,6 +292,13 @@ ETrackStatus ProjectPoint(const FTrackVec3& Q, const FTrackProjectionOptions&,
 - **Coordinates:** Q in route-local metres. Unreal callers convert with `FromUnrealPosition` first.
 - **Accuracy target:** station error ≤ 1e-9 m for points within 10 m of the track, on any element type (T-P-*).
 
+### Build 003.8 implementation notes
+
+- The effective capacity is the smaller of the output span length and MaxCandidates. A bounded heap in caller storage computes the exact nearest set across the entire search. Its contents never affect broad-phase pruning. After enumeration the retained results are sorted and all carry Truncated if any eligible candidate did not fit.
+- At an arc centre, use the start of each turn, including the first partial turn (P4). Do not add a redundant alignment end. Shared starts still use the joint test. Hint windows filter these same representatives without moving them.
+- ProjectPointNear requires a finite hint and finite positive window. MaxPlanDistance must be finite and positive. Positive infinity disables the vertical limit. A cursor is a lookup hint only.
+- Batch Ok means the spans were processed. Check each sample status separately. SampleStations replaces the output and rejects reversed ranges, non-finite spacing and unrepresentable subdivisions. Distance always follows the uncanted reference profile. Use StationToDistance and DistanceToStation for conversion.
+
 ## 7. Validation-only helpers
 
 ```cpp

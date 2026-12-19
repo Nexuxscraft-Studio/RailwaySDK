@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "AlignmentBuilderTests.inl"
 #include "BuilderNumericTests.inl"
+#include "ProjectionTests.inl"
 
 namespace Railway::Track::Tests
 {
@@ -16,6 +17,15 @@ static auto BuilderReporter(FAutomationTestBase& Test)
 				ANSI_TO_TCHAR(Label), Actual, Expected, Error, Tolerance));
 		}
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackProjectionReferenceTest, "Railway.Track.Projection.Reference",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackProjectionReferenceTest::RunTest(const FString&)
+{
+	ProjectionReference(BuilderReporter(*this));
+	return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackBuilderReferenceTest, "Railway.Track.Builder.Reference",
