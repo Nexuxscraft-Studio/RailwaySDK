@@ -335,3 +335,11 @@ bool    IsValidRouteToWorld(const FTransform& T);   // finite, scale == 1 within
 | `ProjectPositionToTrack` | `ProjectPoint` / `ProjectPointNear` | Multiple candidates; hinted variant for vehicles |
 | `FindSegmentAtDistance` | `FindElementAtStation` (+ `DistanceToStation`) | "Segment" is reserved for network edges (Build 006); lookup is by station |
 | — | `EvaluateHeading`, `EvaluateElevation`, `StationToDistance`, `DistanceToStation`, `EvaluateTrackFrames`, `SampleStations`, `OrientFrame` | Required by physics, rendering and tests |
+
+## Build 003.6 implementation notes
+
+The internal FTrackAlignmentBuilder::BuildWithCant takes explicit plan poses, profile points, cant points, gauge parameters and pivot. It reuses the 003.5 profile builder. A flat cant profile has two zero heights at 0 and L. The older partial builders supply no gauge, so cant-dependent queries on their output return InvalidInput. No nominal gauge is inferred. The optional OutCantSignMismatch flag reports C4 across arc/ramp overlaps. The ordered validation report belongs to 003.7.
+
+EvaluateFrameRates(FStation, ETrackSide, EOutOfRangePolicy, FTrackCursor*) returns TTrackResult<FTrackFrameRates> with the same defaults and boundary ownership as EvaluateTrackFrame. HeadingRate, PitchRate and CantRate are derivatives of ψ, θ and φ per horizontal station metre. AngularVelocity is the route-local vector ω in rad/m from MATHEMATICS §8. Multiply by signed station speed to obtain rad/s. These values describe the basis of P even under LowRail. The centre offset is |h| U0 / 2 and its derivative can change abruptly at a sign reversal.
+
+Running surfaces use ±e/2 along R. Gauge points use ±G/2 along R and −d_G along U. EvaluateLeftRail and EvaluateRightRail select running surfaces. All rail sides refer to the alignment direction.

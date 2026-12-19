@@ -5,6 +5,7 @@
 #include "ReviewReferenceTests.inl"
 #include "BoundaryReviewTests.inl"
 #include "TrackProfileCases.h"
+#include "CantFrameTests.inl"
 #include <cstdio>
 
 int main()
@@ -45,6 +46,9 @@ int main()
 	ProfileValidation(Near);
 	ProfileRange(Near);
 	ProfilePrecision(Near);
+	CantFrameReference(Near);
+	CantFrameSweep(Near);
+	CantFrameValidation(Near);
 	std::printf("TrackCore: %d failures\n", Failures);
 	return Failures ? 1 : 0;
 }

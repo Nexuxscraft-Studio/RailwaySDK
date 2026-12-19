@@ -199,6 +199,14 @@ FTrackDistance FTrackAlignment::GetLength3D() const
 	return Length3D;
 }
 
+TTrackResult<std::int32_t> FTrackAlignment::LocateCant(FStation& S, ETrackSide Side,
+	EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	if (Cant.empty()) return {};
+	return Locate(Cant, &FCantInterval::StartStation, S, HorizontalLength, Side, Policy, Cursor, Serial,
+		&FTrackCursor::Cant);
+}
+
 TTrackResult<FTrackAlignment::FProfileLocation> FTrackAlignment::LocateProfile(
 	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
 {

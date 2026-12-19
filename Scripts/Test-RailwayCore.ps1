@@ -51,6 +51,9 @@ if ($IncludeDefinitions) {
     }
 }
 if ($IncludeTrack) {
+    foreach ($Case in 'Reference', 'Sweep', 'Validation') {
+        if ("Railway.Track.CantFrame.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed cant/frame test $Case" }
+    }
     if (!$Output.Contains('LogRailwayTrack: RailwayTrack runtime loaded')) { throw 'Track module did not start' }
     foreach ($Case in 'Reference', 'Table', 'Inverse', 'Validation', 'Range', 'Precision') {
         if ("Railway.Track.Profile.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed profile test $Case" }
