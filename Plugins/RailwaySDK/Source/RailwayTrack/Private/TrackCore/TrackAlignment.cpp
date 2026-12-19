@@ -1,5 +1,6 @@
 #include "TrackCore/TrackAlignment.h"
 #include "TrackCore/TrackConstants.h"
+#include <algorithm>
 #include <cmath>
 
 namespace Railway::Track
@@ -88,5 +89,114 @@ FTrackFrame OrientFrame(const FTrackFrame& Frame, ETrackDirection Direction)
 	Result.Cant.Height *= -1;
 	Result.Cant.Angle *= -1;
 	return Result;
+}
+
+double FTrackAlignment::GetHorizontalLength() const
+{
+	return HorizontalLength;
+}
+
+std::int32_t FTrackAlignment::GetElementCount() const
+{
+	return static_cast<std::int32_t>(Horizontal.size());
+}
+
+TTrackResult<FTrackElementLocation> FTrackAlignment::GetElement(std::int32_t Index) const
+{
+	if (Index < 0 || Index >= GetElementCount())
+	{
+		return {};
+	}
+	const auto& E = Horizontal[Index];
+	return {{Index, E.Id, E.Type, E.StartStation, E.Length, 0}, ETrackStatus::Ok};
+}
+
+TTrackResult<FTrackElementLocation> FTrackAlignment::FindElementAtStation(
+	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	if (!std::isfinite(S.Value) || (Side != ETrackSide::Before && Side != ETrackSide::After)
+		|| (Policy != EOutOfRangePolicy::Reject && Policy != EOutOfRangePolicy::Clamp))
+	{
+		return {};
+	}
+	const double Epsilon = K_StationAbsoluteTolerance + K_StationRelativeTolerance * HorizontalLength;
+	ETrackStatus Status = ETrackStatus::Ok;
+	if (S.Value < -Epsilon || S.Value > HorizontalLength + Epsilon)
+	{
+		if (Policy == EOutOfRangePolicy::Reject)
+		{
+			return {{}, ETrackStatus::OutOfRange};
+		}
+		Status = ETrackStatus::Clamped;
+	}
+	S.Value = std::clamp(S.Value, 0.0, HorizontalLength);
+
+	// Compare against the stored compensated prefixes, never a reconstructed joint.
+	const auto Last = GetElementCount() - 1;
+	auto StartsBefore = [&](const FHorizontalElement& E)
+	{
+		return E.StartStation < S || (Side == ETrackSide::After && E.StartStation == S);
+	};
+	auto Owns = [&](std::int32_t I)
+	{
+		return I >= 0 && I <= Last && (I == 0 || StartsBefore(Horizontal[I]))
+			&& (I == Last || !StartsBefore(Horizontal[I + 1]));
+	};
+	std::int32_t Index = -1;
+	if (Cursor && Cursor->AlignmentSerial == Serial && Cursor->Horizontal >= 0 && Cursor->Horizontal <= Last)
+	{
+		const auto Hint = Cursor->Horizontal;
+		for (auto Candidate : {Hint, Hint + 1, Hint - 1})
+		{
+			if (Owns(Candidate))
+			{
+				Index = Candidate;
+				break;
+			}
+		}
+	}
+	if (Index < 0)
+	{
+		const auto It = std::partition_point(Horizontal.begin() + 1, Horizontal.end(), StartsBefore);
+		Index = static_cast<std::int32_t>(It - Horizontal.begin()) - 1;
+	}
+	if (Cursor)
+	{
+		if (Cursor->AlignmentSerial != Serial)
+		{
+			*Cursor = FTrackCursor{Serial};
+		}
+		Cursor->Horizontal = Index;
+	}
+
+	auto Location = GetElement(Index).Value;
+	const double End = Index == Last ? HorizontalLength : Horizontal[Index + 1].StartStation.Value;
+	Location.LocalStation = S.Value == End ? Location.Length
+		: std::clamp(S - Location.StartStation, 0.0, Location.Length);
+	return {Location, Status};
+}
+
+TTrackResult<FTrackVec2> FTrackAlignment::EvaluatePlanPosition(
+	FStation S, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto Result = FindElementAtStation(S, ETrackSide::After, Policy, Cursor);
+	if (Result.Status != ETrackStatus::Ok && Result.Status != ETrackStatus::Clamped)
+	{
+		return {{}, Result.Status};
+	}
+	const auto& E = Horizontal[Result.Value.Index];
+	const FTrackVec2 Direction{std::cos(E.StartHeading), std::sin(E.StartHeading)};
+	return {E.StartPos + Direction * Result.Value.LocalStation, Result.Status};
+}
+
+TTrackResult<double> FTrackAlignment::EvaluateHeading(
+	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto Result = FindElementAtStation(S, Side, Policy, Cursor);
+	if (Result.Status != ETrackStatus::Ok && Result.Status != ETrackStatus::Clamped)
+	{
+		return {{}, Result.Status};
+	}
+	return {Horizontal[Result.Value.Index].StartHeading, Result.Status};
 }
 }
