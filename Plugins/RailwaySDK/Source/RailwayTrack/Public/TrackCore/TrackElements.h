@@ -5,6 +5,19 @@
 
 namespace Railway::Track
 {
+struct FProfilePointDesc
+{
+	double Station = 0, Elevation = 0, VerticalCurveLength = 0; // m
+};
+
+struct FProfileElement
+{
+	FStation StartStation;
+	double Length = 0, StartElevation = 0; // m
+	double StartGrade = 0, GradeRate = 0; // dz/ds, dg/ds (1/m). Zero rate is constant grade.
+	FTrackDistance CumulativeDistance3D;
+};
+
 struct FHorizontalElementDesc
 {
 	FTrackElementId Id;

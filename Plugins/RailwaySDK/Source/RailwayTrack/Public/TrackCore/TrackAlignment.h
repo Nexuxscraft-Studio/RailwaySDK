@@ -86,7 +86,19 @@ public:
 	RAILWAYTRACK_API TTrackResult<double> EvaluateHeading(FStation S, ETrackSide Side = ETrackSide::After,
 		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
 
-	// Horizontal-only alignments have zero grade and vertical curvature.
+	// Station follows the plan. Distance follows the uncanted reference line in 3D.
+	RAILWAYTRACK_API FTrackDistance GetLength3D() const;
+	RAILWAYTRACK_API TTrackResult<double> EvaluateElevation(FStation S,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<double> EvaluateGradient(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<double> EvaluatePitch(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const; // rad
+	RAILWAYTRACK_API TTrackResult<FTrackDistance> StationToDistance(FStation S,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FStation> DistanceToStation(FTrackDistance D,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+
 	RAILWAYTRACK_API TTrackResult<FTrackVec3> EvaluateTangent(FStation S, ETrackSide Side = ETrackSide::After,
 		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
 	RAILWAYTRACK_API TTrackResult<FTrackCurvature> EvaluateCurvature(FStation S, ETrackSide Side = ETrackSide::After,
@@ -97,6 +109,16 @@ public:
 	RAILWAYTRACK_API TTrackResult<FTrackVec2> GetArcCentre(std::int32_t Index) const;
 
 private:
+	struct FProfileLocation
+	{
+		std::int32_t Index = 0;
+		double LocalStation = 0;
+	};
+	TTrackResult<FProfileLocation> LocateProfile(FStation S, ETrackSide Side,
+		EOutOfRangePolicy Policy, FTrackCursor* Cursor) const;
+
+	std::vector<FProfileElement> Profile;
+	FTrackDistance Length3D;
 	std::vector<FHorizontalElement> Horizontal;
 	double HorizontalLength = 0;
 	const std::uint64_t Serial;

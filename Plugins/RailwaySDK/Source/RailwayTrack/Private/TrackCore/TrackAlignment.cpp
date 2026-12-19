@@ -2,6 +2,7 @@
 #include "TrackCore/TrackConstants.h"
 #include "TrackHorizontalBuilder.h"
 #include "RailwayMath.h"
+#include "TrackProfileMath.h"
 #include <algorithm>
 #include <cmath>
 
@@ -113,17 +114,21 @@ TTrackResult<FTrackElementLocation> FTrackAlignment::GetElement(std::int32_t Ind
 	return {{Index, E.Id, E.Type, E.StartStation, E.Length, 0}, ETrackStatus::Ok};
 }
 
-TTrackResult<FTrackElementLocation> FTrackAlignment::FindElementAtStation(
-	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+// Same range contract and one-sided ownership for both axes and both station tables.
+// The prefix member fixes the scalar type, so distance cannot index a station table.
+template<typename Element, typename Scalar>
+static TTrackResult<std::int32_t> Locate(const std::vector<Element>& Elements, Scalar Element::*Prefix,
+	Scalar& S, double Length, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor,
+	std::uint64_t Serial, std::int32_t FTrackCursor::*Slot)
 {
 	if (!std::isfinite(S.Value) || (Side != ETrackSide::Before && Side != ETrackSide::After)
 		|| (Policy != EOutOfRangePolicy::Reject && Policy != EOutOfRangePolicy::Clamp))
 	{
 		return {};
 	}
-	const double Epsilon = K_StationAbsoluteTolerance + K_StationRelativeTolerance * HorizontalLength;
+	const double Epsilon = K_StationAbsoluteTolerance + K_StationRelativeTolerance * Length;
 	ETrackStatus Status = ETrackStatus::Ok;
-	if (S.Value < -Epsilon || S.Value > HorizontalLength + Epsilon)
+	if (S.Value < -Epsilon || S.Value > Length + Epsilon)
 	{
 		if (Policy == EOutOfRangePolicy::Reject)
 		{
@@ -131,23 +136,23 @@ TTrackResult<FTrackElementLocation> FTrackAlignment::FindElementAtStation(
 		}
 		Status = ETrackStatus::Clamped;
 	}
-	S.Value = std::clamp(S.Value, 0.0, HorizontalLength);
+	S.Value = std::clamp(S.Value, 0.0, Length);
 
 	// Compare against the stored compensated prefixes, never a reconstructed joint.
-	const auto Last = GetElementCount() - 1;
-	auto StartsBefore = [&](const FHorizontalElement& E)
+	const auto Last = static_cast<std::int32_t>(Elements.size()) - 1;
+	auto StartsBefore = [&](const Element& E)
 	{
-		return E.StartStation < S || (Side == ETrackSide::After && E.StartStation == S);
+		return E.*Prefix < S || (Side == ETrackSide::After && E.*Prefix == S);
 	};
 	auto Owns = [&](std::int32_t I)
 	{
-		return I >= 0 && I <= Last && (I == 0 || StartsBefore(Horizontal[I]))
-			&& (I == Last || !StartsBefore(Horizontal[I + 1]));
+		return I >= 0 && I <= Last && (I == 0 || StartsBefore(Elements[I]))
+			&& (I == Last || !StartsBefore(Elements[I + 1]));
 	};
 	std::int32_t Index = -1;
-	if (Cursor && Cursor->AlignmentSerial == Serial && Cursor->Horizontal >= 0 && Cursor->Horizontal <= Last)
+	if (Cursor && Cursor->AlignmentSerial == Serial && Cursor->*Slot >= 0 && Cursor->*Slot <= Last)
 	{
-		const auto Hint = Cursor->Horizontal;
+		const auto Hint = Cursor->*Slot;
 		for (auto Candidate : {Hint, Hint + 1, Hint - 1})
 		{
 			if (Owns(Candidate))
@@ -159,8 +164,8 @@ TTrackResult<FTrackElementLocation> FTrackAlignment::FindElementAtStation(
 	}
 	if (Index < 0)
 	{
-		const auto It = std::partition_point(Horizontal.begin() + 1, Horizontal.end(), StartsBefore);
-		Index = static_cast<std::int32_t>(It - Horizontal.begin()) - 1;
+		const auto It = std::partition_point(Elements.begin() + 1, Elements.end(), StartsBefore);
+		Index = static_cast<std::int32_t>(It - Elements.begin()) - 1;
 	}
 	if (Cursor)
 	{
@@ -168,14 +173,97 @@ TTrackResult<FTrackElementLocation> FTrackAlignment::FindElementAtStation(
 		{
 			*Cursor = FTrackCursor{Serial};
 		}
-		Cursor->Horizontal = Index;
+		Cursor->*Slot = Index;
 	}
 
+	return {Index, Status};
+}
+
+TTrackResult<FTrackElementLocation> FTrackAlignment::FindElementAtStation(
+	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto Found = Locate(Horizontal, &FHorizontalElement::StartStation, S, HorizontalLength,
+		Side, Policy, Cursor, Serial, &FTrackCursor::Horizontal);
+	if (!Found.IsOk() && Found.Status != ETrackStatus::Clamped) return {{}, Found.Status};
+	const auto Index = Found.Value;
+	const auto Last = GetElementCount() - 1;
 	auto Location = GetElement(Index).Value;
 	const double End = Index == Last ? HorizontalLength : Horizontal[Index + 1].StartStation.Value;
 	Location.LocalStation = S.Value == End ? Location.Length
 		: std::clamp(S - Location.StartStation, 0.0, Location.Length);
-	return {Location, Status};
+	return {Location, Found.Status};
+}
+
+FTrackDistance FTrackAlignment::GetLength3D() const
+{
+	return Length3D;
+}
+
+TTrackResult<FTrackAlignment::FProfileLocation> FTrackAlignment::LocateProfile(
+	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto Found = Locate(Profile, &FProfileElement::StartStation, S, HorizontalLength,
+		Side, Policy, Cursor, Serial, &FTrackCursor::Profile);
+	if (!Found.IsOk() && Found.Status != ETrackStatus::Clamped) return {{}, Found.Status};
+	const auto I = Found.Value;
+	const auto& E = Profile[I];
+	const double End = I + 1 == static_cast<std::int32_t>(Profile.size())
+		? HorizontalLength : Profile[I + 1].StartStation.Value;
+	const double U = S.Value == End ? E.Length : std::clamp(S - E.StartStation, 0.0, E.Length);
+	return {{I, U}, Found.Status};
+}
+
+TTrackResult<double> FTrackAlignment::EvaluateElevation(
+	FStation S, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto P = LocateProfile(S, ETrackSide::After, Policy, Cursor);
+	if (!P.IsOk() && P.Status != ETrackStatus::Clamped) return {{}, P.Status};
+	return {ProfileMath::Elevation(Profile[P.Value.Index], P.Value.LocalStation), P.Status};
+}
+
+TTrackResult<double> FTrackAlignment::EvaluateGradient(
+	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto P = LocateProfile(S, Side, Policy, Cursor);
+	if (!P.IsOk() && P.Status != ETrackStatus::Clamped) return {{}, P.Status};
+	return {ProfileMath::Grade(Profile[P.Value.Index], P.Value.LocalStation), P.Status};
+}
+
+TTrackResult<double> FTrackAlignment::EvaluatePitch(
+	FStation S, ETrackSide Side, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto P = LocateProfile(S, Side, Policy, Cursor);
+	if (!P.IsOk() && P.Status != ETrackStatus::Clamped) return {{}, P.Status};
+	return {ProfileMath::Pitch(Profile[P.Value.Index], P.Value.LocalStation), P.Status};
+}
+
+TTrackResult<FTrackDistance> FTrackAlignment::StationToDistance(
+	FStation S, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto P = LocateProfile(S, ETrackSide::After, Policy, Cursor);
+	if (!P.IsOk() && P.Status != ETrackStatus::Clamped) return {{}, P.Status};
+	if (S.Value >= HorizontalLength) return {Length3D, P.Status};
+	const auto I = P.Value.Index;
+	const auto& E = Profile[I];
+	const auto End = I + 1 == static_cast<std::int32_t>(Profile.size())
+		? Length3D : Profile[I + 1].CumulativeDistance3D;
+	// Local addition may round above the compensated prefix at the next joint.
+	return {std::min(End, E.CumulativeDistance3D + ProfileMath::Distance(E, P.Value.LocalStation)), P.Status};
+}
+
+TTrackResult<FStation> FTrackAlignment::DistanceToStation(
+	FTrackDistance D, EOutOfRangePolicy Policy, FTrackCursor* Cursor) const
+{
+	const auto Found = Locate(Profile, &FProfileElement::CumulativeDistance3D, D, Length3D.Value,
+		ETrackSide::After, Policy, Cursor, Serial, &FTrackCursor::Profile);
+	if (!Found.IsOk() && Found.Status != ETrackStatus::Clamped) return {{}, Found.Status};
+	if (D == Length3D) return {FStation(HorizontalLength), Found.Status};
+	const auto I = Found.Value;
+	const auto& E = Profile[I];
+	const auto U = ProfileMath::Inverse(E, D - E.CumulativeDistance3D);
+	const auto End = I + 1 == static_cast<std::int32_t>(Profile.size())
+		? FStation(HorizontalLength) : Profile[I + 1].StartStation;
+	return {std::min(End, E.StartStation + U.Value), U.IsOk() ? Found.Status : U.Status};
 }
 
 TTrackResult<FTrackVec2> FTrackAlignment::EvaluatePlanPosition(
@@ -274,7 +362,8 @@ TTrackResult<FTrackVec3> FTrackAlignment::EvaluateTangent(
 {
 	const auto Heading = EvaluateHeading(S, Side, Policy, Cursor);
 	if (!Heading.IsOk() && Heading.Status != ETrackStatus::Clamped) return {{}, Heading.Status};
-	return {{std::cos(Heading.Value), std::sin(Heading.Value), 0}, Heading.Status};
+	const auto Pitch = EvaluatePitch(S, Side, Policy, Cursor);
+	return {MakeTrackBasis(Heading.Value, Pitch.Value, 0).T, Heading.Status};
 }
 
 TTrackResult<FTrackCurvature> FTrackAlignment::EvaluateCurvature(
@@ -284,7 +373,9 @@ TTrackResult<FTrackCurvature> FTrackAlignment::EvaluateCurvature(
 	if (!Result.IsOk() && Result.Status != ETrackStatus::Clamped) return {{}, Result.Status};
 	const auto& E = Horizontal[Result.Value.Index];
 	const double U = Result.Value.LocalStation;
-	return {{U == E.Length ? E.K1 : E.K0 + E.Rate * U, E.Rate, 0}, Result.Status};
+	const auto P = LocateProfile(S, Side, Policy, Cursor).Value;
+	const double Vertical = ProfileMath::Curvature(Profile[P.Index], P.LocalStation);
+	return {{U == E.Length ? E.K1 : E.K0 + E.Rate * U, E.Rate, Vertical}, Result.Status};
 }
 
 TTrackResult<double> FTrackAlignment::GetArcRadius(std::int32_t Index) const
