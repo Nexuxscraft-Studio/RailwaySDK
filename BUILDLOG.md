@@ -109,4 +109,10 @@ Date; build ID; branch/commit/PR; scope and changed files; test commands and obs
   - reference digits rounded directly from 50-digit values.
 - NOT RUN: any C++ compile, UE build or automation test (none were added). Performance and memory figures are proposed targets, not measurements.
 
+- Review follow-up (PR #4):
+  - Corrected the 003.3 small-curvature acceptance test. An arc with κ = 1e-12 m⁻¹ over 100 m deviates laterally by κL²/2 = 5.0e-9 m, so "equals the straight within 1e-12 m" was wrong. New reference H11 and sweep T-H-ARC-SMALL; prototype sinc-chord matches with relative error 0.
+  - Rewrote projection (MATHEMATICS §9): the broad phase prunes only by MaxPlanDistance (exact), never by the best candidate so far; joints are handled by a one-sided sign rule with tolerance τ_j, reported once and owned by the right element; arcs give one minimum per revolution; truncation happens only after all candidates are found.
+  - New tests P9–P12 (no spurious joint candidates, kinked joint, hairpin without best-candidate pruning, 2.5-revolution helix with reference values from the prototype). P7 clarified.
+  - NOT RUN: C++/UE.
+
 Status: documentation complete for review; Build 003 implementation (003.1–003.10) not started. Next action: owner review of decisions and open questions, then Codex implements 003.1.

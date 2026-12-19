@@ -66,7 +66,7 @@ Acceptance: H1, T-H-STRAIGHT-OFFSET, T-LONG-2 (lookup part), T-R-3 on a multi-st
 
 Scope: Arc evaluation by sinc chord using `Railway::Math::Sinc`, heading, curvature, arc centre helper.
 
-Acceptance: H2, H3, H4, T-H-ARC-CENTRE, mirror symmetry H2/H3, |κ| = 1e-12 arc equals the straight within 1e-12 m over 100 m, and `TypeCurvatureMismatch` for an Arc with κ = 0.
+Acceptance: H2, H3, H4, T-H-ARC-CENTRE, mirror symmetry H2/H3, H11 (κ = 1e-12 m⁻¹, L = 100 m: lateral deviation y = 5.0e-9 m = κL²/2, matched within 1e-6 relative, and x = 100 within 1e-12 m), the T-H-ARC-SMALL sweep, and `TypeCurvatureMismatch` for an Arc with κ = 0.
 
 ## 003.4 — Clothoids
 
@@ -96,7 +96,7 @@ Acceptance: J1 table, T-J-CONT, T-J-GAP, T-J-KINK, T-J-G2, T-J-STATIONS, T-LONG-
 
 Scope: `ProjectPoint`, `ProjectPointNear`, AABBs, candidate merge/sort/flags, `EvaluateTrackFrames`, `SampleStations`.
 
-Acceptance: P1–P8, T-LONG-3, T-API-2/3/4/6. Global projection on T-LONG-1 returns the constructive station for 1000 seeded points.
+Acceptance: P1–P12 (including the no-best-candidate-pruning, joint and multi-revolution cases), T-LONG-3, T-API-2/3/4/6. Global projection on T-LONG-1 returns the constructive station for 1000 seeded points.
 
 ## 003.9 — Unreal integration and debug visualization
 

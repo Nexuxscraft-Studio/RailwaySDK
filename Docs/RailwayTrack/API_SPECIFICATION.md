@@ -246,7 +246,7 @@ Notation: complexity "C" = O(1) with a valid cursor, otherwise O(log n) in the r
 | `DistanceToStation(d, policy, cursor)` | `FTrackDistance` | `TTrackResult<FStation>` | m | d range [0, d(L)] with tolerance like stations. Newton cap → `NotConverged` | O(log M) + ≤ 32 iterations, typically 2–4 |
 | `EvaluateTrackFrames(stations, sides, frames, status)` | stations (any order), optional per-sample sides | per-sample frame and status | as above | per-sample. Mismatched span sizes → returns `InvalidInput` and writes nothing | O(k) for sorted input (internal cursor), O(k log n) otherwise |
 | `SampleStations(s0, s1, maxChordError, maxSpacing, out vector)` | range, tolerances (m) | station list incl. all element/profile/cant boundaries in range | m | invalid tolerances (≤ 0, NaN) → `InvalidInput` | O(k). Allocates (caller's vector) |
-| `ProjectPoint(Q, options, out candidates)` | route-local point, `FTrackProjectionOptions` | count + status (§6) | m | NaN → `InvalidInput`. None within limits → `NoCandidate` | O(n) AABB scan + per-candidate refinement |
+| `ProjectPoint(Q, options, out candidates)` | route-local point, `FTrackProjectionOptions` | count + status (§6) | m | NaN → `InvalidInput`. None within limits → `NoCandidate` | O(n) AABB scan + refinement per surviving element/joint |
 | `ProjectPointNear(Q, hint, window, options, out, cursor)` | point, hint station, window W (m) | as above, restricted to [hint−W, hint+W] | m | hint out of range is clamped. Window ≤ 0 → `InvalidInput` | O(elements in window) |
 
 Additional semantics:
@@ -286,8 +286,8 @@ ETrackStatus ProjectPoint(const FTrackVec3& Q, const FTrackProjectionOptions&,
                           std::span<FTrackProjection> Out, std::int32_t& OutCount) const;
 ```
 
-- **Algorithm:** MATHEMATICS §9. Candidates are local minima of the plan distance, including clamped endpoints, merged within 1e-9 m, filtered by the distance limits, and sorted ascending by `Distance3D`. Ties are broken by station.
-- **Ambiguity:** a point at the centre of an arc (every station equidistant) returns one candidate at the element start with `Ambiguous`. Multiple genuine minima are returned as separate candidates, never collapsed.
+- **Algorithm:** MATHEMATICS §9. Candidates are all local minima of the plan distance: interior roots of f, minima at element joints (reported once, owned by the right element), and alignment ends where the distance grows into the alignment. They are filtered by the distance limits and sorted ascending by `Distance3D`, ties by station. The broad phase prunes only by `MaxPlanDistance`, never by the best candidate so far. `MaxCandidates` truncation (flag `Truncated`) is applied after all candidates are found.
+- **Ambiguity and multiple revolutions:** an arc with κL > 2π gives one candidate per revolution. A point at the centre of an arc (every station equidistant) gives one `Ambiguous` candidate per revolution. Multiple genuine minima are returned as separate candidates, never collapsed. A joint whose one-sided derivatives disagree is reported with `Ambiguous`.
 - **Status:** `Ok` with OutCount ≥ 1, `NoCandidate` with OutCount = 0, `InvalidInput` (NaN in Q, bad options, empty span), or `NotConverged` (a candidate failed to converge; it is still reported with its best estimate).
 - **Coordinates:** Q in route-local metres. Unreal callers convert with `FromUnrealPosition` first.
 - **Accuracy target:** station error ≤ 1e-9 m for points within 10 m of the track, on any element type (T-P-*).

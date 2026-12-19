@@ -563,6 +563,43 @@ def report_frame_sweep():
     print(f"  max deviation (|dot|, |norm-1|, |TxR-U|) = {worst:.2e}")
 
 
+def report_small_arc():
+    print("\n== H11 arc with kappa = 1e-12 1/m, L = 100 m (closed form, 50 digits) ==")
+    k, L = D("1e-12"), D(100)
+    x = d_sin(k * L) / k
+    y = (1 - d_cos(k * L)) / k
+    print(f"  x = {x:.40f}")
+    print(f"  y = {y:.40e}  (kappa L^2/2 = {k*L*L/2:.3e}; lateral deviation from the straight)")
+    fx, fy, _, _ = f_eval_element(0.0, 0.0, 0.0, 1e-12, 1e-12, 100.0, 100.0)
+    print(f"  double sinc-chord: x = {fx!r}, y = {fy!r}; |y - y_ref|/y_ref = {abs(fy-float(y))/float(y):.1e}")
+    for kk in ("1e-6", "1e-9", "1e-12", "1e-15"):
+        kd = float(kk)
+        _, fy, _, _ = f_eval_element(0.0, 0.0, 0.0, kd, kd, 100.0, 100.0)
+        print(f"  kappa={kk}: y = {fy:.6e} (kappa L^2/2 = {kd*1e4/2:.6e})")
+
+
+def report_helix():
+    print("\n== P12 multi-revolution arc: kappa=0.01, L=500*pi (2.5 turns), grade 0.02 ==")
+    k, R, g = 0.01, 100.0, 0.02
+    def P(s):
+        return (R * math.sin(k * s), R * (1 - math.cos(k * s)), g * s)
+    s_star, a = 100.0, -5.0
+    psi = k * s_star
+    px, py, pz = P(s_star)
+    Q = (px + a * -math.sin(psi), py + a * math.cos(psi), pz)
+    print(f"  Q = ({Q[0]:.15f}, {Q[1]:.15f}, {Q[2]:.15f})")
+    for n in range(3):
+        s = s_star + n * 2 * math.pi / k
+        zz = g * s
+        dz = Q[2] - zz
+        print(f"  candidate s={s:.12f}: lateral {a}, vertical offset {dz:.12f}, distance3D {math.hypot(5.0, dz):.12f}")
+    L = 500 * math.pi
+    T0 = (1.0, 0.0); f0 = (0 - Q[0]) * T0[0] + (0 - Q[1]) * T0[1]
+    pL = P(L); TL = (math.cos(k * L), math.sin(k * L))
+    fL = (pL[0] - Q[0]) * TL[0] + (pL[1] - Q[1]) * TL[1]
+    print(f"  f(0) = {f0:.6f} (<0: start is not a minimum), f(L) = {fL:.6f} (>0: end is not a minimum)")
+
+
 if __name__ == "__main__":
     t = time.time()
     report_reference_cases()
@@ -574,6 +611,8 @@ if __name__ == "__main__":
     report_cant_profile()
     report_frame()
     report_join()
+    report_small_arc()
+    report_helix()
     report_knot_algorithm()
     report_frame_sweep()
     report_long_chain()

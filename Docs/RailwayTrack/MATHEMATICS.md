@@ -292,21 +292,36 @@ f(u)  = (p(u) − Q)·t_h(u)                stationarity condition f = 0
 f'(u) = 1 + κ(u)·(p(u) − Q)·r_h(u)       f' > 0 at a minimum
 ```
 
-- **Straight:** `u* = clamp((Q − p0)·t_h0, 0, L)`. One candidate.
-- **Arc:** with centre M, `u* = wrap(atan2 of (Q − M) relative to (p0 − M), in the travel sense)/|κ|`, clamped to [0, L]. Also test both endpoints and keep the local minima. If |Q − M| ≤ 1e-9 m, every point is equidistant: return the start candidate with flag `Ambiguous`. For |κ|·L ≤ 1e-6 use the straight solution as the **initial guess** followed by Newton on f, to avoid forming a far-away centre. This switches only the starting point of the iteration, not the converged result, so it does not violate the "method by type, not by magnitude" rule of §10.
-- **Clothoid / generic:** sample u at the knots and at least 4 uniform points, with heading change ≤ 0.25 rad between samples. Each sign change of f from − to + brackets a local minimum. Refine with safeguarded Newton (Newton step, fall back to bisection when the step leaves the bracket or f' ≤ 0) until |Δu| ≤ 1e-10 m, or 50 iterations (`NotConverged`). Endpoints are candidates when f(0) > 0 or f(L) < 0.
+Viewed as a function of station over the whole alignment, f(s) is continuous across element joints. Position and heading continuity are mandatory, so any jump is bounded by the policy tolerances (gap ≤ 1e-6 m, kink ≤ 1e-9 rad). f' may jump where curvature jumps. A local minimum of the plan distance is a station where f changes from negative to non-negative (an interior root with f' > 0), or an alignment end where the distance grows into the alignment. The algorithm below finds **every** such station within the distance limits exactly once.
 
-Across elements: a minimum exactly at a shared boundary appears in two elements. Merge candidates whose stations differ by ≤ 1e-9 m. Each candidate reports:
+**Step 1 — broad phase (exact pruning only).** Each element stores a conservative plan AABB:
+- straight: its two endpoints;
+- arc: its endpoints plus every axis-extreme point of the circle it passes (the full circle box once |κ|·L ≥ 2π);
+- clothoid: the box of its knot points, inflated by the maximum sagitta per piece, K·h²/8.
+
+The global query discards an element only if its AABB plan distance from Q exceeds `MaxPlanDistance`. Any minimum inside such an element would be farther than MaxPlanDistance and would be filtered out anyway, so this pruning never loses a valid candidate. Pruning by the "best candidate so far" is **not allowed**: every local minimum within the limits is a required result, not only the nearest (hairpins, parallel legs, multiple revolutions).
+
+**Step 2 — interior minima per element**, on the open interval u ∈ (δ, L − δ), with δ = 1e-9 m:
+- **Straight:** `u* = (Q − p0)·t_h0`, reported if inside the interval.
+- **Arc:** centre M = p0 + (1/κ)·r_h(0). Let α ∈ [0, 2π) be the angle swept in the travel sense from (p0 − M) to (Q − M). The minima are at `u_n = (α + 2πn)/|κ|` for **every** integer n ≥ 0 with u_n inside the interval, i.e. one per revolution. The maxima at `(α + π + 2πn)/|κ|` are never reported. Elements with κL > 2π (spirals, helical loops) therefore give several candidates with the same plan distance; the profile separates them in `VerticalOffset` and `Distance3D`. If |Q − M| ≤ 1e-9 m, every point is equidistant and α is undefined. The element then reports one candidate per revolution at u_n = 2πn/|κ| inside the interval, flagged `Ambiguous`. For |κ|·L ≤ 1e-6 compute u* by Newton on f, starting from the straight solution, to avoid forming a far-away centre. This switches only the starting point of the iteration, not the converged result, so it does not violate the "method by type, not by magnitude" rule of §10.
+- **Clothoid / generic:** sample f at the knots and at enough uniform points that the heading changes by ≤ 0.25 rad between samples (at least 4). This handles several revolutions generically. Each sign change from f < 0 to f ≥ 0 brackets a minimum. Refine with safeguarded Newton (Newton step, falling back to bisection when the step leaves the bracket or f' ≤ 0) until |Δu| ≤ 1e-10 m, or 50 iterations (`NotConverged`). Roots that converge to within δ of an element end are dropped here; Step 3 handles them.
+
+**Step 3 — joints and alignment ends.** Here f_L is f evaluated on the left element at its end and f_R on the right element at its start. The tolerance τ_j = δ·(1 + K_j·|Q − p(s_j)|), with K_j the larger |κ| of the two elements, bounds |f'|·δ. So a root within δ of the joint gives |f| ≤ τ_j, and Step 2 never double-reports it.
+- **Interior joint s_j:** a candidate iff f_L ≤ +τ_j and f_R ≥ −τ_j, i.e. the distance does not increase towards the joint and does not decrease after it. If both one-sided derivatives f'_L and f'_R are < 0 the joint is a maximum and is rejected. If they have opposite signs (possible with a curvature jump), the candidate is reported with `Ambiguous`. The candidate is reported **once**, owned by the right element (half-open rule, ARCHITECTURE §6), whether or not the left element passed the broad phase. Joints are examined when at least one adjacent element passed Step 1.
+- **Alignment start (s = 0):** a candidate with flag `AtStart` iff f_R(0) ≥ −τ_0.
+- **Alignment end (s = L):** a candidate with flag `AtEnd` iff f_L(L) ≤ +τ_L.
+
+**Step 4 — report.** Each candidate reports:
 
 ```
 station s, element index/id, plan foot point, lateral offset = (Q − p(s))·r_h (signed, + right),
 vertical offset = Q.z − z(s) (above the reference line P; under LowRail that is the low-rail height, not C),  3D distance,
-flags: AtAlignmentStart / AtAlignmentEnd (clamped endpoint), Ambiguous
+flags: AtStart / AtEnd (alignment end), Ambiguous, Truncated
 ```
 
-Candidates are filtered by `MaxPlanDistance` and optional `MaxVerticalDistance`, then sorted by 3D distance. Multiple local minima (hairpins, tracks near the centre of a tight curve, overlapping tracks in plan) are returned as multiple candidates. Choosing one is the caller's job, typically via a station hint or vertical offset.
+Candidates are filtered by `MaxPlanDistance` and optional `MaxVerticalDistance`, then sorted ascending by `Distance3D` (ties by station). If more than `MaxCandidates` remain, the nearest ones are kept and the result is flagged `Truncated`, so truncation happens only after **all** candidates have been found. Each station appears at most once. Tests assert this, and no distance-based merging is needed. Choosing among candidates is the caller's job, typically via a station hint or the vertical offset.
 
-Broad phase: each element stores a conservative plan AABB. For a clothoid, use the bounding box of its knot points inflated by the maximum sagitta per piece, `K·h²/8`. The global query skips elements whose AABB distance exceeds the current best candidate distance or `MaxPlanDistance`. The local (hinted) query restricts elements to `[s_hint − W, s_hint + W]`.
+**Hinted query (`ProjectPointNear`):** apply Steps 2–4 only to elements overlapping [s_hint − W, s_hint + W], and to joints inside that window. The window limits are artificial and are never candidates. Alignment ends are candidates only if they lie inside the window. A minimum just outside the window is not reported; callers widen W or fall back to the global query.
 
 ## 10. Numerical stability and error accumulation
 

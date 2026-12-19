@@ -54,10 +54,12 @@ All horizontal cases start at P0 = (0, 0), ψ0 = 0 unless stated. Values are the
 | H8 | Clothoid 0.005 → 0, L = 60 | 60 | 59.640513962152175 | 5.984585448073732 | 0.15 |
 | H9 | Clothoid 0.002 → 0.002 + 1e-12, L = 100 | 100 | 99.334665397281717 | 9.966711081025899 | 0.20000000005 |
 | H10 | Clothoid 0 → 0.05, L = 200 (5 rad) | 200 | 36.819929947006837 | 52.231959934603659 | 5.0 (stored/normalized: 5 − 2π) |
+| H11 | Arc κ = +1e-12 (R = 1e12 m), L = 100 | 100 | 99.999999999999999999833 (double: 100.0) | 4.9999999999999999999958e-9 | 1e-10 |
 
 Additional horizontal tests:
 
 - **T-H-ARC-CENTRE:** for H2 the centre is (0, 100). Every evaluated point at 10 stations has distance 100 ± 1e-11 m from it. For H3 the centre is (0, −100).
+- **T-H-ARC-SMALL (H11 and sweep):** an arc with small κ is **not** equal to the straight within 1e-12 m over 100 m. Its lateral deviation is y = (1 − cos κL)/κ ≈ κL²/2 = 5.0e-9 m for κ = 1e-12 m⁻¹. Required: |x − 100| ≤ 1e-12 m and |y − κL²/2| ≤ 1e-6·κL²/2 (the next term, κ³L⁴/24, is 4e-30 m). Sweep κ ∈ {1e-6, 1e-9, 1e-12, 1e-15} m⁻¹: y/(κL²/2) − 1 must lie within 1e-6 for each, including the case where the y deviation drops below a 1e-12 m absolute tolerance (κ = 1e-15: y = 5e-12 m). The prototype's sinc-chord evaluation reproduces y exactly (relative 0) for all four.
 - **T-H-STRAIGHT-OFFSET:** H1 with P0 = (90000, −90000), ψ0 = 0.7. End = P0 + 100·(cos 0.7, sin 0.7) within 1e-10 m. This checks large coordinates.
 - **T-H-9 continuity:** the Δκ sweep of MATHEMATICS §4.4. |clothoid − arc| equals Δκ·L²/6 within 0.2 % relative for Δκ ∈ {1e-6, 1e-9, 1e-12}, and is ≤ 1e-11 m for Δκ = 1e-15. No discontinuity for Δκ → 0.
 - **T-H-GL:** Gauss–Legendre constants. Σw_j = 2 within 4·DBL_EPSILON. ∫_{-1}^{1} x^k is exact (relative 1e-15) for k = 0…15.
@@ -221,8 +223,12 @@ Constructive tests: choose s*, lateral offset a, vertical offset b. Build `Q = P
 | P4 | Arc H2, MaxPlanDistance 150 | Q = centre (0, 100) | one candidate, flag `Ambiguous` |
 | P5 | J1 | Q 30 m away, MaxPlanDistance 10 | `NoCandidate` |
 | P6 | J1 + V4-like profile | Q above the track by 8 m, MaxVerticalDistance 5 | `NoCandidate`. With 10 → candidate with VerticalOffset 8 |
-| P7 | J1 | Q exactly on the joint at s = 160 | exactly one candidate (merged across the boundary) |
-| P8 | J1 | `ProjectPointNear` with hint ±window vs global | identical candidates within the window |
+| P7 | J1 | Q exactly on the joint at s = 160 (lateral 0 and lateral −3) | exactly one candidate at s = 160, owned by the element starting there (the arc), no `Ambiguous` flag |
+| P8 | J1 | `ProjectPointNear` with hint ±window vs global | identical candidates within the window. A minimum outside the window and the artificial window limits are not reported |
+| P9 | J1, MaxPlanDistance 150 | Q constructed at s* = 185 (arc), lateral −5 | exactly one candidate (s = 185). **No** spurious candidates at joints 100, 160, 210, 270, where f does not change sign |
+| P10 | J1 with explicit poses, kink of 5e-10 rad at s = 160 (within tolerance) | Q on the normal of the element starting at s = 160, lateral 2 | exactly one candidate at s = 160 |
+| P11 | Hairpin of P3, MaxPlanDistance 150 | Q = (50, 10, 0) | two candidates: s = 50 (lateral +10, distance 10) and s = 212.831853071795865 (lateral +30, distance 30). Fails if the broad phase prunes by the best candidate so far |
+| P12 | Arc κ = 0.01 (R 100), L = 500π (2.5 revolutions), start (0,0) ψ0 = 0, PVIs (0, 0) and (500π, 10π) (grade 0.02), MaxPlanDistance 10 | Q = (88.354453404829130, 43.268257883845322, 2.0) (s* = 100, lateral −5, on the profile) | three candidates, lateral −5 each: s = 100 (vertical 0, distance 5), s = 100 + 200π = 728.318530717959 (vertical −12.566370614359, distance 13.524558048876), s = 100 + 400π = 1356.637061435917 (vertical −25.132741228718, distance 25.625274275014). No start/end candidates (f(0) = −88.354 < 0, f(L) = +88.354 > 0). With MaxVerticalDistance 5 only s = 100 remains. With MaxCandidates 2: the first two plus `Truncated` |
 
 ### 3.11 API behaviour (API)
 
