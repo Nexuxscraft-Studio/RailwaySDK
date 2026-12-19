@@ -13,6 +13,9 @@ enum class EHorizontalError
 	CurvatureSanity, ClothoidTooLong, UnsupportedType, NonMonotonicStations
 };
 
+ECantError BuildCant(std::span<const FCantPointDesc> Points, FStation Length,
+	FTrackGaugeDesc Gauge, ECantPivot Pivot, std::vector<FCantInterval>& Out);
+
 void BuildClothoidKnots(FHorizontalElement& E);
 
 // Local station U is horizontal arc length in metres.
@@ -33,7 +36,15 @@ public:
 		std::span<const FProfilePointDesc> Points, double MaxGradeBreak = 0, EProfileError* OutError = nullptr,
 		EHorizontalError* HorizontalError = nullptr);
 
+	static std::shared_ptr<const FTrackAlignment> BuildWithCant(std::span<const FHorizontalElementDesc> Elements,
+		std::span<const FProfilePointDesc> Points, std::span<const FCantPointDesc> CantPoints,
+		FTrackGaugeDesc Gauge, ECantPivot Pivot, ECantError* Error = nullptr, double MaxGradeBreak = 0,
+		bool* OutCantSignMismatch = nullptr);
+
 private:
+	static std::shared_ptr<FTrackAlignment> BuildProfiledPlan(std::span<const FHorizontalElementDesc> Elements,
+		std::span<const FProfilePointDesc> Points, double MaxGradeBreak, EProfileError* OutError,
+		EHorizontalError* HorizontalError);
 	static std::shared_ptr<FTrackAlignment> BuildPlan(std::span<const FHorizontalElementDesc> Elements,
 		EHorizontalError* OutError);
 };

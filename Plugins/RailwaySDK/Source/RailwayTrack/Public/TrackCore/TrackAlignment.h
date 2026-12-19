@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TrackCore/TrackElements.h"
+#include "TrackCore/CantProfile.h"
 #include <vector>
 
 namespace Railway::Track
@@ -23,6 +24,13 @@ struct FTrackCant
 	double Angle = 0;  // φ, rad
 	double Gradient = 0;
 }; // dh/ds, m/m
+
+// Derivatives per metre of horizontal station (rad/m), in route-local axes.
+struct FTrackFrameRates
+{
+	double HeadingRate = 0, PitchRate = 0, CantRate = 0;
+	FTrackVec3 AngularVelocity;
+};
 
 struct FTrackFrame
 {
@@ -104,6 +112,25 @@ public:
 	RAILWAYTRACK_API TTrackResult<FTrackCurvature> EvaluateCurvature(FStation S, ETrackSide Side = ETrackSide::After,
 		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
 
+	RAILWAYTRACK_API TTrackResult<FTrackVec3> EvaluatePosition(FStation S,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackVec3> EvaluateReferencePosition(FStation S,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackBasis> EvaluateOrientation(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackCant> EvaluateCant(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackFrame> EvaluateTrackFrame(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackVec3> EvaluateRail(FStation S, ERailSide Rail, ERailReference Ref = ERailReference::RunningSurface,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackVec3> EvaluateLeftRail(FStation S,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackVec3> EvaluateRightRail(FStation S,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+	RAILWAYTRACK_API TTrackResult<FTrackFrameRates> EvaluateFrameRates(FStation S, ETrackSide Side = ETrackSide::After,
+		EOutOfRangePolicy Policy = EOutOfRangePolicy::Reject, FTrackCursor* Cursor = nullptr) const;
+
 	// Metres. InvalidInput for non-arcs, invalid indices or unrepresentable results.
 	RAILWAYTRACK_API TTrackResult<double> GetArcRadius(std::int32_t Index) const;
 	RAILWAYTRACK_API TTrackResult<FTrackVec2> GetArcCentre(std::int32_t Index) const;
@@ -117,6 +144,12 @@ private:
 	TTrackResult<FProfileLocation> LocateProfile(FStation S, ETrackSide Side,
 		EOutOfRangePolicy Policy, FTrackCursor* Cursor) const;
 
+	TTrackResult<std::int32_t> LocateCant(FStation& S, ETrackSide Side,
+		EOutOfRangePolicy Policy, FTrackCursor* Cursor) const;
+
+	std::vector<FCantInterval> Cant;
+	FTrackGaugeDesc GaugeParams;
+	ECantPivot CantPivot = ECantPivot::Centerline;
 	std::vector<FProfileElement> Profile;
 	FTrackDistance Length3D;
 	std::vector<FHorizontalElement> Horizontal;

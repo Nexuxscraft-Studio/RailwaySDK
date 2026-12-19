@@ -235,3 +235,19 @@ We compared one GL-6 panel with the analytic length `L × (F(g1) − F(g0)) / (g
 The ±40 ‰ and ±70 ‰ examples leave ample margin for conventional and steep adhesion railways. Extreme rack railway profiles warrant individual checks. Even the ±490 ‰ stress case differs by about 0.825 µm. The discrepancy affects 3D distance and its inverse. Elevation, grade, pitch and curvature at a fixed horizontal station are evaluated independently.
 
 Retain single-panel GL-6, existing tolerances and grade validation. The distance budget is not guaranteed across the entire accepted grade range. Build 003.7 will check extreme transitions against the analytic reference.
+
+## Build 003.6 — Cant & 3D Track Frame
+
+Branch `feature/build003-06-cant-track-frame` from master 5e7f0a1 (003.5). Implementation and RailwayQA review complete. Independent Claude mathematical review pending.
+
+### Geometry and architecture
+- TrackCore stores validated linear intervals in horizontal station metres. The shared lookup handles one-sided limits, cursor reuse and Reject/Clamp. Interpolation starts at the nearer endpoint. C4 reports an optional sign warning on arc overlaps.
+- The frame combines plan and profile with φ = asin(h/e). Centerline retains P. LowRail adds |h| U0 / 2. Running surfaces use e and gauge points use G and measurement depth. EvaluateFrameRates returns station derivatives and ω = ψ′Z − θ′Rh − φ′T. The roll denominator uses a factored square root.
+- Explicit plan poses and gauge data remain required for the internal combined builder. Use two zero cant points for uncanted track. Full chaining and validation reports remain in 003.7. The 003.5 GL-6 extreme-grade distance limitation is unchanged.
+
+### Verification
+- Ran `./Scripts/Test-TrackCore.ps1` under x64 MSVC C++20 with /fp:precise, /W4 and /WX. Zero failures without Unreal headers.
+- Ran `Build.bat RailwaySDKEditor Win64 Development -Project=<project> -WaitMutex -NoHotReloadFromIDE` on UE 5.9. Succeeded. Verified /fp:precise in RailwayTrack.Shared.rsp.
+- Ran `./Scripts/Test-RailwayCore.ps1 -Editor <engine>/Binaries/Win64/UnrealEditor-Cmd.exe -IncludeTrack` in English with NullRHI and verified MCP port 65118. All 41 passed, zero test warnings, failures or skips. Local evidence in Report/RailwayCore-9c06ae48-ce37-4ab7-b9e4-3374defb1012/index.json. Includes 38 regressions and CantFrame.Reference, Sweep and Validation.
+- C1–C4 and F1 use fixed references. Basis checks at 1,000 seeded stations use 1e-14 tolerance. All 50 finite-difference checks of frame motion and LowRail slope passed at 1e-6. The large-coordinate check uses two ULPs. J1 and C2 tails extend to the V4 endpoint for fixture coverage only.
+- RailwayQA found no Critical or High issues. Moved BuildCant to private declarations and added pitched, canted gauge-point checks for both pivots following review. No outstanding QA findings. No automatic merge.

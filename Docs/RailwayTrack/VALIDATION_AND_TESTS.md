@@ -261,3 +261,9 @@ Both runners execute the three Railway.Track.Review cases. See [Claude review, A
 - ClothoidReviewReference checks off-grid and later pieces, inflections, the 64-piece limit and a 5 km spiral. Additional checks include mirrored H10, H9 and a constant-curvature spiral against the circular solution.
 - ClothoidReviewCoordinates checks the 90 km pose and rotates and translates H10 to 200 km. Compare Euclidean XY error using the global position rule in MATHEMATICS.md. Local floors are 1e−11 m through 1 km and 1e−10 m for 5 km. Heading tolerance is 1e−13 rad. Existing thresholds remain unchanged.
 - BoundaryReview checks Before and After at four J1 joins and a signed arc jump. Compare both curvature and rate with literals. The jump distinguishes side selection even when rates agree. Chain validation belongs to 003.7.
+
+### Build 003.6 automated fixtures
+
+Railway.Track.CantFrame.Reference covers the C1/C2 tables and F1, including both gauge points in the pitched and rolled frame. Sweep uses explicit J1 reference poses, extending the last straight and the zero tail of C2 to match V4 at 800 m. Sampling stays within the original J1 range [0,370] m. The 1,000 basis samples use seed 36 and a 32-bit LCG. The 50 derivative samples use s = 0.5 + 7.4 i m, i = 0…49. Central differences use δ = 0.001 m and tolerance 1e-6 for angular velocity and centre slope.
+
+Validation covers C3/C4, invalid geometry inputs, station policy, gauge separation, low-rail sign reversal and a 100,000 km plan offset. The large-coordinate X check allows two ULPs at the expected coordinate. Both runners use the same test bodies.

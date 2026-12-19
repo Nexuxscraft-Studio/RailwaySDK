@@ -31,6 +31,60 @@ std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildWithProfile(
 	std::span<const FHorizontalElementDesc> Elements, std::span<const FProfilePointDesc> Points,
 	double MaxGradeBreak, EProfileError* OutError, EHorizontalError* HorizontalError)
 {
+	return BuildProfiledPlan(Elements, Points, MaxGradeBreak, OutError, HorizontalError);
+}
+
+std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildWithCant(
+	std::span<const FHorizontalElementDesc> Elements, std::span<const FProfilePointDesc> Points,
+	std::span<const FCantPointDesc> CantPoints, FTrackGaugeDesc Gauge, ECantPivot Pivot,
+	ECantError* Error, double MaxGradeBreak, bool* OutCantSignMismatch)
+{
+	if (Error) *Error = ECantError::None;
+	if (OutCantSignMismatch) *OutCantSignMismatch = false;
+	auto A = BuildProfiledPlan(Elements, Points, MaxGradeBreak, nullptr, nullptr);
+	if (!A) return nullptr;
+
+	const auto Result = BuildCant(CantPoints, FStation(A->HorizontalLength), Gauge, Pivot, A->Cant);
+	if (Error) *Error = Result;
+	if (Result != ECantError::None) return nullptr;
+	A->GaugeParams = Gauge;
+	A->CantPivot = Pivot;
+
+	// C4: a linear ramp reaches both extrema at the ends of each arc overlap.
+	if (OutCantSignMismatch)
+	{
+		std::size_t I = 0;
+		for (std::size_t J = 0; J < A->Horizontal.size(); ++J)
+		{
+			const auto& E = A->Horizontal[J];
+			if (E.Type != EHorizontalElementType::Arc) continue;
+			const double End = J + 1 < A->Horizontal.size() ? A->Horizontal[J + 1].StartStation.Value : A->HorizontalLength;
+			const auto Opposite = [&](double H) { return E.K0 > 0 ? H < 0 : H > 0; };
+			while (I < A->Cant.size() && A->Cant[I].StartStation.Value < End)
+			{
+				const double Next = I + 1 < A->Cant.size() ? A->Cant[I + 1].StartStation.Value : A->HorizontalLength;
+				if (Next > E.StartStation.Value)
+				{
+					const double Start = std::max(E.StartStation.Value, A->Cant[I].StartStation.Value);
+					if (Opposite(A->EvaluateCant(FStation(Start)).Value.Height)
+						|| Opposite(A->EvaluateCant(FStation(std::min(Next, End))).Value.Height))
+					{
+						*OutCantSignMismatch = true;
+						return A;
+					}
+				}
+				if (Next > End) break;
+				++I;
+			}
+		}
+	}
+	return A;
+}
+
+std::shared_ptr<FTrackAlignment> FTrackAlignmentBuilder::BuildProfiledPlan(
+	std::span<const FHorizontalElementDesc> Elements, std::span<const FProfilePointDesc> Points,
+	double MaxGradeBreak, EProfileError* OutError, EHorizontalError* HorizontalError)
+{
 	if (OutError) *OutError = EProfileError::None;
 	auto Alignment = BuildPlan(Elements, HorizontalError);
 	if (!Alignment) return nullptr;
