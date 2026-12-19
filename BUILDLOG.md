@@ -186,3 +186,20 @@ Verified on feature/build003-04-review-fixes, master 6f02f44, Claude review e9cd
 - Ran Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE with UE 5.9. Succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset / ToolsetRegistry dependency warning remains.
 - Ran ./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack with English culture, NullRHI and MCP port 50388. Report/RailwayCore-f788bcce-3890-439e-b233-95fa4a2e06b7/index.json records 32/32 passed (29 existing + 3 review), zero test warnings.
 - Independent read-only RailwayQA checked Appendix A literals and the automation report. No blockers or unresolved Critical/High findings. Claude's original review supplied the references. No new Claude run.
+
+## Build 003.5 — Vertical Track Profiles (2026-12-19)
+
+Verified implementation 089d2d2 on feature/build003-05-vertical-profile from master 8df9308 (PR #10 merged). Draft for owner review.
+
+- The internal BuildWithProfile stage expands PVIs independently of plan segmentation. It requires the first station at zero, snaps the final station within the alignment tolerance and rejects incomplete coverage, overlap, invalid lengths, non-finite data and grades of magnitude ≥ 0.5. Grade breaks require explicit permission via MaxGradeBreak. BuildHorizontal retains a level profile at zero elevation.
+- FStation measures horizontal arc length. FTrackDistance measures the uncanted reference line. Immutable tables share cursor lookup, boundary ownership and Reject/Clamp rules. EvaluatePitch returns radians. Tangent and curvature include the profile. Full frame and cant integration remain in 003.6, general description validation in 003.7.
+- Constant grades use analytic lengths. Parabolas use GL-6, including tiny grade changes. Neumaier prefixes support direct lookup and safeguarded Newton inversion with bisection fallback, step tolerance 1e-12 × max(1, s) and 32 iterations. Only test builds expose a lower cap.
+
+Verification
+
+1. Ran `./Scripts/Test-TrackCore.ps1` in VS 2022 x64 Developer PowerShell, MSVC 14.44 C++20 /O2 /W4 /WX /fp:precise. Engine dependency scan passed and standalone TrackCore reported zero failures without UE headers.
+2. UE 5.9 `Build.bat RailwaySDKEditor Win64 Development "-Project=$PWD/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE` succeeded. RailwayTrack.Shared.rsp line 31 confirms /fp:precise. Existing FabToolset / ToolsetRegistry dependency warning remains.
+3. Ran `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeTrack` with English culture, NullRHI and verified MCP port 52027. Report/RailwayCore-ea9065d8-366c-4c39-b313-931628bdab81/index.json records 38 passed, zero warnings, failures or skipped tests. Compared test paths against 003.4.1. All 32 regressions passed plus Profile.Reference, Table, Inverse, Validation, Range and Precision.
+4. Shared tests cover V1–V6, all V4 rows and d(800), T-V-KAPPA, 50 T-V-INVERSE stations, monotonicity, exact prefixes, one-sided queries, forced NotConverged, invalid inputs, tiny changes and 10,000 intervals across 200 km at 90 km elevation. Large-coordinate comparisons use the 003.4.1 four-ULP rule. Reference tolerances unchanged.
+
+Independent RailwayQA review found no Critical or High defects in V1–V6. Addressed the iteration hook and mixed-plan coverage findings before the final test run. RailwayQA verified both fixes, the final report and /fp:precise. QA independently obtained V4 d(800) = 800.085325334887237 m. The prescribed single GL-6 panel exceeds the 1e-10 m distance budget for an extreme 1 km parabola from −49% to +49% by producing about +8.247e-7 m error against the analytic integral. The reference cases pass. Review this envelope before relying on such extreme profiles. No quadrature or grade-policy change.
