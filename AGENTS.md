@@ -9,6 +9,12 @@ Applies to Codex, Claude Code and any other contributor. The project owner sets 
 - Do not push directly to main, merge, force-push, delete branches, alter permissions or publish releases without explicit owner approval. Do not commit secrets, local machine paths, generated files or unlicensed content.
 - If a change affects architecture, public interfaces, dependencies, project format or build scope, explain it and obtain owner approval before changing the agreed direction. Small local implementation decisions are allowed; record important assumptions.
 
+## Temporary Windows builds
+
+- On the project owner's Windows build machine, use `F:\RailwaySDK-Builds\` exclusively for temporary Git worktrees, project copies, build directories and test artifacts. Use a separate subdirectory per task. This documented workspace root is the sole exception to the local-path rule above. Keep it out of source code and shared project settings.
+- Verify the destination is writable and has enough free space before starting. Never use `C:\` or the Windows user profile as a fallback. If the destination is unavailable, report the blocker before creating a copy or starting the build.
+- After successful validation, preserve required reports and verify all changes and commits are saved outside the temporary workspace. Check untracked and ignored files too. Remove only unused temporary workspaces and artifacts created for this task. Use `git worktree remove` without force for linked worktrees. If ownership, active use or backup status is uncertain, leave the files in place and report them.
+
 ## Technical rules
 
 - Native C++ is the primary language and remains available to SDK consumers and custom vehicle/route plugins. Blueprints and data assets are optional authoring/integration tools; do not move physical computation into Blueprint graphs.
