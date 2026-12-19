@@ -169,7 +169,7 @@ Sanity bounds (always errors, guard against data corruption): finite values ever
 
 ## 10. Unreal integration
 
-### 10.1 Serialized data (proposal; schema 1)
+### 10.1 Serialized data (schema 1, implemented in 003.9)
 
 ```cpp
 USTRUCT() struct FRailwayHorizontalElementData {
@@ -254,6 +254,6 @@ No lookup tables, SIMD or caches beyond the clothoid knots are planned until a m
 | O-05 | Cant reference width e and gauge measurement depth d_G for test gauges | Synthetic values in tests only; real values from licensed standards with provenance |
 | O-06 | Need for circular vertical curves | Defer until a data source requires them |
 | O-07 | Bloss/sinusoidal transitions priority and primary-source verification | After Build 003, on demand |
-| O-08 | Verify Unreal `FRotator` roll sign for display only | Test in 003.9; never used for geometry |
+| O-08 | Verify Unreal `FRotator` roll sign for display only | Verified in 003.9 on F1. Positive cant gives positive display roll. Never used for geometry |
 | O-09 | Should Build 006 allow gauge change inside an alignment? | No; gauge changes at nodes only |
 | O-10 | Mapping to Build 002 fields: `MaxCantMeters` ("rail height difference") is compared with h (measured along U0, this spec) or h·cos θ (vertical)? Platform `HeightMeters` ("above rail level") is measured from which rail point under cant/LowRail? | Compare MaxCantMeters with h (differs < 0.2 % for \|g\| ≤ 0.063). Platform height: decide in the platform build, relative to the running-surface point of the platform-side rail, measured along Z |

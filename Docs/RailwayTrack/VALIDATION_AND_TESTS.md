@@ -308,3 +308,19 @@ The existing Railway.Track.Projection.Reference automation test and standalone r
 - M1 rejects the stationary endpoint maximum and checks roots inside and outside the station snap band at an endpoint and joint.
 - M2 compares the fused radial calculation to a high-precision angle computed using the exact binary curvature and coordinates.
 - M3 exercises the unmodified solver budget, checks NotConverged, one finite estimate and the nearest representable reference station. The adjacent-double cycle was reproduced on x64 MSVC with /fp:precise. Revalidate on other toolchains before assuming identical rounding.
+
+### Build 003.9 Unreal verification
+
+Run Scripts/Test-RailwayCore.ps1 with -IncludeTrack and the UE 5.9 editor command executable. The runner requires the following five tests alongside the prior suite.
+
+- Railway.Track.Unreal.Position checks T-UE-1 exactly for the fixed dyadic reference and to 1e−12 m on 4096 seeded coordinates in ±100 km. All seeded values round-tripped exactly. The 32-bit generator gives a binary grid. A separately measured 97000.001 m input differs by 1.4551915228366852e−11 m after conversion to double centimetres and back. That is one ULP here. A universal 1e−12 m absolute guarantee is impossible for arbitrary double inputs in this range. The grid test retains the specified absolute threshold and the separate representability check uses one ULP.
+- Railway.Track.Unreal.Rotation compares all three F1 axes against the independent constants (T-UE-2). F1 displays +2.865983982599° roll. Euler angles are display-only.
+- Railway.Track.Unreal.Route covers T-UE-3 with the specified 30° placement, inverse, frame composition, invalid scale, infinite translation and non-unit quaternion.
+- Railway.Track.Unreal.Schema covers T-UE-4, D-14 packed word order, round trip, building the mapped description and indexed field errors. The test checks that a failed conversion preserves the last valid description.
+- Railway.Track.Debug.J1 submits lines to a transient preview world and compares the returned count to UE line batches. It checks invalid placement, all layers off and each layer individually. Temporary tagged console overrides are removed on exit.
+
+For a real rendered capture run the following separately in PowerShell with a free loopback port in $Port and the editor on PATH. The test writes Saved/RailwayTrack-J1.png (3200 × 1100) and requires over 1000 coloured pixels. Inspect the element transitions, white rails, RGB axes and yellow query segment. NullRHI alone cannot verify the rendered image.
+
+~~~powershell
+UnrealEditor-Cmd.exe "$PWD/RailwaySDK.uproject" -RenderOffscreen -unattended -nop4 -NoSound -NoSplash -culture=en "-ModelContextProtocolPort=$Port" -RailwayTrackCapture "-ExecCmds=Automation RunTests Railway.Track.Debug.J1;Quit" "-TestExit=Automation Test Queue Empty" -stdout
+~~~

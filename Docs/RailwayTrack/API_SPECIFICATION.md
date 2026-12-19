@@ -336,6 +336,32 @@ bool    IsValidRouteToWorld(const FTransform& T);   // finite, scale == 1 within
 - `ToDesc` maps `FGuid` ↔ `FTrackElementId` (`Hi = (uint64(A) << 32) | B`, `Lo = (uint64(C) << 32) | D`) and rejects invalid GUIDs, non-finite values and unknown enum values with an `FText` error naming the field and element index.
 - Blueprint exposure (optional, later): a thin `UBlueprintFunctionLibrary` that wraps a query on an alignment held by `URailwayTrackSubsystem`. It returns UE types and centimetres and contains no geometry logic.
 
+### 9.1 Runtime use in 003.9
+
+Include TrackUnreal/RailwayTrackData.h for the reflected schema in ARCHITECTURE §10.1. Populate the gauge and reference width explicitly in metres. ToDesc clears the error list and replaces the descriptor only on success. Schema version 1 and a nonempty SegmentId are required. Track and Rule remain soft references for the host. Conversion performs no synchronous load. Use ToElementId and ToGuid for the two directions of D-14. Pass the resulting description and host policy to FTrackAlignmentBuilder::Build for geometry and continuity validation.
+
+Call IsValidRouteToWorld before using conversion helpers. Both quaternion squared norm and each scale component must differ from one by at most 1e−12. Conversions assume a validated placement and use rotation and translation only. The frame transform uses Origin (including pivot displacement), with rows T, R and U converted to a quaternion. The host owns the immutable alignment.
+
+### 9.2 Debug rendering
+
+Include TrackUnreal/RailwayTrackDebugDraw.h and guard calls with !UE_BUILD_SHIPPING. On the game thread call Railway::Track::Unreal::DrawTrackDebug(World, Alignment, RouteToWorld, Query, Lifetime). Query is an optional pointer to a route-local position in metres. Lifetime defaults to one frame (0 seconds). The result counts submitted lines. Invalid world, placement or lifetime returns zero. The caller schedules drawing. No automatic world registration or tick is installed.
+
+All variables use the Railway.Track.Debug. prefix.
+
+| Suffix | Default | Effect |
+|---|---:|---|
+| Centreline | 1 | Cyan straights, magenta clothoids and yellow arcs |
+| Rails | 1 | White running surfaces |
+| Boundaries | 1 | Transverse element marks |
+| Frames | 1 | Forward, right and up in red, green and blue |
+| Projection | 1 | Query to up to eight reference feet using the default search limits |
+| Curvature | 0 | Signed comb along R with 1000 m² scale |
+| Cant | 0 | Signed height along route Z magnified 20 times |
+| SampleSpacing | 5 | Maximum spacing in metres |
+| ChordError | 0.01 | SampleStations chord budget in metres |
+| FrameSpacing | 20 | Frame and cant interval in metres |
+| Thickness | 20 | World-space line thickness in centimetres |
+
 ## 10. Naming changes relative to the task proposal
 
 | Proposed | Specified | Reason |
