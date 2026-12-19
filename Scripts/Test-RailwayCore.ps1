@@ -51,6 +51,9 @@ if ($IncludeDefinitions) {
     }
 }
 if ($IncludeTrack) {
+    foreach ($Case in 'Reference', 'Validation', 'LongChain', 'ExtremeGrades', 'NonFinite') {
+        if ("Railway.Track.Builder.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed builder test $Case" }
+    }
     foreach ($Case in 'Reference', 'Sweep', 'Validation') {
         if ("Railway.Track.CantFrame.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed cant/frame test $Case" }
     }

@@ -11,7 +11,7 @@ inline auto ProfileFixture(double LengthM, const std::vector<FProfilePointDesc>&
 {
 	auto Plan = StraightInputs(1, LengthM);
 	Plan.front().StartPosition = {90000, -90000};
-	return FTrackAlignmentBuilder::BuildWithProfile(Plan, Points, Limit, Error);
+	return FTrackConstruction::BuildWithProfile(Plan, Points, Limit, Error);
 }
 
 inline auto ProfileV4()
@@ -107,7 +107,7 @@ void ProfileInverse(Report Near)
 	Plan[1].Type = EHorizontalElementType::Arc;
 	Plan[1].StartCurvature = Plan[1].EndCurvature = 0.001;
 	const FProfilePointDesc Points[] = {{0, 100, 0}, {200, 104, 80}, {500, 98, 120}, {800, 98, 0}};
-	const auto Mixed = FTrackAlignmentBuilder::BuildWithProfile(Plan, Points);
+	const auto Mixed = FTrackConstruction::BuildWithProfile(Plan, Points);
 	Near("Mixed build", bool(Mixed), 1, 0);
 	if (!Mixed) return;
 	for (double X : {560., 440., 240., 200., 160.})

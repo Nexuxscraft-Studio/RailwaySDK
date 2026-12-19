@@ -1,6 +1,8 @@
 #include "TrackHorizontalBuilder.h"
 #include "TrackCore/TrackConstants.h"
 #include "TrackProfileMath.h"
+#include "TrackProfileValidation.h"
+#include <map>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -15,7 +17,7 @@ FTrackAlignment::FTrackAlignment(FPassKey)
 {
 }
 
-std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildHorizontal(
+std::shared_ptr<const FTrackAlignment> FTrackConstruction::BuildHorizontal(
 	std::span<const FHorizontalElementDesc> Elements, EHorizontalError* OutError)
 {
 	auto Alignment = BuildPlan(Elements, OutError);
@@ -27,14 +29,14 @@ std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildHorizontal(
 	return Alignment;
 }
 
-std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildWithProfile(
+std::shared_ptr<const FTrackAlignment> FTrackConstruction::BuildWithProfile(
 	std::span<const FHorizontalElementDesc> Elements, std::span<const FProfilePointDesc> Points,
 	double MaxGradeBreak, EProfileError* OutError, EHorizontalError* HorizontalError)
 {
 	return BuildProfiledPlan(Elements, Points, MaxGradeBreak, OutError, HorizontalError);
 }
 
-std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildWithCant(
+std::shared_ptr<const FTrackAlignment> FTrackConstruction::BuildWithCant(
 	std::span<const FHorizontalElementDesc> Elements, std::span<const FProfilePointDesc> Points,
 	std::span<const FCantPointDesc> CantPoints, FTrackGaugeDesc Gauge, ECantPivot Pivot,
 	ECantError* Error, double MaxGradeBreak, bool* OutCantSignMismatch)
@@ -50,38 +52,14 @@ std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildWithCant(
 	A->GaugeParams = Gauge;
 	A->CantPivot = Pivot;
 
-	// C4: a linear ramp reaches both extrema at the ends of each arc overlap.
 	if (OutCantSignMismatch)
 	{
-		std::size_t I = 0;
-		for (std::size_t J = 0; J < A->Horizontal.size(); ++J)
-		{
-			const auto& E = A->Horizontal[J];
-			if (E.Type != EHorizontalElementType::Arc) continue;
-			const double End = J + 1 < A->Horizontal.size() ? A->Horizontal[J + 1].StartStation.Value : A->HorizontalLength;
-			const auto Opposite = [&](double H) { return E.K0 > 0 ? H < 0 : H > 0; };
-			while (I < A->Cant.size() && A->Cant[I].StartStation.Value < End)
-			{
-				const double Next = I + 1 < A->Cant.size() ? A->Cant[I + 1].StartStation.Value : A->HorizontalLength;
-				if (Next > E.StartStation.Value)
-				{
-					const double Start = std::max(E.StartStation.Value, A->Cant[I].StartStation.Value);
-					if (Opposite(A->EvaluateCant(FStation(Start)).Value.Height)
-						|| Opposite(A->EvaluateCant(FStation(std::min(Next, End))).Value.Height))
-					{
-						*OutCantSignMismatch = true;
-						return A;
-					}
-				}
-				if (Next > End) break;
-				++I;
-			}
-		}
+		*OutCantSignMismatch = CheckCantSign(A->Horizontal, A->Cant, A->HorizontalLength, nullptr);
 	}
 	return A;
 }
 
-std::shared_ptr<FTrackAlignment> FTrackAlignmentBuilder::BuildProfiledPlan(
+std::shared_ptr<FTrackAlignment> FTrackConstruction::BuildProfiledPlan(
 	std::span<const FHorizontalElementDesc> Elements, std::span<const FProfilePointDesc> Points,
 	double MaxGradeBreak, EProfileError* OutError, EHorizontalError* HorizontalError)
 {
@@ -89,16 +67,28 @@ std::shared_ptr<FTrackAlignment> FTrackAlignmentBuilder::BuildProfiledPlan(
 	auto Alignment = BuildPlan(Elements, HorizontalError);
 	if (!Alignment) return nullptr;
 
-	const auto Error = BuildProfile(Points, FStation(Alignment->HorizontalLength), MaxGradeBreak, Alignment->Profile);
+	if (!FillProfile(*Alignment, Points, MaxGradeBreak, OutError)) return nullptr;
+	return Alignment;
+}
+
+bool FTrackConstruction::FillProfile(FTrackAlignment& A, std::span<const FProfilePointDesc> Points,
+	double MaxGradeBreak, EProfileError* OutError)
+{
+	const auto Error = BuildProfile(Points, FStation(A.HorizontalLength), MaxGradeBreak, A.Profile);
 	if (Error != EProfileError::None)
 	{
 		if (OutError) *OutError = Error;
-		return nullptr;
+		return false;
 	}
 
+	return FillDistances(A, OutError);
+}
+
+bool FTrackConstruction::FillDistances(FTrackAlignment& A, EProfileError* OutError, FTrackBuildReport* Report)
+{
 	// Neumaier prefixes in reference-line metres, independent of plan segmentation.
 	double Sum = 0, Correction = 0;
-	for (auto& E : Alignment->Profile)
+	for (auto& E : A.Profile)
 	{
 		E.CumulativeDistance3D = FTrackDistance(Sum + Correction);
 		const double Length = ProfileMath::Distance(E, E.Length);
@@ -108,85 +98,167 @@ std::shared_ptr<FTrackAlignment> FTrackAlignmentBuilder::BuildProfiledPlan(
 		const double End = Sum + Correction;
 		if (!std::isfinite(End) || End <= E.CumulativeDistance3D.Value)
 		{
+			if (Report)
+			{
+				const auto Rule = std::isfinite(End) ? ETrackIssueCode::NonMonotonicStations : ETrackIssueCode::NonFinite;
+				Report->Issues.push_back({ETrackIssueSeverity::Error, Rule, {}, E.StartStation.Value,
+					End, E.CumulativeDistance3D.Value, "Profile.Distance"});
+			}
 			if (OutError) *OutError = std::isfinite(End) ? EProfileError::NonMonotonicStations : EProfileError::NonFinite;
-			return nullptr;
+			return false;
 		}
 	}
-	Alignment->Length3D = FTrackDistance(Sum + Correction);
-	return Alignment;
+	A.Length3D = FTrackDistance(Sum + Correction);
+	return true;
 }
 
-std::shared_ptr<FTrackAlignment> FTrackAlignmentBuilder::BuildPlan(
-	std::span<const FHorizontalElementDesc> Elements, EHorizontalError* OutError)
+std::shared_ptr<FTrackAlignment> FTrackConstruction::BuildPlan(
+	std::span<const FHorizontalElementDesc> Elements, EHorizontalError* OutError,
+	const FTrackAlignmentDesc* Desc, const FTrackValidationPolicy* Policy, FTrackBuildReport* Report)
 {
-	auto Fail = [OutError](EHorizontalError Error)
-	{
-		if (OutError) *OutError = Error;
-		return nullptr;
-	};
-	if (OutError) *OutError = EHorizontalError::None;
+	using Code = ETrackIssueCode;
+	using Error = EHorizontalError;
+	if (OutError) *OutError = Error::None;
 	if (Elements.empty() || Elements.size() > (std::numeric_limits<std::int32_t>::max)())
 	{
-		return Fail(EHorizontalError::MissingData);
+		if (OutError) *OutError = Error::MissingData;
+		if (Report) Report->Issues.push_back({ETrackIssueSeverity::Error, Code::MissingData, {}, 0, 0, 1, "Horizontal"});
+		return nullptr;
 	}
-	auto Alignment = std::make_shared<FTrackAlignment>(FTrackAlignment::FPassKey{});
-	Alignment->Horizontal.reserve(Elements.size());
+	auto A = std::make_shared<FTrackAlignment>(FTrackAlignment::FPassKey{});
+	A->Horizontal.reserve(Elements.size());
+	std::map<FTrackElementId, std::int32_t> Ids;
 	double Sum = 0, Correction = 0;
-	for (const auto& Desc : Elements)
+	bool KnownLength = true, HaveEnd = false;
+	FTrackVec2 EndPosition{};
+	double EndHeading = 0;
+	for (std::size_t I = 0; I < Elements.size(); ++I)
 	{
-		if (!Desc.Id.IsValid()) return Fail(EHorizontalError::ElementId);
-		if (!std::isfinite(Desc.StartCurvature) || !std::isfinite(Desc.EndCurvature)
-			|| !std::isfinite(Desc.Length) || !std::isfinite(Desc.StartHeading)
-			|| !std::isfinite(Desc.StartPosition.X) || !std::isfinite(Desc.StartPosition.Y))
-		{
-			return Fail(EHorizontalError::NonFinite);
-		}
-		if (Desc.Length <= 0) return Fail(EHorizontalError::NonPositiveLength);
-		const bool Clothoid = Desc.Type == EHorizontalElementType::Clothoid;
-		if (!Clothoid && Desc.Type != EHorizontalElementType::Straight && Desc.Type != EHorizontalElementType::Arc)
-		{
-			return Fail(EHorizontalError::UnsupportedType);
-		}
-		if (!Clothoid && (Desc.StartCurvature != Desc.EndCurvature
-			|| (Desc.Type == EHorizontalElementType::Straight) != (Desc.StartCurvature == 0)))
-		{
-			return Fail(EHorizontalError::TypeCurvatureMismatch);
-		}
-		const double K = std::max(std::abs(Desc.StartCurvature), std::abs(Desc.EndCurvature));
-		if (K > 1) return Fail(EHorizontalError::CurvatureSanity);
-
-		if (Clothoid && K * Desc.Length > K_ClothoidHeadingLimit)
-		{
-			return Fail(EHorizontalError::ClothoidTooLong);
-		}
-
-		// Neumaier: retain the rounding residual separately for every prefix.
+		const auto& D = Elements[I];
 		const double Start = Sum + Correction;
-		const double Next = Sum + Desc.Length;
-		Correction += Sum >= Desc.Length ? (Sum - Next) + Desc.Length : (Desc.Length - Next) + Sum;
-		Sum = Next;
-		const double End = Sum + Correction;
-		if (!std::isfinite(End) || End <= Start)
+		bool Valid = true;
+		auto Fail = [&](Error Legacy, Code Rule, const char* Field, double Value = 0, double Limit = 0)
 		{
-			return Fail(EHorizontalError::NonMonotonicStations); // No representable interval for binary search.
+			Valid = false;
+			if (OutError && *OutError == Error::None) *OutError = Legacy;
+			if (Report) Report->Issues.push_back({ETrackIssueSeverity::Error, Rule, D.Id, Start, Value, Limit, Field});
+		};
+		auto Warn = [&](Code Rule, const char* Field, double Value, double Limit)
+		{
+			Report->Issues.push_back({ETrackIssueSeverity::Warning, Rule, D.Id, Start, Value, Limit, Field});
+		};
+		auto Finite = [&](double Value, const char* Field)
+		{
+			if (!std::isfinite(Value)) Fail(Error::NonFinite, Code::NonFinite, Field, Value);
+			return std::isfinite(Value);
+		};
+		if (!D.Id.IsValid() || (Report && !Ids.emplace(D.Id, static_cast<std::int32_t>(I)).second))
+		{
+			Fail(Error::ElementId, Code::ElementId, "Id");
+			// Identity defects do not prevent checking subsequent geometry.
+			if (Report) Valid = true;
 		}
-		const double Heading = WrapAngle(Desc.StartHeading);
-		Alignment->Horizontal.push_back({Desc.Id, Desc.Type, FStation(Start), Desc.Length,
-			Desc.StartPosition, Heading, Desc.StartCurvature, Desc.EndCurvature, 0, {}});
-		if (Clothoid)
+
+		Finite(D.StartPosition.X, "StartPosition.X");
+		Finite(D.StartPosition.Y, "StartPosition.Y");
+		Finite(D.StartHeading, "StartHeading");
+		if (!Finite(D.Length, "Length") || D.Length <= 0)
 		{
-			auto& E = Alignment->Horizontal.back();
+			if (D.Length <= 0 && std::isfinite(D.Length))
+				Fail(Error::NonPositiveLength, Code::NonPositiveLength, "Length", D.Length);
+			KnownLength = false;
+		}
+		else
+		{
+			// Neumaier: retain the rounding residual separately for every prefix.
+			const double Next = Sum + D.Length;
+			const double Residual = Sum >= D.Length ? (Sum - Next) + D.Length : (D.Length - Next) + Sum;
+			const double End = Next + (Correction + Residual);
+			if (!std::isfinite(End) || End <= Start)
+			{
+				Fail(Error::NonMonotonicStations, Code::NonMonotonicStations, "Length", D.Length);
+				KnownLength = false;
+			}
+			else
+			{
+				Sum = Next;
+				Correction += Residual;
+			}
+		}
+
+		const bool Spiral = D.Type == EHorizontalElementType::Clothoid;
+		const bool Straight = D.Type == EHorizontalElementType::Straight;
+		const bool Supported = Spiral || Straight || D.Type == EHorizontalElementType::Arc;
+		if (!Supported) Fail(Error::UnsupportedType, Code::UnsupportedType, "Type", static_cast<int>(D.Type));
+		const bool K0Valid = Finite(D.StartCurvature, "StartCurvature");
+		const bool K1Valid = Finite(D.EndCurvature, "EndCurvature");
+		if (K0Valid && K1Valid)
+		{
+			if (Supported && !Spiral && (D.StartCurvature != D.EndCurvature || Straight != (D.StartCurvature == 0)))
+				Fail(Error::TypeCurvatureMismatch, Code::TypeCurvatureMismatch, "Curvature", D.StartCurvature, D.EndCurvature);
+			const double K = std::max(std::abs(D.StartCurvature), std::abs(D.EndCurvature));
+			if (K > 1) Fail(Error::CurvatureSanity, Code::CurvatureSanity, "Curvature", K, 1);
+			if (Spiral && std::isfinite(D.Length) && K * D.Length > K_ClothoidHeadingLimit)
+				Fail(Error::ClothoidTooLong, Code::ClothoidTooLong, "Length", K * D.Length, K_ClothoidHeadingLimit);
+			if (Report && Spiral && D.StartCurvature == D.EndCurvature)
+				Warn(Code::EqualCurvatureClothoid, "Curvature", D.StartCurvature, D.EndCurvature);
+			if (Policy && K > 0 && 1 / K < Policy->MinRadius)
+				Warn(Code::RadiusBelowRule, "Radius", 1 / K, Policy->MinRadius);
+		}
+
+		const bool Derive = Desc && Desc->bDeriveStartPoses;
+		const auto P = Derive ? (I ? EndPosition : Desc->StartPosition) : D.StartPosition;
+		const double H = Derive ? (I ? EndHeading : Desc->StartHeading) : D.StartHeading;
+		const bool CanChain = HaveEnd;
+		HaveEnd = false;
+		if (!Report && !Valid) return nullptr;
+		if ((Derive && I && !CanChain) || !std::isfinite(P.X) || !std::isfinite(P.Y) || !std::isfinite(H)) continue;
+		if (Report)
+		{
+			const double Magnitude = std::hypot(P.X, P.Y);
+			if (Magnitude > 1e7) Fail(Error::NonFinite, Code::PoseSanity, "StartPosition", Magnitude, 1e7);
+			if (std::abs(H) > 4 * K_Pi) Fail(Error::NonFinite, Code::PoseSanity, "StartHeading", H, 4 * K_Pi);
+		}
+		const double Heading = WrapAngle(H);
+		if (CanChain && Report)
+		{
+			const double Gap = std::hypot(P.X - EndPosition.X, P.Y - EndPosition.Y);
+			const double Kink = std::abs(WrapAngle(Heading - EndHeading));
+			if (Gap > Policy->MaxPositionGap)
+				Report->Issues.push_back({ETrackIssueSeverity::Error, Code::PositionGap, D.Id, Start, Gap, Policy->MaxPositionGap, "StartPosition"});
+			if (Kink > Policy->MaxHeadingKink)
+				Report->Issues.push_back({ETrackIssueSeverity::Error, Code::HeadingKink, D.Id, Start, Kink, Policy->MaxHeadingKink, "StartHeading"});
+			const double Delta = D.StartCurvature - A->Horizontal.back().K1;
+			if (Delta != 0 && K0Valid) A->CurvatureJumps.push_back({FStation(Start), Delta});
+			if (K0Valid && Policy->bRequireCurvatureContinuity && std::abs(Delta) > Policy->MaxCurvatureJump)
+				Warn(Code::CurvatureJump, "StartCurvature", Delta, Policy->MaxCurvatureJump);
+		}
+		if (!Valid) continue;
+		FHorizontalElement E{D.Id, D.Type, FStation(Start), D.Length, P, Heading, D.StartCurvature, D.EndCurvature, 0, {}};
+		if (Spiral)
+		{
 			E.Rate = (E.K1 - E.K0) / E.Length;
-			if (!std::isfinite(E.Rate)) return Fail(EHorizontalError::NonFinite);
+			if (!std::isfinite(E.Rate))
+			{
+				Fail(Error::NonFinite, Code::NonFinite, "Rate", E.Rate);
+				if (!Report) return nullptr;
+				continue;
+			}
 			BuildClothoidKnots(E);
 		}
-		const auto Endpoint = PlanPosition(Alignment->Horizontal.back(), Desc.Length);
-		if (!std::isfinite(Endpoint.X) || !std::isfinite(Endpoint.Y))
+		EndPosition = PlanPosition(E, E.Length);
+		EndHeading = PlanHeading(E, E.Length);
+		if (!std::isfinite(EndPosition.X) || !std::isfinite(EndPosition.Y) || !std::isfinite(EndHeading))
 		{
-			return Fail(EHorizontalError::NonFinite);
+			Fail(Error::NonFinite, Code::NonFinite, "EndPose");
+			if (!Report) return nullptr;
+			continue;
 		}
+		HaveEnd = true;
+		A->Horizontal.push_back(std::move(E));
 	}
-	Alignment->HorizontalLength = Sum + Correction;
-	return Alignment;
+	for (const auto& Entry : Ids) A->IdIndex.push_back(Entry.second);
+	A->HorizontalLength = KnownLength ? Sum + Correction : std::numeric_limits<double>::quiet_NaN();
+	return A;
 }
 }

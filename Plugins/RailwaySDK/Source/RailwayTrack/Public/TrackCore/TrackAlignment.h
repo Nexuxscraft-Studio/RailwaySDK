@@ -3,6 +3,7 @@
 #include "TrackCore/TrackElements.h"
 #include "TrackCore/CantProfile.h"
 #include <vector>
+#include <span>
 
 namespace Railway::Track
 {
@@ -71,15 +72,25 @@ struct FTrackElementLocation
 	double Length = 0, LocalStation = 0; // m
 };
 
+struct FTrackCurvatureJump
+{
+	FStation Station;
+	double Delta = 0; // after minus before, 1/m
+};
+
 class FTrackAlignment
 {
 	struct FPassKey { explicit FPassKey() = default; };
 	friend class FTrackAlignmentBuilder;
+	friend class FTrackConstruction;
 
 public:
 	explicit FTrackAlignment(FPassKey);
 	FTrackAlignment(const FTrackAlignment&) = delete;
 	FTrackAlignment& operator=(const FTrackAlignment&) = delete;
+
+	RAILWAYTRACK_API TTrackResult<FTrackElementLocation> FindElementById(const FTrackElementId& Id) const;
+	std::span<const FTrackCurvatureJump> GetCurvatureJumps() const { return CurvatureJumps; }
 
 	RAILWAYTRACK_API double GetHorizontalLength() const;
 	RAILWAYTRACK_API std::int32_t GetElementCount() const;
@@ -152,6 +163,8 @@ private:
 	ECantPivot CantPivot = ECantPivot::Centerline;
 	std::vector<FProfileElement> Profile;
 	FTrackDistance Length3D;
+	std::vector<std::int32_t> IdIndex;
+	std::vector<FTrackCurvatureJump> CurvatureJumps;
 	std::vector<FHorizontalElement> Horizontal;
 	double HorizontalLength = 0;
 	const std::uint64_t Serial;

@@ -18,7 +18,7 @@ void ClothoidReference(Report Near)
 	// track_reference.py d_eval_element, SI units, zero start pose.
 	auto Sample = [&](const char* Id, FHorizontalElementDesc D, double U, double X, double Y, double Heading, double K)
 	{
-		const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{D});
+		const auto A = FTrackConstruction::BuildHorizontal(std::array{D});
 		Near(Id, bool(A), 1, 0);
 		if (!A) return;
 		const FStation S(U);
@@ -51,13 +51,13 @@ void ClothoidContinuity(Report Near)
 {
 	auto D = Spiral(.002, .002, 100);
 	D.Type = EHorizontalElementType::Arc;
-	const auto Arc = FTrackAlignmentBuilder::BuildHorizontal(std::array{D});
+	const auto Arc = FTrackConstruction::BuildHorizontal(std::array{D});
 	Near("Arc build", bool(Arc), 1, 0);
 	if (!Arc) return;
 	const auto P = Arc->EvaluatePlanPosition(FStation(100)).Value;
 	for (double Delta : {1e-6, 1e-9, 1e-12, 1e-15, 0.})
 	{
-		const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{Spiral(.002, .002 + Delta, 100)});
+		const auto A = FTrackConstruction::BuildHorizontal(std::array{Spiral(.002, .002 + Delta, 100)});
 		Near("T-H-9 build", bool(A), 1, 0);
 		if (!A) return;
 		const double Error = Length(A->EvaluatePlanPosition(FStation(100)).Value - P);
@@ -66,10 +66,10 @@ void ClothoidContinuity(Report Near)
 		else Near("T-H-9 limit", Error, 0, 1e-11);
 	}
 
-	const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{Spiral(0, .05, 200)});
+	const auto A = FTrackConstruction::BuildHorizontal(std::array{Spiral(0, .05, 200)});
 	Near("H10 build", bool(A), 1, 0);
 	if (!A) return;
-	const auto Knots = FTrackAlignmentBuilder::GetKnots(*A, 0);
+	const auto Knots = FTrackConstruction::GetKnots(*A, 0);
 	Near("H10 ten pieces plus origin", static_cast<double>(Knots.size()), 11, 0);
 	for (std::size_t I = 0; I < Knots.size(); ++I)
 	{
@@ -92,7 +92,7 @@ void ClothoidIntegration(Report Near)
 		if (Type == EHorizontalElementType::Clothoid) D.EndCurvature = .05;
 		D.StartPosition = {37, -19};
 		D.StartHeading = 2.9;
-		const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{D});
+		const auto A = FTrackConstruction::BuildHorizontal(std::array{D});
 		Near("Unsplit", bool(A), 1, 0);
 		if (!A) return;
 		const FStation S(73.125);
@@ -100,7 +100,7 @@ void ClothoidIntegration(Report Near)
 		D.StartHeading = A->EvaluateHeading(S).Value;
 		D.StartCurvature = A->EvaluateCurvature(S).Value.Horizontal;
 		D.Length -= S.Value;
-		const auto B = FTrackAlignmentBuilder::BuildHorizontal(std::array{D});
+		const auto B = FTrackConstruction::BuildHorizontal(std::array{D});
 		Near("Split", bool(B), 1, 0);
 		if (!B) return;
 		Near("T-H-SUBSTATION", Length(B->EvaluatePlanPosition(FStation(D.Length)).Value
@@ -109,7 +109,7 @@ void ClothoidIntegration(Report Near)
 	auto Validate = [&](FHorizontalElementDesc D, EHorizontalError Expected)
 	{
 		EHorizontalError Error{};
-		const auto A = FTrackAlignmentBuilder::BuildHorizontal(std::array{D}, &Error);
+		const auto A = FTrackConstruction::BuildHorizontal(std::array{D}, &Error);
 		Near("Clothoid validation", bool(A), Expected == EHorizontalError::None, 0);
 		Near("Clothoid diagnostic", Error == Expected, 1, 0);
 	};

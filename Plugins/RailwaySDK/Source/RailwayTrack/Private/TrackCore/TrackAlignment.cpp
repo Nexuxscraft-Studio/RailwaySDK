@@ -332,8 +332,27 @@ void BuildClothoidKnots(FHorizontalElement& E)
 	}
 }
 
+TTrackResult<FTrackElementLocation> FTrackAlignment::FindElementById(const FTrackElementId& Id) const
+{
+	const auto It = std::lower_bound(IdIndex.begin(), IdIndex.end(), Id,
+		[this](std::int32_t I, const FTrackElementId& Key) { return Horizontal[I].Id < Key; });
+	if (It == IdIndex.end() || Horizontal[*It].Id != Id) return {};
+	return GetElement(*It);
+}
+
+double PlanHeading(const FHorizontalElement& E, double U)
+{
+	return WrapAngle(E.StartHeading + Turn(E.K0, E.Rate, U));
+}
+
 FTrackVec2 PlanPosition(const FHorizontalElement& E, double U)
 {
+	if (!std::isfinite(U) || U < 0 || U > E.Length
+		|| (E.Type == EHorizontalElementType::Clothoid && E.Knots.size() < 2))
+	{
+		const double Invalid = std::numeric_limits<double>::quiet_NaN();
+		return {Invalid, Invalid};
+	}
 	if (E.Type == EHorizontalElementType::Clothoid)
 	{
 		const auto N = E.Knots.size() - 1;
@@ -362,7 +381,7 @@ TTrackResult<double> FTrackAlignment::EvaluateHeading(
 		return {{}, Result.Status};
 	}
 	const auto& E = Horizontal[Result.Value.Index];
-	return {WrapAngle(E.StartHeading + Turn(E.K0, E.Rate, Result.Value.LocalStation)), Result.Status};
+	return {PlanHeading(E, Result.Value.LocalStation), Result.Status};
 }
 
 TTrackResult<FTrackVec3> FTrackAlignment::EvaluateTangent(
