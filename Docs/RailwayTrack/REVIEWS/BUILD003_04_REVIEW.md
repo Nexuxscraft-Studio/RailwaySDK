@@ -209,3 +209,7 @@ Zwei voneinander unabhängige 60-stellige Python-Referenzen (Reviewer und Railwa
 Toleranzempfehlung für diese Tests: 1e-11 m (L ≤ 1 km), 1e-10 m (5 km), beim Posefall `max(1e-11, 4·ulp)` gemäß M-4 oder ein Vergleich von P − P0.
 
 Die Review-Skripte (Referenz `ref.py`, C++-Treiber, Fallliste) liegen nicht im Repository. Sie können bei Bedarf als `Docs/RailwayTrack/Reference/` ergänzt werden.
+
+### 003.8 — L-6, PlanPosition (closed)
+
+003.7 already rejects missing clothoid knots, non-finite local station and stations outside [0,L] before indexing. 003.8 also rejects non-positive/non-finite length and underflowed knot spacing before division. AlignmentBuilderTests extends the existing missing-knot, NaN and range regressions to both infinities. Invalid local queries return a NaN pair.

@@ -8,6 +8,90 @@
 
 namespace Railway::Track
 {
+ETrackStatus FTrackAlignment::EvaluateTrackFrames(std::span<const FStation> Stations,
+	std::span<const ETrackSide> Sides, std::span<FTrackFrame> OutFrames,
+	std::span<ETrackStatus> OutStatus, EOutOfRangePolicy Policy) const
+{
+	if (Stations.size() != OutFrames.size() || Stations.size() != OutStatus.size()
+		|| (!Sides.empty() && Sides.size() != Stations.size())
+		|| (Policy != EOutOfRangePolicy::Reject && Policy != EOutOfRangePolicy::Clamp))
+		return ETrackStatus::InvalidInput;
+
+	FTrackCursor Cursor;
+	for (std::size_t I = 0; I < Stations.size(); ++I)
+	{
+		const auto Frame = EvaluateTrackFrame(Stations[I], Sides.empty() ? ETrackSide::After : Sides[I], Policy, &Cursor);
+		OutFrames[I] = Frame.Value;
+		OutStatus[I] = Frame.Status;
+	}
+	return ETrackStatus::Ok;
+}
+
+ETrackStatus FTrackAlignment::SampleStations(FStation S0, FStation S1, double MaxChordError,
+	double MaxSpacing, std::vector<FStation>& OutStations) const
+{
+	OutStations.clear();
+	if (!std::isfinite(MaxChordError) || !std::isfinite(MaxSpacing) || MaxSpacing <= 0
+		|| MaxChordError <= 0 || !std::isfinite(S0.Value) || !std::isfinite(S1.Value) || S1 < S0)
+		return ETrackStatus::InvalidInput;
+	FTrackCursor Cursor;
+	for (auto* S : {&S1, &S0})
+	{
+		const auto Status = LocateCant(*S, ETrackSide::After, EOutOfRangePolicy::Reject, &Cursor);
+		if (!Status.IsOk()) return Status.Status;
+	}
+	FindElementAtStation(S0, ETrackSide::After, EOutOfRangePolicy::Reject, &Cursor);
+	LocateProfile(S0, ETrackSide::After, EOutOfRangePolicy::Reject, &Cursor);
+	OutStations.push_back(S0);
+	while (S0 < S1)
+	{
+		// Merge the three prefix tables, retaining each exact stored boundary.
+		auto Next = [&](const auto& Table, std::size_t I)
+		{
+			return I + 1 < Table.size() ? Table[I + 1].StartStation : S1;
+		};
+		const auto H = Next(Horizontal, Cursor.Horizontal);
+		const auto P = Next(Profile, Cursor.Profile);
+		const auto C = Next(Cant, Cursor.Cant);
+		const auto End = std::min({H, P, C, S1});
+		const auto& E = Horizontal[Cursor.Horizontal];
+		const auto& Ramp = Cant[Cursor.Cant];
+		// Bound |P''(s)| with respect to horizontal station, including elevation.
+		const double K = std::hypot(std::max(std::abs(E.K0), std::abs(E.K1)), Profile[Cursor.Profile].GradeRate);
+		double Step = MaxSpacing;
+		if (K > 0) Step = std::min(Step, std::sqrt(8 * MaxChordError / K));
+		if (Ramp.Gradient != 0)
+		{
+			const double Ratio = std::max(std::abs(Ramp.StartHeight), std::abs(Ramp.EndHeight))
+				/ GaugeParams.CantReferenceWidth;
+			Step = std::min(Step, MaxChordError * std::sqrt(1 - Ratio * Ratio) / std::abs(Ramp.Gradient));
+		}
+		const double Count = std::ceil((End - S0) / Step);
+		if (!(Count < static_cast<double>(OutStations.max_size() - OutStations.size()))
+			|| (Count > 1 && S0 + ((End - S0) / Count) == S0))
+		{
+			OutStations.clear();
+			return ETrackStatus::InvalidInput;
+		}
+		for (std::size_t I = 1; I < static_cast<std::size_t>(Count); ++I)
+		{
+			const auto S = S0 + (End - S0) * (I / Count);
+			if (S <= OutStations.back() || S >= End)
+			{
+				OutStations.clear();
+				return ETrackStatus::InvalidInput;
+			}
+			OutStations.push_back(S);
+		}
+		OutStations.push_back(End);
+		if (End == H) ++Cursor.Horizontal;
+		if (End == P) ++Cursor.Profile;
+		if (End == C) ++Cursor.Cant;
+		S0 = End;
+	}
+	return ETrackStatus::Ok;
+}
+
 double WrapAngle(double Angle)
 {
 	if (!std::isfinite(Angle))
@@ -347,7 +431,7 @@ double PlanHeading(const FHorizontalElement& E, double U)
 
 FTrackVec2 PlanPosition(const FHorizontalElement& E, double U)
 {
-	if (!std::isfinite(U) || U < 0 || U > E.Length
+	if (!std::isfinite(E.Length) || E.Length <= 0 || !std::isfinite(U) || U < 0 || U > E.Length
 		|| (E.Type == EHorizontalElementType::Clothoid && E.Knots.size() < 2))
 	{
 		const double Invalid = std::numeric_limits<double>::quiet_NaN();
@@ -357,6 +441,7 @@ FTrackVec2 PlanPosition(const FHorizontalElement& E, double U)
 	{
 		const auto N = E.Knots.size() - 1;
 		const double H = E.Length / N;
+		if (!(H > 0)) return {NAN, NAN};
 		const auto I = U == E.Length ? N : std::min(N - 1, static_cast<std::size_t>(U / H));
 		const auto& Knot = E.Knots[I];
 		const auto Offset = RotatePlan(E.Knots.front().Direction, Knot.LocalPosition);

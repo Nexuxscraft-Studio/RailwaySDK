@@ -8,6 +8,7 @@
 #include "CantFrameTests.inl"
 #include "AlignmentBuilderTests.inl"
 #include "BuilderNumericTests.inl"
+#include "ProjectionTests.inl"
 #include <cstdio>
 
 int main()
@@ -52,6 +53,7 @@ int main()
 	CantFrameSweep(Near);
 	CantFrameValidation(Near);
 	BuilderReference(Near);
+	ProjectionReference(Near);
 	BuilderValidation(Near);
 	BuilderLongChain(Near);
 	BuilderExtremeGrades(Near);

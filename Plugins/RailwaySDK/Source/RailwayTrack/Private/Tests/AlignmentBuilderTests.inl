@@ -88,6 +88,67 @@ void BuilderReference(Report Near)
 		for (std::size_t N = 0; N < X.size(); ++N) Same = Same && Bits(X[N]) == Bits(Y[N]);
 	}
 	Near("T-R-2 reverse cursor", Same, 1, 0);
+	auto SampleDesc = D;
+	SampleDesc.Profile = {{0,0,0},{180,1,40},{370,0,0}};
+	SampleDesc.Cant = {{0,0},{95,0},{155,.055},{215,.055},{275,0},{370,0}};
+	const auto Sample = FTrackAlignmentBuilder::Build(SampleDesc, Policy, R);
+	Near("sampling fixture", bool(Sample), 1, 0);
+	if (!Sample) return;
+	std::vector<FStation> Stations;
+	Near("T-API-3 sample", Sample->SampleStations(FStation(10),FStation(360),.001,10,Stations) == ETrackStatus::Ok,1,0);
+	for (double Joint : {10.,95.,100.,155.,160.,200.,210.,215.,270.,275.,360.})
+	{
+		bool Found = false;
+		for (auto S : Stations) Found |= S == FStation(Joint);
+		Near("sample boundary",Found,1,0);
+	}
+	for (std::size_t J = 1; J < Stations.size(); ++J)
+	{
+		const auto L = Stations[J-1], H = Stations[J];
+		auto Point = [&](FStation S){ return Sample->EvaluateReferencePosition(S).Value; };
+		const auto Error = Length(Point(L+(H-L)*.5) - (Point(L)+Point(H))*.5);
+		Near("sample chord",H > L && H-L <= 10 && Error <= .001,1,0);
+	}
+	std::vector<FTrackFrame> Frames(Stations.size());
+	std::vector<ETrackStatus> Status(Stations.size());
+	std::vector<ETrackSide> Sides(Stations.size(),ETrackSide::After);
+	for (int Pass = 0; Pass < 2; ++Pass)
+	{
+		if (Pass)
+		{
+			for (std::size_t J = 0; J < Stations.size(); ++J)
+			{
+				std::swap(Stations[J], Stations[(J*37+7)%Stations.size()]);
+				if (J%2) Sides[J] = ETrackSide::Before;
+			}
+		}
+		Near("batch status", Sample->EvaluateTrackFrames(Stations,Sides,Frames,Status) == ETrackStatus::Ok,1,0);
+		bool Equal = true;
+		for (std::size_t J = 0; J < Stations.size(); ++J)
+		{
+			const auto S = Stations[J];
+			const auto Side = Sides[J];
+			auto Single = Sample->EvaluateTrackFrame(S,Side).Value;
+			const auto X = Fields(Frames[J]), Y = Fields(Single);
+			Equal &= Status[J] == ETrackStatus::Ok && Single.HorizontalElement == Frames[J].HorizontalElement
+				&& Single.ProfileElement == Frames[J].ProfileElement && Single.CantInterval == Frames[J].CantInterval;
+			Single.Origin = Sample->EvaluatePosition(S).Value;
+			Single.ReferencePoint = Sample->EvaluateReferencePosition(S).Value;
+			Single.Basis = Sample->EvaluateOrientation(S,Side).Value;
+			Single.Cant = Sample->EvaluateCant(S,Side).Value;
+			Single.Curvature = Sample->EvaluateCurvature(S,Side).Value;
+			Single.Heading = Sample->EvaluateHeading(S,Side).Value;
+			Single.Pitch = Sample->EvaluatePitch(S,Side).Value;
+			Single.Grade = Sample->EvaluateGradient(S,Side).Value;
+			Single.Distance = Sample->StationToDistance(S).Value;
+			const auto Z = Fields(Single);
+			for (std::size_t N = 0; N < X.size(); ++N)
+				Equal &= Bits(X[N]) == Bits(Y[N]) && Bits(Y[N]) == Bits(Z[N]);
+		}
+		Near("T-API-2/4/6 frame equivalence",Equal,1,0);
+	}
+	Near("batch mismatch",Sample->EvaluateTrackFrames(Stations,{},{},Status) == ETrackStatus::InvalidInput,1,0);
+	Near("invalid spacing",Sample->SampleStations(FStation(),FStation(1),.01,0,Stations) == ETrackStatus::InvalidInput,1,0);
 	D.StartPosition = {200000,-200000};
 	D.StartHeading = .7;
 	const auto Offset = FTrackAlignmentBuilder::Build(D, Policy, R);
@@ -124,6 +185,29 @@ void BuilderLongChain(Report Near)
 	const auto F = A->EvaluateTrackFrame(FStation(56250)).Value;
 	Near("T-LONG-1 endpoint", Length(F.Origin-FTrackVec3{2604.525576327,-1429.937919030,0}), 0, 1e-8);
 	Near("T-LONG-1 heading", F.Heading, -.7610087712816541, 1e-12);
+	std::uint32_t Seed = 38;
+	std::array<FTrackProjection,8> Results{};
+	std::int32_t Count = 0;
+	for (int I = 0; I < 1000; ++I)
+	{
+		Seed = 1664525u*Seed + 1013904223u;
+		const double S = 56250. * Seed / 4294967296.;
+		const auto Q = A->EvaluateReferencePosition(FStation(S));
+		const auto Status = A->ProjectPoint(Q.Value, {}, Results, Count);
+		Near("T-LONG-1 global projection", Q.IsOk() && Status == ETrackStatus::Ok && Count > 0, 1, 0);
+		Near("T-LONG-1 station", Results[0].Station.Value, S, 1e-9);
+	}
+	D = BuilderFixture(100000);
+	D.Horizontal.clear();
+	for (std::uint64_t I = 0; I < 10000; ++I) D.Horizontal.push_back({{1,I},T::Straight,10,0,0,{},0});
+	const auto Long = FTrackAlignmentBuilder::Build(D, {}, R);
+	Near("T-LONG-2 build", bool(Long), 1, 0);
+	if (!Long) return;
+	Near("T-LONG-2 endpoint", Long->EvaluatePlanPosition(FStation(100000)).Value.X, 100000, 1e-8);
+	for (int I = 0; I < 10000; ++I)
+		Near("T-LONG-2 prefix", Long->GetElement(I).Value.StartStation.Value, 10.*I, 1e-9);
+	Near("T-LONG-3 projected", Long->ProjectPoint({99995,-4,1}, {}, Results, Count) == ETrackStatus::Ok && Count == 1, 1, 0);
+	Near("T-LONG-3 station", Results[0].Station.Value, 99995, 1e-9);
 	// Identical summands give an independent, single-rounded prefix reference.
 	D = BuilderFixture(100);
 	D.Horizontal.clear();
@@ -170,7 +254,7 @@ void BuilderValidation(Report Near)
 	Spiral.Length = 10;
 	Near("missing knots", std::isnan(PlanPosition(Spiral,0).X), 1, 0);
 	BuildClothoidKnots(Spiral);
-	for (double U : {-1.,11.,std::numeric_limits<double>::quiet_NaN()})
+	for (double U : {-1.,11.,std::numeric_limits<double>::quiet_NaN(),-HUGE_VAL,HUGE_VAL})
 		Near("invalid local station", std::isnan(PlanPosition(Spiral,U).X), 1, 0);
 
 	D = BuilderFixture();
