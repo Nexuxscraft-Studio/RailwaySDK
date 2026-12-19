@@ -1,0 +1,47 @@
+# Run after building RailwaySDKEditor Win64 Development.
+param([string]$Editor = 'UnrealEditor-Cmd.exe')
+
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path $PSScriptRoot -Parent
+$Report = Join-Path $Root "Report/RailwayCore-$([guid]::NewGuid())"
+$Log = Join-Path $Report 'Editor.log'
+New-Item -ItemType Directory -Path $Report | Out-Null
+
+# Ask Windows for a free loopback port. Check the actual bind below as another
+# process could claim it between releasing the socket and editor startup.
+$Listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+try {
+    $Listener.Start()
+    $Port = $Listener.LocalEndpoint.Port
+} finally {
+    $Listener.Stop()
+}
+
+# UE 5.9.0 startup smoke tests compare localized messages with English literals.
+Write-Host "MCP port $Port, report $Report"
+& $Editor "$Root/RailwaySDK.uproject" -unattended -nop4 -NullRHI -nosound -NoSplash `
+    -culture=en "-ModelContextProtocolPort=$Port" '-LogCmds=LogAutomationTest Log' `
+    '-ExecCmds=Automation RunTests Railway.Core;Quit' '-TestExit=Automation Test Queue Empty' `
+    "-ReportExportPath=$Report" "-abslog=$Log" -stdout
+
+if ($LASTEXITCODE -ne 0) { throw "Editor exited with $LASTEXITCODE. See $Log" }
+$Output = Get-Content -LiteralPath $Log -Raw
+if ($Output -match ': Error:' -or
+    !$Output.Contains("Created new HttpListener on 127.0.0.1:$Port") -or
+    !$Output.Contains("Starting MCP server on port $Port ") -or
+    !$Output.Contains('LogRailwayCore: RailwayCore runtime loaded')) {
+    throw "Editor error or missing startup confirmation. See $Log"
+}
+foreach ($Smoke in 'FUnifiedErrorTest_CreateErrorMessage', 'FUnifiedErrorTest_CreateErrorMessageWithContext', 'FStructuredLogFormatTest') {
+    if (!$Output.Contains("LogAutomationTest: ${Smoke}: Success")) {
+        throw "Missing smoke test success for $Smoke. See $Log"
+    }
+}
+
+$Results = Get-Content -LiteralPath "$Report/index.json" -Raw | ConvertFrom-Json
+$Passed = @($Results.tests | Where-Object state -eq Success)
+foreach ($Case in 'FrameTimes', 'InvalidInputs', 'Lifecycle', 'Precision', 'Units') {
+    if ("Railway.Core.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed test $Case" }
+}
+if ($Passed.Count -ne $Results.tests.Count) { throw "Incomplete suite. See $Report" }
+Write-Host "Railway.Core passed $($Passed.Count) tests. Report $Report"
