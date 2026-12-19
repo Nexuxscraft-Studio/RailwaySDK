@@ -25,7 +25,7 @@ static void FindInterior(const FHorizontalElement& E, const FTrackVec2& Q, doubl
 {
 	auto Report = [&](double U, bool Ambiguous, bool Converged)
 	{
-		if (U > K_StationAbsoluteTolerance && U < E.Length - K_StationAbsoluteTolerance)
+		if (U > 0 && U < E.Length)
 			Emit(U, Ambiguous, Converged);
 	};
 
@@ -46,7 +46,7 @@ static void FindInterior(const FHorizontalElement& E, const FTrackVec2& Q, doubl
 		if (Centre || Sweep > 1e-6)
 		{
 			// Travel-oriented radius components scaled by |k|, avoiding a distant centre.
-			double Alpha = Centre ? 0.0 : std::atan2(K * Along, 1.0 - E.K0 * Cross(T, Delta));
+			double Alpha = Centre ? 0.0 : std::atan2(K * Along, std::fma(-E.K0, Cross(T, Delta), 1.0));
 			if (Alpha < 0) Alpha += 2 * K_Pi;
 			// Include one guard turn on each side for rounding at a window edge.
 			const double Begin = std::max(0.0, std::floor(K * Lower / (2 * K_Pi)) - 1);
@@ -66,40 +66,96 @@ static void FindInterior(const FHorizontalElement& E, const FTrackVec2& Q, doubl
 	// with a heading budget of one radian, so quarter pieces meet the 0.25 limit.
 	const bool TinyArc = E.Type == EHorizontalElementType::Arc;
 	const std::size_t Steps = TinyArc ? 1 : 4 * (E.Knots.size() - 1);
+	auto Refine = [&](double Lo, double Hi)
+	{
+		double U = TinyArc ? std::clamp(Along, Lo, Hi) : (Lo + Hi) * 0.5;
+		bool Converged = false;
+		for (int Iteration = 0; Iteration < 50; ++Iteration)
+		{
+			const auto Sample = ProjectionSample(E, Q, U);
+			if (Sample.Value == 0)
+			{
+				Converged = true;
+				break;
+			}
+			if (Sample.Value < 0) Lo = U;
+			else Hi = U;
+			double Next = (Lo + Hi) * 0.5;
+			if (Sample.Derivative > 0)
+			{
+				const double Newton = U - Sample.Value / Sample.Derivative;
+				if (Newton >= Lo && Newton <= Hi) Next = Newton;
+			}
+			Converged = std::abs(Next - U) <= 1e-10;
+			U = Next;
+			if (Converged) break;
+		}
+		if (!Converged)
+		{
+			// A bracket can oscillate between adjacent doubles. Compare the
+			// last proposal and both endpoints, retaining the lower u on ties.
+			double Best = Lo;
+			double Residual = std::abs(ProjectionSample(E, Q, Lo).Value);
+			for (double V : {U, Hi})
+			{
+				const double R = std::abs(ProjectionSample(E, Q, V).Value);
+				if (R < Residual)
+				{
+					Residual = R;
+					Best = V;
+				}
+			}
+			U = Best;
+		}
+		Report(U, false, Converged);
+	};
+
+	auto Search = [&](double Left, double Right)
+	{
+		double Lo = Left, Hi = Right;
+		if (!TinyArc)
+		{
+			// In the left tangent frame g=f/cos(theta) has derivative
+			// (cos(theta)+k*y)/cos²(theta). Its numerator has at most one
+			// zero on a sign-constant curvature cell (MATHEMATICS §9).
+			const double H = PlanHeading(E, Left);
+			const FTrackVec2 Axis{std::cos(H), std::sin(H)};
+			auto Numerator = [&](double U)
+			{
+				const double Y = Cross(Axis, PlanPosition(E, U) - Q);
+				return std::fma(E.K0 + E.Rate * U, Y, std::cos(PlanHeading(E, U) - H));
+			};
+			const bool Rising = Numerator(Left) > 0;
+			if (Rising != (Numerator(Right) > 0))
+			{
+				double A = Left, B = Right;
+				for (int J = 0; J < 64; ++J)
+				{
+					const double M = A + (B - A) * 0.5;
+					if (M == A || M == B) break;
+					if ((Numerator(M) > 0) == Rising) A = M;
+					else B = M;
+				}
+				if (Rising) Hi = A;
+				else Lo = B;
+			}
+			else if (!Rising) return;
+		}
+		if (ProjectionSample(E, Q, Lo).Value < 0 && ProjectionSample(E, Q, Hi).Value >= 0)
+			Refine(Lo, Hi);
+	};
+
+	const double Inflection = E.Rate == 0 ? 0 : -E.K0 / E.Rate;
 	double Left = 0;
-	double Previous = ProjectionSample(E, Q, Left).Value;
 	for (std::size_t I = 1; I <= Steps; ++I)
 	{
 		const double Right = I == Steps ? E.Length : E.Length * static_cast<double>(I) / static_cast<double>(Steps);
-		const double Current = ProjectionSample(E, Q, Right).Value;
-		if (Previous < 0 && Current >= 0)
+		if (Left < Inflection && Inflection < Right)
 		{
-			double Lo = Left, Hi = Right;
-			double U = TinyArc ? std::clamp(Along, Lo, Hi) : (Lo + Hi) * 0.5;
-			bool Converged = false;
-			for (int Iteration = 0; Iteration < 50; ++Iteration)
-			{
-				const auto Sample = ProjectionSample(E, Q, U);
-				if (Sample.Value == 0)
-				{
-					Converged = true;
-					break;
-				}
-				if (Sample.Value < 0) Lo = U;
-				else Hi = U;
-				double Next = (Lo + Hi) * 0.5;
-				if (Sample.Derivative > 0)
-				{
-					const double Newton = U - Sample.Value / Sample.Derivative;
-					if (Newton >= Lo && Newton <= Hi) Next = Newton;
-				}
-				Converged = std::abs(Next - U) <= 1e-10;
-				U = Next;
-				if (Converged) break;
-			}
-			Report(U, false, Converged);
+			Search(Left, Inflection);
+			Left = Inflection;
 		}
+		Search(Left, Right);
 		Left = Right;
-		Previous = Current;
 	}
 }

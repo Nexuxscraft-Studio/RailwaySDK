@@ -294,8 +294,17 @@ PoseSanity rejects start norms above 10⁷ m or absolute input headings above 4�
 
 ### Build 003.8 verification
 
-ProjectionTests.inl runs in the standalone runner and Railway.Track.Projection.Reference. P1 uses independently integrated plan samples (composite Simpson) and normal offsets. P2–P12 use the fixtures above. Extra cases cover a late nearest candidate, opposite joint derivatives, multi-turn centre representatives and a negative tiny arc at large coordinates. Newton convergence is checked by reference accuracy. No fixture forces exhaustion of the 50 iterations.
+ProjectionTests.inl runs in the standalone runner and Railway.Track.Projection.Reference. P1 uses independently integrated plan samples (composite Simpson) and normal offsets. P2–P12 use the fixtures above. Extra cases cover a late nearest candidate, opposite joint derivatives, multi-turn centre representatives and a negative tiny arc at large coordinates. Newton convergence is checked by reference accuracy. The review regression M3 below exercises the full 50 iterations under MSVC.
 
 Builder coverage includes T-API-2/3/4/6, T-LONG-1 with 1000 constructive projection queries (seed 38), T-LONG-2 and T-LONG-3. Long-chain round trips check consistency separately from independent geometric references.
 
 UE reported 8.79 ms for Projection.Reference and 13.44 ms for Builder.LongChain on one local run. Three PowerShell Measure-Command runs of the complete optimized standalone executable including startup took 41.92, 37.89 and 34.17 ms. These are fixture timings. Per-query benchmarks remain in 003.10.
+
+### Build 003.8 mathematical review regressions
+
+The existing Railway.Track.Projection.Reference automation test and standalone runner share the assertions in ProjectionTests.inl. See [the review](REVIEWS/BUILD003_08_REVIEW.md) for all input values, reference derivations and observed results.
+
+- H1 checks two global minima, one hinted minimum and a mirrored spiral. The independent power series resolves the rising and falling crossings inside one knot subdivision.
+- M1 rejects the stationary endpoint maximum and checks roots inside and outside the station snap band at an endpoint and joint.
+- M2 compares the fused radial calculation to a high-precision angle computed using the exact binary curvature and coordinates.
+- M3 exercises the unmodified solver budget, checks NotConverged, one finite estimate and the nearest representable reference station. The adjacent-double cycle was reproduced on x64 MSVC with /fp:precise. Revalidate on other toolchains before assuming identical rounding.

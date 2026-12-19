@@ -287,12 +287,15 @@ ETrackStatus ProjectPoint(const FTrackVec3& Q, const FTrackProjectionOptions&,
 ```
 
 - **Algorithm:** MATHEMATICS §9. Candidates are all local minima of the plan distance: interior roots of f, minima at element joints (reported once, owned by the right element), and alignment ends where the distance grows into the alignment. They are filtered by the distance limits and sorted ascending by `Distance3D`, ties by station. The broad phase prunes only by `MaxPlanDistance`, never by the best candidate so far. `MaxCandidates` truncation (flag `Truncated`) is applied after all candidates are found.
-- **Ambiguity and multiple revolutions:** an arc with κL > 2π gives one candidate per revolution. A point at the centre of an arc (every station equidistant) gives one `Ambiguous` candidate per revolution. Multiple genuine minima are returned as separate candidates, never collapsed. A joint whose one-sided derivatives disagree is reported with `Ambiguous`.
+- **Ambiguity and multiple revolutions:** an arc with κL > 2π gives one candidate per revolution. A point at the centre of an arc (every station equidistant) gives one `Ambiguous` candidate per revolution. Multiple genuine minima are returned as separate candidates, never collapsed. A qualifying joint with opposite one-sided derivative signs is reported with `Ambiguous`.
 - **Status:** `Ok` with OutCount ≥ 1, `NoCandidate` with OutCount = 0, `InvalidInput` (NaN in Q, bad options, empty span), or `NotConverged` (a candidate failed to converge; it is still reported with its best estimate).
 - **Coordinates:** Q in route-local metres. Unreal callers convert with `FromUnrealPosition` first.
 - **Accuracy target:** station error ≤ 1e-9 m for points within 10 m of the track, on any element type (T-P-*).
 
 ### Build 003.8 implementation notes
+
+- Clothoid cells are partitioned into monotone intervals of the scaled stationarity equation (MATHEMATICS §9). Only a solved minimum within 1e−9 m of a boundary is snapped to it. Stationary endpoint maxima are excluded. Both sides of a joint are checked with the documented curvature-jump exception.
+- At the 50-step cap, NotConverged retains the estimate with the smallest absolute stationarity residual among the final proposal and bracket ends, subject to the usual candidate filters and capacity. The accuracy target applies to converged solutions.
 
 - The effective capacity is the smaller of the output span length and MaxCandidates. A bounded heap in caller storage computes the exact nearest set across the entire search. Its contents never affect broad-phase pruning. After enumeration the retained results are sorted and all carry Truncated if any eligible candidate did not fit.
 - At an arc centre, use the start of each turn, including the first partial turn (P4). Do not add a redundant alignment end. Shared starts still use the joint test. Hint windows filter these same representatives without moving them.

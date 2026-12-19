@@ -8,6 +8,17 @@ namespace Railway::Track
 {
 #include "ProjectionInterior.inl"
 
+// Direction is +1 at a start and -1 at an end. Snapping is handled
+// separately using the solved station, never a bound on the residual.
+static bool GrowsInward(FProjectionSample Sample, double Direction, double K, double Rate)
+{
+	const double Inward = Direction * Sample.Value;
+	if (Inward != 0) return Inward > 0;
+	if (Sample.Derivative != 0) return Sample.Derivative > 0;
+	if (K == 0) return false;
+	return Direction * (-Rate / K) > 0;
+}
+
 ETrackStatus FTrackAlignment::ProjectPoint(const FTrackVec3& Q, const FTrackProjectionOptions& Options,
 	std::span<FTrackProjection> Out, std::int32_t& Count) const
 {
@@ -43,10 +54,21 @@ ETrackStatus FTrackAlignment::ProjectPointNear(const FTrackVec3& Q, FStation Hin
 	};
 	const auto StartIndex = FindElementAtStation(FStation(First), ETrackSide::After,
 		EOutOfRangePolicy::Clamp, Cursor).Value.Index;
-	for (auto I = StartIndex; I < GetElementCount(); ++I)
+	// Include the left neighbour when the window opens exactly at a joint.
+	const bool AtJoint = StartIndex > 0 && Horizontal[StartIndex].StartStation.Value == First;
+	struct FBoundaryRoot
+	{
+		bool Found = false;
+		bool Converged = true;
+		void Include(bool Ok) { Found = true; Converged &= Ok; }
+	};
+	FBoundaryRoot PreviousSnap;
+	for (auto I = StartIndex - (AtJoint ? 1 : 0); I < GetElementCount(); ++I)
 	{
 		const auto& E = Horizontal[I];
 		if (E.StartStation.Value > Last) break;
+		const auto LeftSnap = PreviousSnap;
+		PreviousSnap = {};
 		const bool Visible = Pass(E);
 		if (!Visible && !(I && Pass(Horizontal[I - 1]))) continue;
 
@@ -75,33 +97,43 @@ ETrackStatus FTrackAlignment::ProjectPointNear(const FTrackVec3& Q, FStation Hin
 			std::push_heap(Out.begin(), Out.begin() + Count, Less);
 		};
 
+		FBoundaryRoot StartSnap;
+		if (Visible)
+		{
+			FindInterior(E, Point, First - E.StartStation.Value, Last - E.StartStation.Value, [&](double U, bool Amb, bool Ok)
+			{
+				if (U <= K_StationAbsoluteTolerance) StartSnap.Include(Ok);
+				else if (E.Length - U <= K_StationAbsoluteTolerance) PreviousSnap.Include(Ok);
+				else Add(E.StartStation + U, Amb ? Ambiguous : None, Ok);
+			});
+		}
 		const bool Centre = IsArcCentre(E, Point);
 		if (E.StartStation.Value >= First)
 		{
 			const auto R = ProjectionSample(E, Point, 0);
-			const double K = I ? std::max(std::abs(E.K0), std::abs(Horizontal[I - 1].K1)) : std::abs(E.K0);
-			const double Tau = K_StationAbsoluteTolerance * (1 + K * std::hypot(Q.X - E.StartPos.X, Q.Y - E.StartPos.Y));
-			if (!I && (Centre || R.Value >= -Tau))
-				Add(E.StartStation, Centre ? AtStart | Ambiguous : AtStart);
-			else if (I && R.Value >= -Tau)
+			const bool RightGrows = StartSnap.Found || Centre || GrowsInward(R, 1, E.K0, E.Rate);
+			if (!I && RightGrows)
+				Add(E.StartStation, Centre ? AtStart | Ambiguous : AtStart, StartSnap.Converged);
+			else if (I)
 			{
 				const auto& Prev = Horizontal[I - 1];
 				const auto L = ProjectionSample(Prev, Point, Prev.Length);
-				if (L.Value <= Tau && !(L.Derivative < 0 && R.Derivative < 0))
-					Add(E.StartStation, Centre || IsArcCentre(Prev, Point) || L.Derivative * R.Derivative < 0 ? Ambiguous : None);
+				const bool LeftCentre = IsArcCentre(Prev, Point);
+				const bool LeftGrows = LeftSnap.Found || LeftCentre || GrowsInward(L, -1, Prev.K1, Prev.Rate);
+				// Preserve the specified ambiguous curvature-jump convention.
+				const bool Opposite = L.Derivative * R.Derivative < 0;
+				const bool Jump = Opposite && (LeftGrows || (L.Derivative < 0 && L.Value == 0))
+					&& (RightGrows || (R.Derivative < 0 && R.Value == 0));
+				if ((LeftGrows && RightGrows) || Jump)
+					Add(E.StartStation, Centre || LeftCentre || Opposite ? Ambiguous : None,
+						LeftSnap.Converged && StartSnap.Converged);
 			}
 		}
 		if (!Visible) continue;
-		FindInterior(E, Point, First - E.StartStation.Value, Last - E.StartStation.Value, [&](double U, bool Amb, bool Ok)
-		{
-			Add(E.StartStation + U, Amb ? Ambiguous : None, Ok);
-		});
 		if (I + 1 == GetElementCount() && Last == HorizontalLength && !Centre)
 		{
-			const auto D = PlanPosition(E, E.Length) - Point;
-			const double Tau = K_StationAbsoluteTolerance * (1 + std::abs(E.K1) * std::hypot(D.X, D.Y));
-			if (ProjectionSample(E, Point, E.Length).Value <= Tau)
-				Add(FStation(HorizontalLength), AtEnd);
+			if (PreviousSnap.Found || GrowsInward(ProjectionSample(E, Point, E.Length), -1, E.K1, E.Rate))
+				Add(FStation(HorizontalLength), AtEnd, PreviousSnap.Converged);
 		}
 	}
 	std::sort_heap(Out.begin(), Out.begin() + Count, Less);

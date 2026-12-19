@@ -163,5 +163,54 @@ void ProjectionReference(Report Near)
 	Query("P12 truncation", Helix, {10,30,2}, 2);
 	Near("P12 flagged", (P[0].Flags & P[1].Flags & EProjectionFlags::Truncated) != 0, 1, 0);
 	Near("P12 second", P[1].Station.Value, 100+200*Pi, 1e-9);
+
+	// Independent 60-digit series and bisection references, BUILD003_08_REVIEW.
+	D = BuilderFixture(10);
+	D.Horizontal = {{{1,1},T::Clothoid,10,0,.2,{},0}};
+	if (!Build()) return;
+	const FTrackVec3 Fold{2.9900221750781664,8.504703336781633,0};
+	Query("H1 paired crossings", Fold, {}, 2);
+	Near("H1 endpoint", P[0].Station.Value, 10, 0);
+	Near("H1 minimum", P[1].Station.Value, 6, 1e-9);
+	Near("H1 hinted", A->ProjectPointNear(Fold,FStation(6),.001,{},P,N) == Status::Ok && N == 1, 1, 0);
+	Near("H1 isolated", P[0].Station.Value, 6, 1e-9);
+	D.Horizontal[0].EndCurvature = -.2;
+	if (!Build()) return;
+	Query("H1 mirrored", {Fold.X,-Fold.Y,0}, {}, 2);
+	Near("H1 mirrored minimum", P[1].Station.Value, 6, 1e-9);
+
+	D = BuilderFixture(50);
+	D.Horizontal = {{{1,1},T::Arc,50,.01,.01,{},0}};
+	if (!Build()) return;
+	Query("M1 stationary maximum", {0,150,0}, {151}, 1);
+	Near("M1 end only", P[0].Station.Value, 50, 0);
+	Query("M1 outside snap band", {1.5e-9,90,0}, {100}, 1);
+	Near("M1 true minimum", P[0].Station.Value, 1.5e-8, 1e-15);
+	Query("M1 inside snap band", {5e-11,90,0}, {100}, 1);
+	Near("M1 snapped", P[0].Station.Value, 0, 0);
+
+	D = BuilderFixture(60);
+	D.Horizontal = {{{1,1},T::Straight,10,0,0,{},0},{{1,2},T::Arc,50,.01,.01,{},0}};
+	if (!Build()) return;
+	Query("M1 joint outside snap band", {10+1.5e-9,90,0}, {100}, 1);
+	Near("M1 joint true minimum", P[0].Station.Value, 10+1.5e-8, 1e-12);
+	Query("M1 joint inside snap band", {10+5e-11,90,0}, {100}, 1);
+	Near("M1 joint ownership", P[0].Station.Value == 10 && P[0].HorizontalElement == 1, 1, 0);
+
+	D = BuilderFixture(2.5);
+	D.Horizontal = {{{1,1},T::Arc,2.5,.2,.2,{},0}};
+	if (!Build()) return;
+	Query("M2 near centre", {1e-8,4.99999997,0}, {}, 1);
+	Near("M2 binary curvature", P[0].Station.Value, 1.6087527949772055, 1e-9);
+	Near("M2 unambiguous", P[0].Flags, 0, 0);
+
+	D = BuilderFixture(1e8);
+	D.Horizontal = {{{1,1},T::Clothoid,1e8,0,2e-8,{},0}};
+	if (!Build()) return;
+	const FTrackVec3 Large{59227052.133103833,7133623.9705907116,0};
+	Near("M3 iteration cap", A->ProjectPoint(Large,{},P,N) == Status::NotConverged && N == 1, 1, 0);
+	Near("M3 closest representable station", P[0].Station.Value, 60000000.846101038, 0);
+	Near("M3 finite estimate", std::isfinite(P[0].Distance3D) && std::isfinite(P[0].LateralOffset)
+		&& std::isfinite(P[0].FootPoint.X) && std::isfinite(P[0].FootPoint.Y), 1, 0);
 }
 }
