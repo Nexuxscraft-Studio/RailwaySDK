@@ -63,3 +63,13 @@ No physics or Unreal functionality is implemented. Next: review foundation PR, i
 ### Entry template
 
 Date; build ID; branch/commit/PR; scope and changed files; test commands and observed results (or NOT RUN + reason); decisions and data assumptions; blockers; next action; status.
+
+## Build 002 — RailwayDefinitions (verified locally, pending owner review)
+
+2026-12-19 · `feature/build002-definitions` · master at `4a334d2` lacked RailwayCore. The branch includes the Build 001 commits through `402f880` from feature/build001-railwaycore. Review the Build 002 delta against that commit until master catches up.
+
+- Registered RailwayDefinitions in RailwaySDK.uplugin and nine Primary Data Asset types in Config/DefaultGame.ini. Added schema 1, SI fields, soft references, runtime and editor validation, tests and architecture notes. All fixtures are synthetic. No route content, geometry or simulation.
+- UE 5.9, MSVC 14.44.35230, Windows SDK 10.0.26100.0. Ran `Build.bat RailwaySDKEditor Win64 Development -Project="<root>/RailwaySDK.uproject" -WaitMutex -NoHotReloadFromIDE`. Succeeded. Engine FabToolset warned about a missing ToolsetRegistry plugin declaration.
+- Ran `./Scripts/Test-RailwayCore.ps1 -Editor "<engine>/Binaries/Win64/UnrealEditor-Cmd.exe" -IncludeDefinitions` with English culture and NullRHI. Passed 14/14 including five Core regressions and nine definition cases with valid and invalid inputs, IDs and in-memory serialization. The interactive English editor also passed 14/14 via `Automation RunTests Railway.`.
+- Unreal MCP created, saved and opened a synthetic Geo asset. WidgetFinder confirmed visible identity, display name, latitude, longitude, heading and datum fields. Reloading its package preserved RailwayGeoDefinition:Smoke002, Synthetic origin and 12.3456789 degrees latitude. Removed the temporary asset. Individual UI inspections of the other eight types were not run.
+- Independent railway-qa review led to editor checks for dangling required references and a regression test. Authors must still ensure unique definition IDs across assets of the same type. Next action is owner review of both branch ancestry and the schema.

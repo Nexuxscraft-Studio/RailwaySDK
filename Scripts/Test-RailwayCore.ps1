@@ -1,5 +1,6 @@
 # Run after building RailwaySDKEditor Win64 Development.
-param([string]$Editor = 'UnrealEditor-Cmd.exe')
+param([string]$Editor = 'UnrealEditor-Cmd.exe', [switch]$IncludeDefinitions)
+$Filter = if ($IncludeDefinitions) { 'Railway.' } else { 'Railway.Core' }
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -21,7 +22,7 @@ try {
 Write-Host "MCP port $Port, report $Report"
 & $Editor "$Root/RailwaySDK.uproject" -unattended -nop4 -NullRHI -nosound -NoSplash `
     -culture=en "-ModelContextProtocolPort=$Port" '-LogCmds=LogAutomationTest Log' `
-    '-ExecCmds=Automation RunTests Railway.Core;Quit' '-TestExit=Automation Test Queue Empty' `
+    "-ExecCmds=Automation RunTests $Filter;Quit" '-TestExit=Automation Test Queue Empty' `
     "-ReportExportPath=$Report" "-abslog=$Log" -stdout
 
 if ($LASTEXITCODE -ne 0) { throw "Editor exited with $LASTEXITCODE. See $Log" }
@@ -43,5 +44,10 @@ $Passed = @($Results.tests | Where-Object state -eq Success)
 foreach ($Case in 'FrameTimes', 'InvalidInputs', 'Lifecycle', 'Precision', 'Units') {
     if ("Railway.Core.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed test $Case" }
 }
+if ($IncludeDefinitions) {
+    foreach ($Case in 'Route', 'Geo', 'Track', 'TrackRule', 'TrackNetwork', 'Turnout', 'Station', 'Platform', 'Vehicle') {
+        if ("Railway.Definitions.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed definition test $Case" }
+    }
+}
 if ($Passed.Count -ne $Results.tests.Count) { throw "Incomplete suite. See $Report" }
-Write-Host "Railway.Core passed $($Passed.Count) tests. Report $Report"
+Write-Host "$Filter passed $($Passed.Count) tests. Report $Report"
