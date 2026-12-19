@@ -18,3 +18,5 @@ The owner approves scope. This is the proposed first ten builds; each build must
 Priorities beyond the first playable prototype: realistic vehicle models (T1), original/state-driven audio, terrain imports and small real route section; then secondary features such as track ranges/stations/platform snapping and route map, visual physics graphs and cab authoring. Physical node/runtime and control APIs evolve with real needs, not speculative graph UIs. AI, timetable, signalling, dispatcher, passenger and scenario systems are explicitly later.
 
 Build order can change with owner approval if integration reveals dependencies. No release date is promised.
+
+Build 003.10 is under review. Gate Build 004 on [integration findings](Docs/RailwayTrack/FINAL_VALIDATION.md) and owner approval.

@@ -127,3 +127,5 @@ Network topology, nodes, directed traversal and turnouts (Builds 006/007); rail/
 - By 003.8, before adding projection callers, guard PlanPosition against missing clothoid knots, non-finite local station and stations outside [0,L]. Test each invalid input (L-6).
 - 003.10 (L-3/8): encapsulate horizontal runtime records and review the five-double knot layout. Extend the standalone boundary scan to shared test headers and UE types, macros and include paths. Audit GetKnots index handling, quadrature array sizes and public module dependencies.
 - Future nonlinear transitions (L-4): dispatch heading, integration and curvature by element type. Evaluate the station-dependent derivative instead of reusing the constant clothoid rate.
+
+See [003.10 evidence](FINAL_VALIDATION.md) and the [review register](REVIEW_REGISTER.md). Build 003 remains under review pending independent cross-review and owner acceptance.

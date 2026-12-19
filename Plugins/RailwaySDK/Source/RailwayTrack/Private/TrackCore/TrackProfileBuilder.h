@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TrackCore/TrackElements.h"
+#include "TrackRuntimeRecords.h"
 #include <span>
 
 namespace Railway::Track

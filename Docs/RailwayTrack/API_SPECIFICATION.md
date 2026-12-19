@@ -1,6 +1,6 @@
 # RailwayTrack — C++ API specification
 
-Status: proposed interface for implementation in Build 003.1–003.9. Names are normative unless an implementation review records a justified change. Namespace `Railway::Track`. Header locations follow [ARCHITECTURE.md §4](ARCHITECTURE.md#4-module-structure-d-13). Everything in this document belongs to `TrackCore/` (no Unreal types) except §9.
+Status: Build 003.10 review draft. Names are normative unless an implementation review records a justified change. Namespace `Railway::Track`. Header locations follow [ARCHITECTURE.md §4](ARCHITECTURE.md#4-module-structure-d-13). Everything in this document belongs to `TrackCore/` (no Unreal types) except §9.
 
 ## 1. Basic types (`TrackCore/TrackTypes.h`)
 
@@ -398,3 +398,9 @@ auto Alignment = FTrackAlignmentBuilder::Build(Desc, {}, Report);
 Read `Report.Issues` even on success. `Field` identifies the input or rule, including for profile points without element IDs. The builder replaces the previous report. A failed build never publishes partial geometry. For explicit imports set `bDeriveStartPoses = false` and provide each element pose. The position and wrapped heading checks apply before publication. Duplicate stations cannot encode elevation or cant steps. A zero-length vertical curve permits only grade changes within `MaxGradeBreak`.
 
 `GetCurvatureJumps()` exposes a read-only span in station order for the lifetime of the alignment. Each entry contains horizontal `Station` and signed `Delta` (after minus before, in 1/m). This list is independent of the optional G2 warning. Use `FindElementById` for persistent references. Cursor serials distinguish runtime instances and are excluded from geometric reproducibility.
+
+## Build 003.10 compatibility
+
+Use the builder descriptions and const alignment queries. FHorizontalElement, FClothoidKnot, FProfileElement and FCantInterval are private storage records. Code that accessed their fields must migrate to GetElement and the Evaluate methods. Relink consumers for the out-of-line alignment destructor. Include and declare dependencies on RailwayDefinitions and RailwayCore explicitly if using them directly.
+
+An equal-curvature clothoid retains its authored type even when evaluation reduces to circular geometry. GetArcRadius returns InvalidInput for that clothoid.

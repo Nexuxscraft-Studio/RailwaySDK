@@ -8,6 +8,10 @@
 
 namespace Railway::Track
 {
+struct FProfileElement;
+struct FCantInterval;
+struct FHorizontalElement;
+
 struct FTrackBasis
 {
 	FTrackVec3 T, R, U;
@@ -87,6 +91,7 @@ class FTrackAlignment
 
 public:
 	explicit FTrackAlignment(FPassKey);
+	RAILWAYTRACK_API ~FTrackAlignment();
 	FTrackAlignment(const FTrackAlignment&) = delete;
 	FTrackAlignment& operator=(const FTrackAlignment&) = delete;
 

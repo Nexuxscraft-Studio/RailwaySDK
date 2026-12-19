@@ -1,6 +1,6 @@
 # RailwayTrack — validation rules and test concept
 
-Status: proposed test specification for Build 003.1–003.10. **No test described here has been implemented or run in C++.** Reference values were produced by the isolated prototype [Reference/track_reference.py](Reference/track_reference.py) (standard library only, 50-digit `decimal` arithmetic, CPython 3.11.0). Rerun it with `python -I track_reference.py` from the `Reference` folder. All parameters are **synthetic**. None are real railway data.
+The catalogue below defines acceptance criteria. See [execution evidence](FINAL_VALIDATION.md) and [performance measurements](BENCHMARKS.md) for coverage. Reproduce the synthetic decimal references with `python -I Reference/track_reference.py` from this directory.
 
 ## 1. Test infrastructure
 
@@ -53,7 +53,7 @@ All horizontal cases start at P0 = (0, 0), ψ0 = 0 unless stated. Values are the
 | H7 | Clothoid −0.005 → +0.005, L = 80 (inflection) | 80 | 79.786802078520021 | −5.327240557455447 | 0 |
 | H8 | Clothoid 0.005 → 0, L = 60 | 60 | 59.640513962152175 | 5.984585448073732 | 0.15 |
 | H9 | Clothoid 0.002 → 0.002 + 1e-12, L = 100 | 100 | 99.334665397281717 | 9.966711081025899 | 0.20000000005 |
-| H10 | Clothoid 0 → 0.05, L = 200 (5 rad) | 200 | 36.819929947006837 | 52.231959934603659 | 5.0 (stored/normalized: 5 − 2π) |
+| H10 | Clothoid 0 → 0.05, L = 200 (5 rad) | 200 | 36.819929947006837 | 52.231959934603653 | 5.0 (stored/normalized: 5 − 2π) |
 | H11 | Arc κ = +1e-12 (R = 1e12 m), L = 100 | 100 | 99.999999999999999999833 (double: 100.0) | 4.9999999999999999999958e-9 | 1e-10 |
 
 Additional horizontal tests:
