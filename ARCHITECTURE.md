@@ -78,3 +78,11 @@ AI trains, timetable, signalling, dispatcher, passenger and scenario systems are
 ## First reference content
 
 HSB Simulator: Selketalbahn and historic T1 (GHE 187 001). Realistic physics and original sounds are priorities. Technical data, gear ratios, brake behavior, dimensions, track rules and recordings require source validation and licensing; examples are not measurements. Start on synthetic test track before real-world terrain. No third-party IP or assets are assumed available.
+
+### Build 002 data contract
+
+The RailwayDefinitions runtime module depends on RailwayCore and UE runtime modules. Create a Data Asset of the desired Railway definition class under `/Game/Railway`. The development host registers all nine types there in DefaultGame.ini. Consumers configure scan roots for their own content. Schema 1 uses the first definition class below URailwayDefinition and an author-assigned DefinitionId as the primary asset ID. Keep IDs unique within each type, assign new IDs to duplicates and preserve them when moving assets. DisplayName and route Description use FText.
+
+Reflected double fields carry explicit units. Distances use metres, speeds m/s, mass kg and grade a dimensionless ratio. Latitude and longitude use degrees. Heading is clockwise in radians from true north to route +X, with +Y right and +Z up. Station positions are local to the geographic origin. Platform anchors are model-local and lateral offset is signed. Turnout angle is a positive magnitude below pi radians.
+
+Call Validate for load-free field checks. It replaces the output errors. Override ValidateFields for additional constraints and call the parent implementation. A network requires a route and a route requires a geographic origin. IsDataValid also resolves these two references in the editor. Node and segment IDs must be unique within their respective lists. Empty networks, stations without platforms and platforms without models are supported. Optional reference arrays reject empty entries. Cross-asset ID collisions and optional target existence are outside the per-object validator.

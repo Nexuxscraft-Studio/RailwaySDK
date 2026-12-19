@@ -6,6 +6,7 @@
 	"EnabledByDefault": true,
 	"CanContainContent": false,
 	"Modules": [
-		{ "Name": "RailwayCore", "Type": "Runtime", "LoadingPhase": "Default" }
+		{ "Name": "RailwayCore", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "RailwayDefinitions", "Type": "Runtime", "LoadingPhase": "Default" }
 	]
 }
