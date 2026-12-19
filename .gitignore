@@ -21,6 +21,7 @@
 # Native build/test output
 /build/
 /out/
+/Report/
 CMakeUserPresets.json
 
 # Local editor/tool config, credentials
