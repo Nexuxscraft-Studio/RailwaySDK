@@ -9,8 +9,10 @@ namespace Railway::Track
 enum class EHorizontalError
 {
 	None, MissingData, ElementId, NonFinite, NonPositiveLength, TypeCurvatureMismatch,
-	CurvatureSanity, UnsupportedType, NonMonotonicStations
+	CurvatureSanity, ClothoidTooLong, UnsupportedType, NonMonotonicStations
 };
+
+void BuildClothoidKnots(FHorizontalElement& E);
 
 // Local station U is horizontal arc length in metres.
 FTrackVec2 PlanPosition(const FHorizontalElement& E, double U);
@@ -19,6 +21,11 @@ FTrackVec2 PlanPosition(const FHorizontalElement& E, double U);
 class FTrackAlignmentBuilder
 {
 public:
+	static std::span<const FClothoidKnot> GetKnots(const FTrackAlignment& A, std::size_t Index)
+	{
+		return A.Horizontal.at(Index).Knots;
+	}
+
 	static std::shared_ptr<const FTrackAlignment> BuildHorizontal(std::span<const FHorizontalElementDesc> Elements,
 		EHorizontalError* OutError = nullptr);
 };

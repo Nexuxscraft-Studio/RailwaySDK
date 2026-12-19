@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "TrackStraightCases.h"
 #include "TrackArcCases.h"
+#include "TrackClothoidCases.h"
 
 namespace Railway::Track::Tests
 {
@@ -127,5 +128,32 @@ bool FTrackArcIntegrationTest::RunTest(const FString&)
 	ArcIntegration(Reporter(*this));
 	return !HasAnyErrors();
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackClothoidReferenceTest, "Railway.Track.Clothoid.Reference",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackClothoidReferenceTest::RunTest(const FString&)
+{
+	ClothoidReference(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackClothoidContinuityTest, "Railway.Track.Clothoid.Continuity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackClothoidContinuityTest::RunTest(const FString&)
+{
+	ClothoidContinuity(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackClothoidIntegrationTest, "Railway.Track.Clothoid.Integration",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackClothoidIntegrationTest::RunTest(const FString&)
+{
+	ClothoidIntegration(Reporter(*this));
+	return !HasAnyErrors();
+}
+
 }
 #endif

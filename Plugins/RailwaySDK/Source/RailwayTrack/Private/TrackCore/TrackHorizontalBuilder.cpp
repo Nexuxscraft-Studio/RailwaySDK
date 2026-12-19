@@ -1,4 +1,6 @@
 #include "TrackHorizontalBuilder.h"
+#include "TrackCore/TrackConstants.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -38,16 +40,23 @@ std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildHorizontal(
 			return Fail(EHorizontalError::NonFinite);
 		}
 		if (Desc.Length <= 0) return Fail(EHorizontalError::NonPositiveLength);
-		if (Desc.Type != EHorizontalElementType::Straight && Desc.Type != EHorizontalElementType::Arc)
+		const bool Clothoid = Desc.Type == EHorizontalElementType::Clothoid;
+		if (!Clothoid && Desc.Type != EHorizontalElementType::Straight && Desc.Type != EHorizontalElementType::Arc)
 		{
 			return Fail(EHorizontalError::UnsupportedType);
 		}
-		if (Desc.StartCurvature != Desc.EndCurvature
-			|| (Desc.Type == EHorizontalElementType::Straight) != (Desc.StartCurvature == 0))
+		if (!Clothoid && (Desc.StartCurvature != Desc.EndCurvature
+			|| (Desc.Type == EHorizontalElementType::Straight) != (Desc.StartCurvature == 0)))
 		{
 			return Fail(EHorizontalError::TypeCurvatureMismatch);
 		}
-		if (std::abs(Desc.StartCurvature) > 1) return Fail(EHorizontalError::CurvatureSanity);
+		const double K = std::max(std::abs(Desc.StartCurvature), std::abs(Desc.EndCurvature));
+		if (K > 1) return Fail(EHorizontalError::CurvatureSanity);
+
+		if (Clothoid && K * Desc.Length > K_ClothoidHeadingLimit)
+		{
+			return Fail(EHorizontalError::ClothoidTooLong);
+		}
 
 		// Neumaier: retain the rounding residual separately for every prefix.
 		const double Start = Sum + Correction;
@@ -61,7 +70,14 @@ std::shared_ptr<const FTrackAlignment> FTrackAlignmentBuilder::BuildHorizontal(
 		}
 		const double Heading = WrapAngle(Desc.StartHeading);
 		Alignment->Horizontal.push_back({Desc.Id, Desc.Type, FStation(Start), Desc.Length,
-			Desc.StartPosition, Heading, Desc.StartCurvature, Desc.EndCurvature});
+			Desc.StartPosition, Heading, Desc.StartCurvature, Desc.EndCurvature, 0, {}});
+		if (Clothoid)
+		{
+			auto& E = Alignment->Horizontal.back();
+			E.Rate = (E.K1 - E.K0) / E.Length;
+			if (!std::isfinite(E.Rate)) return Fail(EHorizontalError::NonFinite);
+			BuildClothoidKnots(E);
+		}
 		const auto Endpoint = PlanPosition(Alignment->Horizontal.back(), Desc.Length);
 		if (!std::isfinite(Endpoint.X) || !std::isfinite(Endpoint.Y))
 		{
