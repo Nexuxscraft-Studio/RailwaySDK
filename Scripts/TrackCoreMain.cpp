@@ -2,6 +2,8 @@
 #include "TrackStraightCases.h"
 #include "TrackArcCases.h"
 #include "TrackClothoidCases.h"
+#include "ReviewReferenceTests.inl"
+#include "BoundaryReviewTests.inl"
 #include <cstdio>
 
 int main()
@@ -33,6 +35,9 @@ int main()
 	ClothoidReference(Near);
 	ClothoidContinuity(Near);
 	ClothoidIntegration(Near);
+	ClothoidReviewReference(Near);
+	ClothoidReviewCoordinates(Near);
+	BoundaryReview(Near);
 	std::printf("TrackCore: %d failures\n", Failures);
 	return Failures ? 1 : 0;
 }

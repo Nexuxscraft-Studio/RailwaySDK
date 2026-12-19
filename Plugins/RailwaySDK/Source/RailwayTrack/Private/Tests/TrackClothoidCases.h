@@ -114,6 +114,7 @@ void ClothoidIntegration(Report Near)
 		Near("Clothoid diagnostic", Error == Expected, 1, 0);
 	};
 	Validate(Spiral(-1, 1, 64), EHorizontalError::None);
+	Validate(Spiral(0, -1, std::nextafter(64., 65.)), EHorizontalError::ClothoidTooLong);
 	Validate(Spiral(-1, 0, std::nextafter(64., 65.)), EHorizontalError::ClothoidTooLong);
 	Validate(Spiral(0, 1.01, 1), EHorizontalError::CurvatureSanity);
 	Validate(Spiral(0, std::numeric_limits<double>::quiet_NaN(), 1), EHorizontalError::NonFinite);

@@ -5,6 +5,8 @@
 #include "TrackStraightCases.h"
 #include "TrackArcCases.h"
 #include "TrackClothoidCases.h"
+#include "ReviewReferenceTests.inl"
+#include "BoundaryReviewTests.inl"
 
 namespace Railway::Track::Tests
 {
@@ -152,6 +154,33 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackClothoidIntegrationTest, "Railway.Track.C
 bool FTrackClothoidIntegrationTest::RunTest(const FString&)
 {
 	ClothoidIntegration(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackClothoidReviewReferenceTest, "Railway.Track.Review.ClothoidReviewReference",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackClothoidReviewReferenceTest::RunTest(const FString&)
+{
+	ClothoidReviewReference(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackClothoidReviewCoordinatesTest, "Railway.Track.Review.ClothoidReviewCoordinates",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackClothoidReviewCoordinatesTest::RunTest(const FString&)
+{
+	ClothoidReviewCoordinates(Reporter(*this));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTrackBoundaryReviewTest, "Railway.Track.Review.BoundaryReview",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTrackBoundaryReviewTest::RunTest(const FString&)
+{
+	BoundaryReview(Reporter(*this));
 	return !HasAnyErrors();
 }
 
