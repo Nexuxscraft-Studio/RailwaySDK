@@ -60,6 +60,9 @@ public:
 	FVector StreamingViewLocation = FVector::ZeroVector;
 	uint64 MeshRevision = 0;
 	void PumpStreaming(FVector WorldViewLocation);
+#if WITH_EDITOR
+	double PeakPumpMs = 0;
+#endif
 	int32 GetActiveChunkCount() const;
 	int32 GetRunningJobCount() const;
 	bool IsChunkActive(int32 Index) const;
@@ -114,8 +117,10 @@ private:
 	FRailwayResolvedVisualAssets ResolvedAssets;
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TObjectPtr<UMaterialInterface> PreviewMaterial;
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional, TextExportTransient)
+	TObjectPtr<UMaterialInterface> HighlightMaterial;
 	void ReleaseChunk(int32 Index);
-	void FinalizeChunk(struct FRailwayChunkJob& Job);
+	void FinalizeChunk(struct FRailwayChunkJob& Job, UStaticMesh* Prepared);
 	void RefreshPreview();
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	void Reconcile(bool bClear);

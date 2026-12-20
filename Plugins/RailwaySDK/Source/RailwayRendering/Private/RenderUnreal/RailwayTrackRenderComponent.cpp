@@ -11,6 +11,7 @@
 #include "Materials/Material.h"
 #include "MeshDescription.h"
 #include "StaticMeshResources.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "RenderGeometry/RenderHash.h"
@@ -23,7 +24,7 @@ namespace
 const FName RailwayGeneratedTag(TEXT("RailwayGenerated"));
 }
 
-// Only this POD/standard-library payload crosses the worker boundary.
+// Each task owns its mesh descriptions. No UObject is captured or resolved here.
 struct FRailwayChunkJob
 {
 	Railway::Rendering::FChunkRange Range;
@@ -38,12 +39,16 @@ struct FRailwayChunkJob
 	std::vector<Railway::Rendering::FRenderInstance> Sleepers, Clips;
 	Railway::Rendering::FRenderReport Local;
 
+	TArray<FMeshDescription> Descriptions;
+	TArray<FText> ConversionErrors;
+
 	void Run()
 	{
 		using namespace Railway::Rendering;
 		const double Start = FPlatformTime::Seconds();
 		QueueMs = (Start - Submitted) * 1000;
 		Levels.resize(Visual->Settings.Lods.size());
+		Descriptions.SetNum(int32(Levels.size()));
 		for (int32 L = 0; L < int32(Levels.size()); ++L)
 		{
 			FSamplingStats Stats;
@@ -52,6 +57,7 @@ struct FRailwayChunkJob
 			const auto Status = BuildChunkMesh(*Track, *Visual, Request, Levels[L], Stats, Issues, &Cancel);
 			Local.Issues.insert(Local.Issues.end(), Issues.Issues.begin(), Issues.Issues.end());
 			if (Cancel || Status != ERenderStatus::Ok) return;
+			if (!Railway::Rendering::Unreal::ToMeshDescription(Levels[L], Descriptions[L], ConversionErrors)) return;
 		}
 		const double Placement = FPlatformTime::Seconds();
 		if (Instances && (PlaceSleepers(*Track, *Visual, Range, Sleepers, Local) != ERenderStatus::Ok ||
@@ -69,6 +75,9 @@ struct FRailwayStreamState
 	{
 		std::shared_ptr<FRailwayChunkJob> Job;
 		UE::Tasks::FTask Task;
+		// Only the game thread sees partially built meshes, never a worker.
+		TStrongObjectPtr<UStaticMesh> Mesh;
+		int32 NextLod = 0;
 	};
 	struct FSlot
 	{
@@ -119,6 +128,7 @@ void URailwayTrackRenderComponent::Reconcile(bool bClear)
 	if (bClear)
 	{
 		Stream.reset();
+		HighlightMaterial = nullptr;
 		ResolvedAssets = {};
 		PreviewMaterial = nullptr;
 		for (UStaticMeshComponent* Part : ChunkMeshComponents)
@@ -330,12 +340,17 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 			++MeshRevision;
 		}
 		if (!Slot.Dirty) continue;
-		// Distance along the centreline bounds displacement from each endpoint.
-		const FVector Origin = Railway::Track::Unreal::ToUnrealPosition(Range.Origin);
-		Slot.Bounds = FBox(Origin, Origin);
-		auto End = Input->EvaluateTrackFrame(Range.S1);
-		if (End.IsOk()) Slot.Bounds += Railway::Track::Unreal::ToUnrealPosition(End.Value.Origin);
-		Slot.Bounds = Slot.Bounds.ExpandBy(100. * (Range.D1.Value - Range.D0.Value + Visual.Settings.Chunks.OriginGrid));
+		// Every centreline point lies in the ellipsoid with the two
+		// endpoints as foci and total path length as major diameter.
+		const auto Begin = Input->EvaluateTrackFrame(Range.S0);
+		const auto End = Input->EvaluateTrackFrame(Range.S1);
+		if (!Begin.IsOk() || !End.IsOk()) return Fail(TEXT("Invalid streaming boundary frame"));
+		const FVector A = Railway::Track::Unreal::ToUnrealPosition(Begin.Value.Origin);
+		const FVector B = Railway::Track::Unreal::ToUnrealPosition(End.Value.Origin);
+		const FVector HalfChord = (B - A) * .5;
+		const double Minor = FMath::Sqrt(FMath::Max(0., FMath::Square(50. * (Range.D1.Value - Range.D0.Value)) - HalfChord.SizeSquared()));
+		// Include a provisional 5 m visual margin until precise component bounds exist.
+		Slot.Bounds = FBox(A.ComponentMin(B), A.ComponentMax(B)).ExpandBy(Minor + 500.);
 	}
 	if (MaterialsChanged && !CommonChange)
 	{
@@ -366,7 +381,7 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 	PumpStreaming(StreamingViewLocation);
 }
 
-void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job)
+void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job, UStaticMesh* Prepared)
 {
 	using namespace Railway::Rendering;
 	const auto& Range = Job.Range;
@@ -386,6 +401,7 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job)
 		Report.Issues.insert(Report.Issues.end(), Local.Issues.begin(), Local.Issues.end());
 		if (!Job.Success)
 		{
+			if (!Job.ConversionErrors.IsEmpty()) return SkipChunk(Job.ConversionErrors[0].ToString());
 			if (!Local.HasErrors()) SkipChunk(TEXT("Rail generation failed."));
 			for (const auto& Issue : Local.Issues)
 			{
@@ -398,38 +414,16 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job)
 
 		[[maybe_unused]] const double FinalizeStart = FPlatformTime::Seconds();
 		auto& Buffers = Job.Levels[0];
-		FMeshDescription Description;
 		TArray<FText> Errors;
-		if (!Railway::Rendering::Unreal::ToMeshDescription(Buffers, Description, Errors))
-		{
-			SkipChunk(Errors[0].ToString());
-			return;
-		}
+		TArray<const FMeshDescription*> Lods;
+		const int32 Count = Job.Descriptions.Num();
 		int32 SlotCount = 1;
-		TArray<const FMeshDescription*> Lods{&Description};
-		TArray<FMeshDescription> Coarser;
-		const int32 Count = int32(Visual.Settings.Lods.size());
-		if (Count > MAX_STATIC_MESH_LODS)
+		for (int32 Level = 0; Level < Count; ++Level)
 		{
-			SkipChunk(TEXT("Too many static mesh LODs"));
-			return;
-		}
-		Coarser.SetNum(Count - 1);
-		for (int32 Level = 1; Level < Count; ++Level)
-		{
-			const auto& Reduced = Job.Levels[Level];
-			if (!Railway::Rendering::Unreal::ToMeshDescription(Reduced, Coarser[Level - 1], Errors))
-			{
-				SkipChunk(FString::Printf(TEXT("LOD %d generation failed"), Level));
-				break;
-			}
-			for (const auto& Section : Reduced.Sections)
+			Lods.Add(&Job.Descriptions[Level]);
+			for (const auto& Section : Job.Levels[Level].Sections)
 				SlotCount = FMath::Max(SlotCount, int32(Section.MaterialSlot) + 1);
-			Lods.Add(&Coarser[Level - 1]);
 		}
-		if (Lods.Num() != Count) return;
-		for (const auto& Section : Buffers.Sections)
-			SlotCount = FMath::Max(SlotCount, int32(Section.MaterialSlot) + 1);
 		TArray<UMaterialInterface*> Materials;
 		Materials.Init(UMaterial::GetDefaultMaterial(MD_Surface), SlotCount);
 		if (Assets)
@@ -437,7 +431,7 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job)
 			for (int32 Slot = 0; Slot < SlotCount && Assets->Materials.IsValidIndex(Slot); ++Slot)
 				if (Assets->Materials[Slot]) Materials[Slot] = Assets->Materials[Slot].Get();
 		}
-		UStaticMesh* Mesh = Railway::Rendering::Unreal::BuildTransientStaticMesh(GetTransientPackage(), Lods, Materials, Settings, Errors);
+		UStaticMesh* Mesh = Prepared ? Prepared : Railway::Rendering::Unreal::BuildTransientStaticMesh(GetTransientPackage(), Lods, Materials, Settings, Errors);
 		if (!Mesh)
 		{
 			SkipChunk(Errors[0].ToString());
@@ -496,7 +490,9 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job)
 				for (const auto& Clip : Visual.Fasteners) Slots.Add(Clip.Asset.AssetSlot, &Clip.Asset);
 			}
 
-			TMap<TPair<UStaticMesh*, int32>, TArray<FTransform>> Groups;
+			using FBatchKey = TPair<UStaticMesh*, int32>;
+			TMap<FBatchKey, TArray<FTransform>> Groups;
+			TMap<FBatchKey, TArray<float>> Distances;
 			for (const auto& Item : Items)
 			{
 				const auto* Slot = Slots.Find(Item.AssetSlot);
@@ -510,7 +506,10 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job)
 					Part->GetRelativeLocation() - Rotation.RotateVector(FVector(A[0], A[1], A[2]) * 100.);
 				const int32 Policy = !bSleeper && Assets->FastenerOverrides.Contains(Item.AssetSlot)
 					? int32(Item.AssetSlot) : INDEX_NONE;
-				Groups.FindOrAdd(TPair<UStaticMesh*, int32>(SourceMesh, Policy)).Emplace(Rotation, Location);
+				const FBatchKey Key(SourceMesh, Policy);
+				Groups.FindOrAdd(Key).Emplace(Rotation, Location);
+				const auto& Grid = *Visual.Sleepers;
+				Distances.FindOrAdd(Key).Add(float(Grid.GridOffset + double(Item.GridIndex) * Grid.Spacing - Range.D0.Value));
 			}
 			for (auto& Group : Groups)
 			{
@@ -549,7 +548,11 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job)
 						Batch->SetMaterial(Slot, Assets->Materials[Assets->SleeperMaterialIndex]);
 				}
 				const int32 Count = Group.Value.Num();
+				Batch->SetNumCustomDataFloats(1);
 				Batch->AddInstances(Group.Value, false, false, false);
+				const auto& LocalD = Distances.FindChecked(Group.Key);
+				for (int32 J = 0; J < Count; ++J)
+					Batch->SetCustomDataValue(J, 0, LocalD[J]);
 				Batch->RegisterComponent();
 				if (!Batch->IsRegistered() || Batch->GetInstanceCount() != Count)
 				{
@@ -692,7 +695,7 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 		if (Slot.Dirty && !Slot.Failed) Wanted.Add(I);
 	}
 	if (bStreaming) Wanted.StableSort([&](int32 A, int32 B){ return Distance(A) < Distance(B); });
-	auto Apply = [&](FRailwayChunkJob& Job)
+	auto Apply = [&](FRailwayChunkJob& Job, UStaticMesh* Prepared = nullptr)
 	{
 		const int32 Index = Job.Range.Index;
 		auto& Slot = State.Slots[Index];
@@ -701,7 +704,7 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 		const auto Revision = MeshRevision;
 		Report.Issues.clear();
 		LastError.Reset();
-		FinalizeChunk(Job);
+		FinalizeChunk(Job, Prepared);
 		Slot.Issues = MoveTemp(Report);
 		Slot.Error = MoveTemp(LastError);
 		++Actions;
@@ -723,6 +726,7 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 		for (int32 I = 0; I < InstanceComponents.Num(); ++I)
 			if (InstanceChunkIndices[I] == Index)
 				Slot.Bounds += InstanceComponents[I]->CalcBounds(InstanceComponents[I]->GetRelativeTransform()).GetBox();
+		if (bStreaming && Distance(Index) > FMath::Square(100. * Unload)) More = true;
 		if (State.Committed)
 		{
 			Part->SetForcedLodModel(FMath::Clamp(State.Preview.Lod + 1, 1, int32(Job.Levels.size())));
@@ -736,9 +740,85 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 		if (!P.Task.IsCompleted()) continue;
 		P.Task.Wait();
 		if (P.Job->Cancel || P.Job->Generation != GenerationId) ++State.Stale;
-		else if (Budget()) Apply(*P.Job);
 		else continue;
 		State.Pending.RemoveAtSwap(I);
+	}
+
+	// Build one unpublished LOD at a time. A cancelled slot releases the
+	// private mesh before it can ever be assigned to a component.
+	for (int32 Index : Wanted)
+	{
+		if (!Budget()) break;
+		const int32 At = State.Pending.IndexOfByPredicate([Index](const auto& Entry)
+		{
+			return Entry.Job->Range.Index == Index && !Entry.Job->Cancel && Entry.Task.IsCompleted();
+		});
+		if (At == INDEX_NONE) continue;
+		auto& P = State.Pending[At];
+		P.Task.Wait();
+		auto& Job = *P.Job;
+		const int32 Count = Job.Descriptions.Num();
+		if (Job.Success && Count > 0 && Count <= MAX_STATIC_MESH_LODS)
+		{
+			SCOPE_CYCLE_COUNTER(STAT_RRStaticMesh);
+			if (!P.Mesh.IsValid())
+			{
+				P.Mesh.Reset(NewObject<UStaticMesh>(GetTransientPackage(), NAME_None,
+					RF_Transient | RF_DuplicateTransient | RF_TextExportTransient));
+				int32 Slots = 1;
+				for (const auto& Level : Job.Levels)
+					for (const auto& Section : Level.Sections)
+						Slots = FMath::Max(Slots, int32(Section.MaterialSlot) + 1);
+				for (int32 M = 0; M < Slots; ++M)
+				{
+					auto* Mat = ResolvedAssets.Materials.IsValidIndex(M) ? ResolvedAssets.Materials[M].Get() : nullptr;
+					P.Mesh->GetStaticMaterials().Emplace(Mat ? Mat : UMaterial::GetDefaultMaterial(MD_Surface),
+						FName(*FString::Printf(TEXT("RailwaySlot_%d"), M)));
+				}
+				P.Mesh->NeverStream = true;
+				P.Mesh->bDoFastBuild = true;
+				P.Mesh->SetRenderData(MakeUnique<FStaticMeshRenderData>());
+				P.Mesh->GetRenderData()->AllocateLODResources(Count);
+			}
+			auto* Data = P.Mesh->GetRenderData();
+			if (P.NextLod < Count)
+			{
+				const int32 L = P.NextLod++;
+				auto& Resources = Data->LODResources[L];
+				Resources.VertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(true);
+				P.Mesh->BuildFromMeshDescription(Job.Descriptions[L], Resources);
+				Data->ScreenSize[L].Default = FMath::Pow(.75f, L);
+#if WITH_EDITOR
+				for (int32 S = 0; S < Resources.Sections.Num(); ++S)
+				{
+					FMeshSectionInfo Info;
+					Info.MaterialIndex = Resources.Sections[S].MaterialIndex;
+					Info.bEnableCollision = false;
+					P.Mesh->GetSectionInfoMap().Set(L, S, Info);
+				}
+#endif
+				++Actions;
+				if (bStreaming) break;
+				continue;
+			}
+			if (P.NextLod == Count)
+			{
+				Data->Bounds = Job.Descriptions[0].GetBounds();
+				P.Mesh->CalculateExtendedBounds();
+				if (P.Mesh->bSupportRayTracing && (WITH_EDITOR || IsRayTracingAllowed()))
+					Data->InitializeRayTracingRepresentationFromRenderingLODs();
+				P.Mesh->InitResources();
+				P.Mesh->CreateBodySetup();
+				P.Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+				++P.NextLod;
+				++Actions;
+				if (bStreaming) break;
+				continue;
+			}
+		}
+		Apply(Job, P.Mesh.Get());
+		State.Pending.RemoveAtSwap(At);
+		if (bStreaming) break;
 	}
 	for (int32 Index : Wanted)
 	{
@@ -760,7 +840,7 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 #endif
 		Job->Submitted = FPlatformTime::Seconds();
 		if (bAsyncGeneration)
-			State.Pending.Add(FRailwayStreamState::FPending{Job, UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job]{ Job->Run(); })});
+			State.Pending.Add(FRailwayStreamState::FPending{Job, UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job]{ Job->Run(); }), {}, 0});
 		else { Job->Run(); Apply(*Job); }
 	}
 	// Reassemble in canonical order, independent of task completion order.
@@ -797,7 +877,11 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 	SET_DWORD_STAT(STAT_RRInstances, Instances);
 	SET_DWORD_STAT(STAT_RREstimatedBytes, Vertices * 64u + Triangles * 12u + Instances * 64u);
 	SET_DWORD_STAT(STAT_RRRegenerated, State.Regenerated);
-	SET_FLOAT_STAT(STAT_RRGameMs, (FPlatformTime::Seconds() - Start) * 1000);
+	[[maybe_unused]] const double PumpMs = (FPlatformTime::Seconds() - Start) * 1000;
+	SET_FLOAT_STAT(STAT_RRGameMs, PumpMs);
+#if WITH_EDITOR
+	PeakPumpMs = FMath::Max(PeakPumpMs, PumpMs);
+#endif
 	RenderState = More || Pending || !State.Pending.IsEmpty() ? ERailwayRenderState::Building :
 		Report.HasErrors() ? ERailwayRenderState::Error : ERailwayRenderState::Ready;
 	if (Report.HasErrors() && LastError.IsEmpty())
@@ -863,7 +947,7 @@ void URailwayTrackRenderComponent::CancelPreview()
 
 void URailwayTrackRenderComponent::SetHighlightRanges(TConstArrayView<FRailwayStationRange> Ranges)
 {
-	if (!Stream) return;
+	if (!Stream || !Input) return;
 	if (Ranges.GetData() != Stream->Highlights.GetData() || Ranges.Num() != Stream->Highlights.Num())
 	{
 		Stream->Highlights = TArray<FRailwayStationRange>(Ranges);
@@ -877,12 +961,23 @@ void URailwayTrackRenderComponent::SetHighlightRanges(TConstArrayView<FRailwaySt
 		for (const auto& R : Ranges)
 		{
 			if (R.S1Meters < C.S0.Value || R.S0Meters > C.S1.Value || N >= 15) continue;
-			Part->SetCustomPrimitiveDataFloat(2 + N * 2, float(R.S0Meters - C.S0.Value));
-			Part->SetCustomPrimitiveDataFloat(3 + N * 2, float(R.S1Meters - C.S0.Value));
+			if (!FMath::IsFinite(R.S0Meters) || !FMath::IsFinite(R.S1Meters) || R.S1Meters < R.S0Meters) continue;
+			const auto Lo = Input->StationToDistance(Railway::Track::FStation(FMath::Max(C.S0.Value, R.S0Meters)));
+			const auto Hi = Input->StationToDistance(Railway::Track::FStation(FMath::Min(C.S1.Value, R.S1Meters)));
+			if (!Lo.IsOk() || !Hi.IsOk()) continue;
+			Part->SetCustomPrimitiveDataFloat(2 + N * 2, float(Lo.Value.Value - C.D0.Value));
+			Part->SetCustomPrimitiveDataFloat(3 + N * 2, float(Hi.Value.Value - C.D0.Value));
 			++N;
 		}
+		if (N && !HighlightMaterial)
+			HighlightMaterial = LoadObject<UMaterialInterface>(nullptr,
+				TEXT("/RailwaySDK/Examples/Track/Materials/M_Railway_Highlight.M_Railway_Highlight"));
+		// Translucent overlays require the classic fallback on Nanite instances.
+		if (Part->IsA<UInstancedStaticMeshComponent>()) Part->bDisallowNanite = N && HighlightMaterial;
+		Part->SetOverlayMaterial(N ? HighlightMaterial.Get() : nullptr);
 		Part->SetCustomPrimitiveDataFloat(0, float(N));
 		Part->SetCustomPrimitiveDataFloat(1, float(C.D0.Value));
+		Part->MarkRenderStateDirty();
 	};
 	for (int32 I = 0; I < Chunks.Num(); ++I) Highlight(ChunkMeshComponents[I], I);
 	for (int32 I = 0; I < InstanceComponents.Num(); ++I) Highlight(InstanceComponents[I], InstanceChunkIndices[I]);

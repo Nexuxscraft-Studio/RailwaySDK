@@ -52,7 +52,7 @@ void TestStreamingReplay()
 				auto XYZ=[&](FTrackVec3 P){ Append(P.X); Append(P.Y); Append(P.Z); };
 				XYZ(M.Origin);
 				Vector(M.Positions); Vector(M.Normals); Vector(M.Tangents); Vector(M.BinormalSigns);
-				Vector(M.UV0); Vector(M.UV1); Vector(M.UV3); Vector(M.Colors); Vector(M.Indices);
+				Vector(M.UV0); Vector(M.UV1); Vector(M.LocalDistance); Vector(M.UV3); Vector(M.Colors); Vector(M.Indices);
 				Append(M.Sections.size());
 				for (const auto& Sec:M.Sections) { Append(Sec.FirstIndex); Append(Sec.IndexCount); Append(Sec.MaterialSlot); }
 				for (auto* List:{&S,&F})

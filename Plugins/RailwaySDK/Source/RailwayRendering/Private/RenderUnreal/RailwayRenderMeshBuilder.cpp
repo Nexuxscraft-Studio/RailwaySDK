@@ -25,7 +25,7 @@ bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArr
 	const size_t N = In.VertexCount();
 	if (!N || N > MAX_int32 || In.Positions.size() != 3*N || In.Normals.size() != 3*N ||
 		In.Tangents.size() != 3*N || In.BinormalSigns.size() != N || In.UV0.size() != 2*N ||
-		In.UV1.size() != 2*N ||
+		In.UV1.size() != 2*N || In.LocalDistance.size() != N ||
 		(!In.UV3.empty() && In.UV3.size() != 2*N) || (!In.Colors.empty() && In.Colors.size() != 4*N) || In.Indices.empty() || In.Indices.size() > MAX_int32)
 	{
 		return Reject(TEXT("Incomplete rail vertex or index buffers."));
@@ -39,7 +39,7 @@ bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArr
 	auto Tangents = Attributes.GetVertexInstanceTangents();
 	auto Signs = Attributes.GetVertexInstanceBinormalSigns();
 	auto UVs = Attributes.GetVertexInstanceUVs();
-	UVs.SetNumChannels(In.UV3.empty() ? 2 : 4);
+	UVs.SetNumChannels(In.UV3.empty() ? 3 : 4);
 	auto Colors = Attributes.GetVertexInstanceColors();
 	Mesh.ReserveNewVertices(int32(N));
 	Mesh.ReserveNewVertexInstances(int32(N));
@@ -59,9 +59,10 @@ bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArr
 		Signs[Instance] = In.BinormalSigns[I];
 		UVs.Set(Instance, 0, FVector2f(In.UV0[2*I], In.UV0[2*I+1]));
 		UVs.Set(Instance, 1, FVector2f(In.UV1[2*I], In.UV1[2*I+1]));
+		UVs.Set(Instance, 2, FVector2f(In.LocalDistance[I], 0));
 		if (!In.UV3.empty())
 		{
-			UVs.Set(Instance, 2, FVector2f::ZeroVector);
+
 			UVs.Set(Instance, 3, FVector2f(In.UV3[2*I], In.UV3[2*I+1]));
 			if (UVs.Get(Instance, 3).ContainsNaN()) return Reject(TEXT("Invalid imported UV."));
 		}

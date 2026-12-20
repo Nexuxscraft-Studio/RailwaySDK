@@ -1,0 +1,13 @@
+RailwaySDK Shipping SYNTH 1000mm 250m
+asset=/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast
+chunk=0 start=0 end=200 vertices=1488 triangles=1628 transientLODs=1 radiusCm=10000.2
+chunk=1 start=200 end=250 vertices=480 triangles=476 transientLODs=1 radiusCm=2500.67
+generated=OK
+asset=/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_CustomRail.DA_SYNTH_TrackVisual_1000_CustomRail
+format=1 converter=1 hash=4594520061F02A6BD9EC0F1DEB9C421B sourceVertices=96 indices=96 sections=1 slots=1 slices=2 segmentLength=2
+chunk=0 start=0 end=200 vertices=19232 triangles=6428 transientLODs=1 radiusCm=10000.2
+chunk=1 start=200 end=250 vertices=5600 triangles=2396 transientLODs=1 radiusCm=2500.67
+generated=OK
+PASS
+streaming=OK
+exit 0

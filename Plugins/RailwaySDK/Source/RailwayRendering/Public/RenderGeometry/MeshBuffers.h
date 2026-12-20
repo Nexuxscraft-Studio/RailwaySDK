@@ -16,6 +16,7 @@ struct FRenderMeshBuffers
 	std::vector<float> BinormalSigns;	  // ±1
 	std::vector<float> UV0;				  // uv, MATHEMATICS §6
 	std::vector<float> UV1;				  // uv: (material region id, perimeter fraction) for single-material masking
+	std::vector<float> LocalDistance; // UV2.x, metres along the track from D0
 	std::vector<float> UV3; // third imported channel, UV2 reserved for highlighting
 	std::vector<std::uint8_t> Colors; // optional linear RGBA8
 	std::vector<std::uint32_t> Indices;	  // triangle list, Unreal winding (MATHEMATICS §5.4)

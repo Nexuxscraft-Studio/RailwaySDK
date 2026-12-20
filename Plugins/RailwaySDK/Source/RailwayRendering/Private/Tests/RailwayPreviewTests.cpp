@@ -15,6 +15,8 @@
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
 #include "EngineUtils.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/PlayerController.h"
 #include "DrawDebugHelpers.h"
 #include "Editor.h"
 #include "FileHelpers.h"
@@ -122,7 +124,16 @@ bool FRailwayStreamingPerf::RunTest(const FString&)
 	if (!TestTrue(TEXT("Saved ballast visual"), A->Visual.IsValid())) return false;
 	const double Start = FPlatformTime::Seconds();
 	A->Regenerate();
-	if (!TestTrue(TEXT("Initial async completion"), Settle(A))) return false;
+	// Pace the scheduler at 60 Hz. Do not equate an accelerated polling loop with frame throughput.
+	int32 Frames = 0;
+	while (A->Render->GetState() == ERailwayRenderState::Building && Frames < 300)
+	{
+		const double Wait = Start + (++Frames / 60.) - FPlatformTime::Seconds();
+		if (Wait > 0) FPlatformProcess::Sleep(float(Wait));
+		A->Tick(1.f / 60.f);
+	}
+	if (!TestTrue(TEXT("Initial async completion"), A->Render->GetState() == ERailwayRenderState::Ready)) return false;
+	TestTrue(TEXT("PT06 <= 2 s"), FPlatformTime::Seconds() - Start <= 2.);
 	AddInfo(FString::Printf(TEXT("PT06 wallMs=%.3f chunks=%d"), 1000 * (FPlatformTime::Seconds() - Start), A->Render->GetActiveChunkCount()));
 	TestEqual(TEXT("All 10 km"), A->Render->GetActiveChunkCount(), 50);
 	A->bStreaming = true;
@@ -148,6 +159,63 @@ bool FRailwayStreamingPerf::RunTest(const FString&)
 		AddInfo(FString::Printf(TEXT("PT07 station=%.0f registrationMs=%.3f peakActorTickMs=%.3f"),
 			Station, 1000 * (FPlatformTime::Seconds() - Request), 1000 * Peak));
 		TestTrue(TEXT("Destination registered"), A->Render->IsChunkActive(Index));
+		TestTrue(TEXT("PT07 peak tick <= 2 ms"), Peak <= .002);
+	}
+	A->Destroy();
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayResidencyTest, "Railway.Rendering.RR-SOAK-48",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRailwayResidencyTest::RunTest(const FString&)
+{
+	auto* A = Spawn();
+	A->Preset = EPreset::Straight100km;
+	A->bDrawDebugGeometry = false;
+	A->bAsyncGeneration = A->bStreaming = A->bUseViewStation = true;
+	A->LoadDistanceMeters = 35;
+	A->UnloadDistanceMeters = 75;
+	A->Visual = LoadObject<URailwayTrackVisualDefinition>(nullptr,
+		TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast"));
+	A->Regenerate();
+	TArray<TWeakObjectPtr<UObject>> Previous;
+	int32 Peak = 0;
+	for (int32 Cycle = 0; Cycle < 120; ++Cycle)
+	{
+		A->ViewStationMeters = Cycle % 2 ? 99900 : 100;
+		if (Cycle == 60) { A->bUseHISM = true; A->Regenerate(); }
+		if (!Settle(A)) { AddError(A->Status); return false; }
+		Peak = FMath::Max(Peak, A->Render->GetActiveChunkCount());
+		if (Cycle % 10 == 9)
+		{
+			CollectGarbage(RF_NoFlags);
+			for (const auto& Old : Previous)
+				if (Old.IsValid()) { AddError(TEXT("Unloaded component or mesh retained")); return false; }
+			Previous.Reset();
+		}
+		TInlineComponentArray<UStaticMeshComponent*> Live(A);
+		for (auto* Part : Live)
+		{
+			if (A->Render->FindChunkForComponent(Part) == INDEX_NONE) continue;
+			Previous.Add(Part);
+			if (!Part->IsA<UInstancedStaticMeshComponent>()) Previous.Add(Part->GetStaticMesh().Get());
+		}
+	}
+	AddInfo(FString::Printf(TEXT("RR48 soak 120 jumps peak=%d"), Peak));
+	TestTrue(TEXT("Bounded window"), Peak > 0 && Peak <= 4);
+	// Replace a live async generation before it can register its results.
+	A->Preset = EPreset::GaugeVariants;
+	A->ViewStationMeters = 20;
+	for (const TCHAR* Variant : {TEXT("1000_Ballast"), TEXT("1435_Ballast"), TEXT("1000_CustomRail"),
+		TEXT("1435_CustomRail"), TEXT("1435_Slab"), TEXT("1000_NoBed"), TEXT("1000_Ballast_Wood"), TEXT("1435_Ballast_Concrete")})
+	{
+		A->Render->InvalidateStationRange(0, 100000);
+		const FString Name = FString(TEXT("DA_SYNTH_TrackVisual_")) + Variant;
+		const FString Path = TEXT("/RailwaySDK/Examples/Track/Visuals/") + Name + TEXT(".") + Name;
+		A->GaugeVariant = Name.Contains(TEXT("1435")) ? ERailwaySyntheticGauge::Standard : ERailwaySyntheticGauge::Metre;
+		A->Visual = LoadObject<URailwayTrackVisualDefinition>(nullptr, *Path);
+		A->Regenerate();
+		TestTrue(Name, A->Visual.IsValid() && Settle(A) && A->Render->GetActiveChunkCount() == 1 &&
+			A->Status.Contains(Name) && FirstChunkMesh(A) && FirstChunkMesh(A)->GetStaticMesh()->GetNumLODs() == 3);
 	}
 	A->Destroy();
 	return true;
@@ -346,6 +414,90 @@ bool FRailwayPreviewPIETest::RunTest(const FString&)
 	return true;
 }
 
+class FRailwayFlyThrough final : public IAutomationLatentCommand
+{
+	FAutomationTestBase* Test;
+	double Deadline = FPlatformTime::Seconds() + 75;
+	double Start = 0, Requested = 0, Visible = 0;
+	TWeakObjectPtr<ACameraActor> Camera;
+	bool Swapped = false;
+public:
+	explicit FRailwayFlyThrough(FAutomationTestBase* InTest) : Test(InTest) {}
+	bool Update() override
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now > Deadline) { Test->AddError(TEXT("PIE streaming deadline")); return true; }
+		UWorld* World = GEditor->PlayWorld;
+		if (!World || !World->HasBegunPlay() || !World->GetFirstPlayerController()) return false;
+		TActorIterator<FPreview> It(World);
+		if (!It) return false;
+		auto* A = *It;
+		if (!Camera.IsValid())
+		{
+			Camera = World->SpawnActor<ACameraActor>();
+			World->GetFirstPlayerController()->SetViewTarget(Camera.Get());
+			return false;
+		}
+		if (A->Render->GetState() == ERailwayRenderState::Error) { Test->AddError(A->Status); return true; }
+		if (!Start)
+		{
+			if (A->Render->GetState() != ERailwayRenderState::Ready || !A->Render->IsChunkActive(0)) return false;
+			Start = Now;
+			A->Render->PeakPumpMs = 0;
+		}
+		const double Station = 10 + 40 * (Now - Start);
+		A->ViewStationMeters = Station;
+		Camera->SetActorLocationAndRotation(FVector(Station*100, 0, 320), FRotator(-10,0,0));
+		if (!Requested && A->Render->IsChunkPending(3)) Requested = Now;
+		if (Requested && !Visible && A->Render->IsChunkActive(3))
+		{
+			TInlineComponentArray<UStaticMeshComponent*> Parts(A);
+			for (auto* Part : Parts)
+				if (!Part->IsA<UInstancedStaticMeshComponent>() && A->Render->FindChunkForComponent(Part) == 3 &&
+					Part->GetLastRenderTimeOnScreen() > 0)
+				{
+					Visible = Now;
+					Test->AddInfo(FString::Printf(TEXT("RR48 fly visibleMs=%.3f"), (Visible-Requested)*1000));
+					break;
+				}
+		}
+		if (Station < 1000) return false;
+		if (!Swapped)
+		{
+			Test->AddInfo(FString::Printf(TEXT("RR48 fly peakPumpMs=%.3f"), A->Render->PeakPumpMs));
+			Test->TestTrue(TEXT("Window moved"), !A->Render->IsChunkActive(0) && A->Render->IsChunkActive(4));
+			Test->TestTrue(TEXT("On-screen within PT07"), Visible > 0 && Visible - Requested <= .250);
+			A->Visual = TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(
+				TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_CustomRail.DA_SYNTH_TrackVisual_1000_CustomRail")));
+			A->Regenerate();
+			Swapped = true;
+			return false;
+		}
+		if (!A->Visual.IsValid() || A->Status.StartsWith(TEXT("Loading")) || A->Render->GetState() != ERailwayRenderState::Ready) return false;
+		Test->TestTrue(TEXT("Imported visual loaded"), A->Render->GetActiveChunkCount() > 0);
+		A->ViewStationMeters = 9000;
+		A->Tick(.016f);
+		return true;
+	}
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayFlyTest, "RailwayPIE.Preview.RR-FLY-48",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRailwayFlyTest::RunTest(const FString&)
+{
+	auto* A = Spawn();
+	A->Preset = EPreset::Straight10km;
+	A->bDrawDebugGeometry = false;
+	A->bAsyncGeneration = A->bStreaming = A->bUseViewStation = true;
+	A->LoadDistanceMeters = 110;
+	A->UnloadDistanceMeters = 190;
+	A->Visual = TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(
+		TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast")));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+	ADD_LATENT_AUTOMATION_COMMAND(FRailwayFlyThrough(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+	return true;
+}
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayPreviewCaptureTest, "RailwayGPU.Capture.RR-GPU-01",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FRailwayPreviewCaptureTest::RunTest(const FString&)
@@ -375,7 +527,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 	IFileManager::Get().MakeDirectory(*Output, true);
 	enum class EBedView { Default, RailHeight, Section, Overview, Gauges, Example };
 	bool bMixedLods = false;
-	TArray<FColor> UVReference;
+	TArray<FColor> UVReference, BeforeHighlight;
 	auto Capture = [&](EPreset Preset, double Station, const TCHAR* Name, bool bOverlay = false, bool bClose = false, bool bComparison = false, EBedView View = EBedView::Default)
 	{
 		A->Preset = Preset;
@@ -487,7 +639,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			Thickness->SetWithCurrentPriority(Previous);
 		}
 		FAssetCompilingManager::Get().FinishAllCompilation();
-		if (View == EBedView::Example || A->SurfaceDebug != ERailwaySurfaceDebug::Off)
+		if (A->bStreaming || View == EBedView::Example || A->SurfaceDebug != ERailwaySurfaceDebug::Off)
 		{
 			// Prime the material proxies before reading the first example back.
 			A->GetWorld()->SendAllEndOfFrameUpdates();
@@ -501,6 +653,15 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		TArray<FColor> Pixels;
 		if (!TestTrue(TEXT("GPU readback"), Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels) && !Pixels.IsEmpty())) return;
 		TestTrue(TEXT("Non-empty frame"), Pixels.ContainsByPredicate([&](FColor P) { return P.R > Pixels[0].R + 20; }));
+		if (FString(Name) == TEXT("RR48-Async.png")) BeforeHighlight = Pixels;
+		if (FString(Name) == TEXT("RR48-Highlight.png"))
+		{
+			int32 Changed = 0;
+			for (int32 I = 0; I < BeforeHighlight.Num() && I < Pixels.Num(); ++I)
+				Changed += int32(Pixels[I].R) > int32(BeforeHighlight[I].R) + 32;
+			AddInfo(FString::Printf(TEXT("RR48 highlight pixels=%d"), Changed));
+			TestTrue(TEXT("Visible highlight"), Changed > 100);
+		}
 		if (FString(Name) == TEXT("RR47-UV.png")) UVReference = Pixels;
 		if (FString(Name) == TEXT("RR47-UV-Repeat.png") && TestEqual(TEXT("Readback size"), Pixels.Num(), UVReference.Num()))
 		{
@@ -706,6 +867,19 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 	A->Regenerate();
 	Capture(EPreset::Straight10km, 5000, TEXT("RR48-Long.png"), false, false, false, EBedView::Overview);
 	Capture(EPreset::Straight10km, 200, TEXT("RR48-Async.png"));
+	const FRailwayStationRange Highlight[] = {{198,202}};
+	A->Render->SetHighlightRanges(Highlight);
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Live(A);
+		for (auto* Part : Live)
+		{
+			TestNotNull(TEXT("Overlay loaded"), Part->GetOverlayMaterial());
+			if (auto* Instances = Cast<UInstancedStaticMeshComponent>(Part))
+				TestEqual(TEXT("Highlight distance per instance"), Instances->NumCustomDataFloats, 1);
+		}
+	}
+	Capture(EPreset::Straight10km, 200, TEXT("RR48-Highlight.png"));
+	A->Render->SetHighlightRanges({});
 	A->bDebugOnlyWhenSelected = false;
 	A->bDrawDebugGeometry = A->bDrawChunkBoundaries = true;
 	Capture(EPreset::Straight10km, 400, TEXT("RR48-Debug.png"), false, false, false, EBedView::Overview);

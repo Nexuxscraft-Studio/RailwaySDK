@@ -1,0 +1,17 @@
+TrackCore: 0 failures
+Replay 100 m profile: 1/1 chunks passed
+Replay 100 m M-MED: 1/1 chunks passed
+Replay 1000 m profile: 5/5 chunks passed
+Replay 1000 m M-MED: 5/5 chunks passed
+Replay 10000 m profile: 9/50 chunks passed
+Replay 10000 m M-MED: 9/50 chunks passed
+Replay 50000 m profile: 9/250 chunks passed
+Replay 50000 m M-MED: 9/250 chunks passed
+Replay 100000 m profile: 9/500 chunks passed
+Replay 100000 m M-MED: 9/500 chunks passed
+1 km trackbed max endpoint vector error 1.0111340293e-05 m
+SYNTH-R60 1 chunk 200.000m Procedural 15.235 ms 14928 vertices 16988 triangles 1099560 payload bytes
+SYNTH-R60 1 chunk 200.000m M-LOW 14.376 ms 11488 vertices 9948 triangles 946524 payload bytes
+SYNTH-R60 1 chunk 200.000m M-MED 66.139 ms 41056 vertices 39804 triangles 3433704 payload bytes
+SYNTH-R60 1 chunk 200.000m M-HIGH 440.548 ms 252288 vertices 262140 triangles 21310428 payload bytes
+SYNTH-R60 1 chunk 200.000m M-STRESS 1033.995 ms 464400 vertices 499996 triangles 39436788 payload bytes

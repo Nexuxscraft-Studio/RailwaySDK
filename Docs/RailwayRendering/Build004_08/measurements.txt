@@ -1,17 +1,23 @@
-PT06 wallMs=954.611 chunks=50
-PT07 station=5100 registrationMs=95.201 peakActorTickMs=9.324
-PT07 station=9100 registrationMs=93.238 peakActorTickMs=7.987
-PT07 station=1100 registrationMs=93.727 peakActorTickMs=8.730
-RR48 RR48-Sync.png station=200.0 Ready | 3/50 active | 0 jobs
-RR48 RR48-Sync.png settleMs=86.226 exclusiveStaticMeshBytes=846980
-RR48 RR48-Long.png station=5000.0 Ready | 4/50 active | 0 jobs
-RR48 RR48-Long.png settleMs=61.352 exclusiveStaticMeshBytes=1120848
+PT06 wallMs=1133.956 chunks=50
+PT07 station=5100 registrationMs=86.313 peakActorTickMs=1.174
+PT07 station=9100 registrationMs=86.498 peakActorTickMs=1.279
+PT07 station=1100 registrationMs=85.737 peakActorTickMs=1.342
+RR48 soak 120 jumps peak=1
+RR48 RR48-Sync.png station=200.0 Ready | 2/50 active | 0 jobs
+RR48 RR48-Sync.png settleMs=91.389 exclusiveStaticMeshBytes=566768
+RR48 RR48-Long.png station=5000.0 Ready | 2/50 active | 0 jobs
+RR48 RR48-Long.png settleMs=33.241 exclusiveStaticMeshBytes=560424
 RR48 RR48-Async.png station=200.0 Ready | 2/50 active | 0 jobs
-RR48 RR48-Async.png settleMs=27.138 exclusiveStaticMeshBytes=566768
-RR48 RR48-Debug.png station=400.0 Ready | 4/50 active | 0 jobs
-RR48 RR48-Debug.png settleMs=35.733 exclusiveStaticMeshBytes=1127192
+RR48 RR48-Async.png settleMs=34.901 exclusiveStaticMeshBytes=566768
+RR48 RR48-Highlight.png station=200.0 Ready | 2/50 active | 0 jobs
+RR48 RR48-Highlight.png settleMs=0.050 exclusiveStaticMeshBytes=566768
+RR48 highlight pixels=63119
+RR48 RR48-Debug.png station=400.0 Ready | 3/50 active | 0 jobs
+RR48 RR48-Debug.png settleMs=25.248 exclusiveStaticMeshBytes=846980
 RR48 RR48-Move.png station=850.0 Ready | 3/50 active | 0 jobs
-RR48 RR48-Move.png settleMs=55.018 exclusiveStaticMeshBytes=840636
+RR48 RR48-Move.png settleMs=45.863 exclusiveStaticMeshBytes=840636
 RR48 RR48-Refresh.png station=850.0 Ready | 3/50 active | 0 jobs
-RR48 RR48-Refresh.png settleMs=53.506 exclusiveStaticMeshBytes=1371324
+RR48 RR48-Refresh.png settleMs=53.130 exclusiveStaticMeshBytes=1371324
 RR48 cant edit replaced=1 previous=3
+RR48 fly visibleMs=70.297
+RR48 fly peakPumpMs=1.178

@@ -420,3 +420,7 @@ Branch feature/build004-07-materials-uv-lod, draft PR #27 against master. GO-WIT
 ### Build 004.8 — Streaming, async generation and partial updates
 
 Branch feature/build004-08-streaming-async from 3ba4543, draft PR #28. NO-GO. Opt-in UE tasks, distance streaming, invalidation, preview windows, primitive highlight data and stats. Standalone and Python checks, Editor/Shipping, 68 automation cases including GPU/PIE, DataValidation and explicit example packaging passed. PT-06 passed. PT-07 exceeded 2 ms per actor tick. Shipping exit inconclusive. Highlight shader and soak tests outstanding. [Results, captures and limitations](Docs/RailwayRendering/BUILD004_08_VALIDATION.md).
+
+### Build 004.8 — follow-up on draft PR #28
+
+Branch feature/build004-08-streaming-async. GO-WITH-CONDITIONS for owner review. Worker-owned MeshDescriptions, staged game-thread LODs, distance-correct highlight overlay and per-instance data. PT-06 passed in 1133.956 ms with 60 Hz pacing. PT-07 passed with a 1.342 ms peak actor tick, 1.178 ms PIE pump and 70.297 ms to on-screen observation. Standalone suites, 25 network runs, both references, Editor/Shipping builds, 70 automation tests, DataValidation and bounded D3D12/NullRHI Shipping probes passed. No change to precision thresholds. See [measurements, review limits and reproduction](Docs/RailwayRendering/BUILD004_08_VALIDATION.md).

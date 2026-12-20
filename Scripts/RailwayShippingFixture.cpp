@@ -2,6 +2,11 @@
 // This Shipping executable runs the synthetic smoke check and exits automatically.
 #if UE_BUILD_SHIPPING
 #include "RailwayVisualCompiler.h"
+#include "RenderUnreal/RailwayTrackPreviewActor.h"
+#include "Engine/World.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/PlayerController.h"
+#include "Components/StaticMeshComponent.h"
 #include "RenderUnreal/RailwayRenderMeshBuilder.h"
 #include "RenderUnreal/RailwayTrackRenderComponent.h"
 #include "TrackCore/TrackAlignmentBuilder.h"
@@ -20,8 +25,8 @@ namespace T = Railway::Track;
 
 static bool CheckVisual(const T::FTrackAlignment& Alignment, bool Custom, FString& Evidence)
 {
-	const TCHAR* Path = Custom ? TEXT("/Game/Railway/Test/SYNTH_Custom.SYNTH_Custom")
-		: TEXT("/Game/Railway/Test/SYNTH_Procedural.SYNTH_Procedural");
+	const TCHAR* Path = Custom ? TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_CustomRail.DA_SYNTH_TrackVisual_1000_CustomRail")
+		: TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast");
 	Evidence += FString::Printf(TEXT("asset=%s\n"), Path);
 	auto Fail = [&Evidence](const FString& Reason)
 	{
@@ -129,7 +134,49 @@ static void Run()
 	const bool Custom = Alignment && CheckVisual(*Alignment, true, Evidence);
 	Evidence += Procedural && Custom ? TEXT("PASS\n") : TEXT("FAIL\n");
 	const bool Saved = Save();
-	FPlatformMisc::RequestExitWithStatus(false, Saved && Procedural && Custom ? 0 : 1, TEXT("RailwayShippingFixture"));
+	if (!Saved || !Procedural || !Custom)
+	{
+		FPlatformMisc::RequestExitWithStatus(false, 1, TEXT("RailwayShippingFixture"));
+		return;
+	}
+	FWorldDelegates::OnWorldPostActorTick.AddLambda([File, Evidence](UWorld* World, ELevelTick, float) mutable
+	{
+		if (!World->IsGameWorld() || !World->HasBegunPlay() || !World->GetFirstPlayerController()) return;
+		static TWeakObjectPtr<ARailwayTrackPreviewActor> Preview;
+		static int32 Stage = 0;
+		static double Started = FPlatformTime::Seconds();
+		if (Stage == 0)
+		{
+			Preview = World->SpawnActor<ARailwayTrackPreviewActor>();
+			Preview->bStreaming = Preview->bAsyncGeneration = Preview->bUseViewStation = true;
+			Preview->Preset = ERailwayPreviewPreset::Straight10km;
+			Preview->LoadDistanceMeters = 110;
+			Preview->UnloadDistanceMeters = 190;
+			Preview->Visual = TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(
+				TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast")));
+			Preview->Regenerate();
+			auto* Camera = World->SpawnActor<ACameraActor>();
+			Camera->SetActorLocationAndRotation(FVector(1000,0,350), FRotator(-10,0,0));
+			World->GetFirstPlayerController()->SetViewTarget(Camera);
+			Stage = 1;
+			return;
+		}
+		if (Stage != 1) return;
+		bool Ready = false;
+		if (Preview.IsValid() && Preview->Render->GetState() == ERailwayRenderState::Ready && Preview->Render->IsChunkActive(0))
+		{
+			TInlineComponentArray<UStaticMeshComponent*> Parts(Preview.Get());
+			for (auto* Part : Parts)
+				if (Part->GetStaticMesh() && Part->GetStaticMesh()->GetNumLODs() == 3 &&
+					(FParse::Param(FCommandLine::Get(), TEXT("NullRHI")) || Part->GetLastRenderTimeOnScreen() > 0))
+					Ready = true;
+		}
+		if (!Ready && FPlatformTime::Seconds() - Started < 45) return;
+		Stage = 2;
+		Evidence += Ready ? TEXT("streaming=OK\n") : TEXT("streaming=TIMEOUT\n");
+		const bool Wrote = FFileHelper::SaveStringToFile(Evidence, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FPlatformMisc::RequestExitWithStatus(false, Wrote && Ready ? 0 : 2, TEXT("RailwayShippingFixture"));
+	});
 }
 
 static FDelayedAutoRegisterHelper Startup(EDelayedRegisterRunPhase::EndOfEngineInit, &Run);
