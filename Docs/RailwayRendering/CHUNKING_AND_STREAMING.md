@@ -43,6 +43,21 @@ Why 200 m: about 300 sleepers (0.65 m synthetic spacing), 10–20 k LOD0 rail/be
 | Missing fasteners | fasteners derive from the owning chunk's sleepers only | RR-S-SLEEPER-03 |
 | LOD cracks | profile LOD deviation ≤ ε_k | RR-S-LOD-02, RR-VIS-04 |
 | Caps at seams | caps only on first/last chunk | RR-S-MESH-06 |
+| Mesh rail seam vertices differ (004.4) | segments cut at `D_c` in both chunks; crossings only on original edges; exact station `S_c` | RR-M-CM-SEAM-01 (32/32 vertices bit-identical), RR-S-CM-SEAM-01 |
+| Gaps at mesh segment boundaries (004.4) | canonical boundary double `d_{k+1}`; end loop canonicalized to start loop | RR-M-CM-SEAM-03/04, RR-S-CM-SEAM-03 |
+| Mesh UV jumps (004.4) | integer tile span per segment, integer per-chunk segment offset | RR-M-CM-SEAM-05 |
+| Mesh partition dependence (004.4) | global segment grid on d, never per chunk | RR-M-CM-REP-04, RR-M-CM-PART-01 |
+
+### 3.1 Mesh rails in the shared chunk system (004.4 extension, RR-D31)
+
+There is no separate chunk system for imported rail meshes. The partition, origins, AABBs, hashes and ownership rules above apply unchanged. Specific rules (CUSTOM_RAIL_MESH_DEFORMATION §6.3, §7):
+
+- **Segment grid.** Segment boundaries `d_k` form a global grid on the visual range, independent of chunk boundaries. A segment crossing `D_c` is cut by the seam plane in both chunks; each keeps its half.
+- **Ownership.** Continuous geometry, as for profile rings: the seam cut loop belongs to both chunks and is bit-identical. Triangles lying exactly in a plane ξ = const belong to the half-open piece `[lo, hi)`.
+- **Coincident boundaries.** A segment boundary within 1e-9 m of `D_c` is the seam itself; no extra plane.
+- **AABB.** From all deformed vertices (exact, computed after generation) — no prediction from the source bounding box needed.
+- **Hashes.** `VisualHash` includes the mesh source hash and deformation parameters; `GeometryHash` is unchanged. Partial regeneration therefore works per chunk exactly as for profile rails. `StretchToFit` depends on the whole visual range: changing the range length changes λ and hence every chunk of that range (expected, the visual hash covers the range length for this mode).
+- **Budgets.** Predicted vertex count per chunk from segment count and cut planes feeds the existing deterministic split (MESH_GENERATION §8).
 
 ## 4. Operating modes
 

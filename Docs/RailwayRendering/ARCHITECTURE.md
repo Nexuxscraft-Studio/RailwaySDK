@@ -1,6 +1,6 @@
 # RailwayRendering — architecture (Build 004)
 
-Build 004.1 was merged in PR #18. See [004.2 implementation and evidence](BUILD004_02_VALIDATION.md) for the subset implemented so far.
+Build 004.1 was merged in PR #18. See [004.2 implementation and evidence](BUILD004_02_VALIDATION.md) for the subset implemented so far. Build 004.4 extends this architecture with imported 3D rail meshes (§3a); the extension is a proposal pending owner approval.
 
 ## 1. Scope and principles
 
@@ -21,10 +21,10 @@ Principles (binding through AGENTS.md and the top-level ARCHITECTURE):
 | Module | Responsibility for track visuals |
 |---|---|
 | RailwayCore | SI units, conversion helpers, logging infrastructure |
-| RailwayDefinitions | visual Primary Data Assets (rail profile, sleeper, fastener, trackbed, track visual), field validation, IDs |
+| RailwayDefinitions | visual Primary Data Assets (rail profile, rail mesh from 004.4, sleeper, fastener, trackbed, track visual), field validation, IDs |
 | RailwayTrack | alignments, frames, rail reference points, stations/distances, breakpoints, debug drawing |
 | **RailwayRendering** (new, runtime) | profile compilation, sampling, extrusion, placement, chunking, UE mesh/instance output, preview actor |
-| RailwayRenderingEditor (new, editor, from 004.3) | geometric data validation in the editor, import actions, later bake tooling |
+| RailwayRenderingEditor (new, editor, from 004.3) | geometric data validation in the editor, import actions, rail mesh conversion (004.4), later bake tooling |
 | RailwayEditor (Build 005) | interactive track laying/editing; drives RailwayRendering through its public API |
 | RailwayPhysics (Build 009) | vehicle dynamics on RailwayTrack geometry only |
 
@@ -70,6 +70,35 @@ FRailwayAlignmentData ─────┤ (game thread)
 | Partition | alignment, chunk settings | `FChunkRange[]` | render component, rebuilt per alignment |
 | Sampling/extrusion/placement | alignment, snapshot, chunk, LOD | buffers, instances | job-local, moved to game thread, released after upload |
 | UE upload | buffers, instances | transient meshes/components | render component (`Transient`), destroyed on rebuild/unload |
+
+## 3a. Rail geometry sources
+
+Owner decision for Build 004.4: rails come from either of two sources that share one rendering infrastructure. Principle: data-driven, no-code content authoring (CUSTOM_RAIL_MESH_AUTHORING §1).
+
+| Shared by both sources | Procedural profile (`ProceduralProfile`, default) | Custom static mesh (`CustomStaticMesh`) |
+|---|---|---|
+| RailwayTrack alignment and frames, `DeriveGaugeParams`, gauge anchor w0, H_seat, foot centre | `URailwayRailProfileDefinition` → `CompileRailProfile` | `URailwayRailMeshDefinition` (editor conversion from the imported static mesh) → `CompileRailMesh` |
+| `PartitionAlignment`, chunk origins, chunk hashes, seams on `ETrackSide::After` | rings at sampler stations | source segments on a global grid along d, cut at sampler and seam stations |
+| `SampleRenderStations` (point set from the cross-section) | profile ring points | 8 bounding-box corner points |
+| `FRenderMeshBuffers`, `ToMeshDescription`, transient fast-build mesh, materials, LOD selection | analytic normals | inverse-transpose Jacobian normals |
+| sleepers, fasteners, trackbed (use w0, H_seat, foot centre) | — | — |
+| validation reporting, preview actor, render component | — | — |
+
+```
+URailwayTrackVisualDefinition ── RailGeometryMode ──┬─ ProceduralProfile → RailProfile → FCompiledRail (profile)
+                                                    └─ CustomStaticMesh  → RailMesh   → FCompiledRail (mesh)
+FCompiledTrackVisual { Gauge, Rail (profile) | RailMesh (mesh) — at most one set, Trackbed, Sleepers, Fasteners, Settings, ContentHash }
+BuildChunkMesh: shared stations → rail dispatch (extrude rings | deform segments) → trackbed → buffers
+```
+
+Rules:
+
+1. The mesh deformation uses the same map as the procedural rings (`C + σ(w0 + u')R + v'U`) and the same frame side, so procedural and mesh rails share gauge, cant, pivot and chunk behaviour (CUSTOM_RAIL_MESH_DEFORMATION §4, §10).
+2. Imported meshes are converted in the editor into serialized arrays (RR-D26). The runtime never reads `UStaticMesh` render data or source models.
+3. Deformed meshes are runtime meshes: never Nanite (RR-D03), no collision (RR-D10), never used by physics.
+4. There is one chunk system. Mesh segments that cross a chunk seam are cut there (RR-D31).
+5. Turnouts (Build 007) can use the procedural source through `IFrameSource`. Mesh rails additionally need frame rates (ω) and the distance inverse, which `IFrameSource` does not offer yet; in Build 004 the mesh path uses `FTrackAlignment` directly, and Build 007 extends `IFrameSource` before mesh rails run on turnout curves.
+6. Imported rail meshes are visual only: no collision, no physics or vehicle API exposure, never a wheel–rail contact profile (RR-O14). Their origin follows the profile crown convention, so the rendered head meets RailwayTrack's running-surface points (CUSTOM_RAIL_MESH_DEFORMATION §4.3).
 
 ## 4. Caching and update mechanisms
 
@@ -120,7 +149,10 @@ Build 003.10 is merged into master (PR #16 `e896725`, followed by PR #17 documen
 | [CHUNKING_AND_STREAMING.md](CHUNKING_AND_STREAMING.md) | chunk model, seams, modes, partial regeneration |
 | [PERFORMANCE_STRATEGY.md](PERFORMANCE_STRATEGY.md) | inherited RailwayTrack findings, budgets, unmeasured targets, benchmarks |
 | [VALIDATION_AND_TESTS.md](VALIDATION_AND_TESTS.md) | test IDs, tolerances, executed RR-M results |
-| [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | sub-builds 004.2–004.10 |
-| [DECISIONS.md](DECISIONS.md) | decisions RR-D01…D20, open questions RR-O01…O10 |
+| [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | sub-builds 004.2–004.10 (004.4 expanded) |
+| [CUSTOM_RAIL_MESH_DEFORMATION.md](CUSTOM_RAIL_MESH_DEFORMATION.md) | normative mathematics of imported rail mesh deformation (004.4) |
+| [CUSTOM_RAIL_MESH_AUTHORING.md](CUSTOM_RAIL_MESH_AUTHORING.md) | rail mesh data asset, authoring contract, editor conversion, validation messages (004.4) |
+| [DECISIONS.md](DECISIONS.md) | decisions RR-D01…D35, open questions RR-O01…O24 |
 | [REVIEWS/BUILD004_01_REVIEW.md](REVIEWS/BUILD004_01_REVIEW.md) | independent QA and module reviews of this specification |
+| [REVIEWS/BUILD004_04A_REVIEW.md](REVIEWS/BUILD004_04A_REVIEW.md) | reviews of the Build 004.4 architecture extension |
 | [Reference/](Reference/README.md) | Python prototype and results |

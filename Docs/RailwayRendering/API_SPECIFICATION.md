@@ -38,14 +38,24 @@ namespace Railway::Rendering {
 using Track::FStation; using Track::FTrackDistance; using Track::FTrackVec3; using Track::FTrackBasis;
 
 enum class ERenderStatus : std::uint8_t {
-    Ok, InvalidInput, TrackQueryFailed, ProfileInvalid, BudgetExceeded, Cancelled
+    Ok, InvalidInput, TrackQueryFailed, ProfileInvalid, BudgetExceeded, Cancelled,
+    RailMeshInvalid                       // 004.4: mesh rail failed conversion data checks or compile
 };
 enum class ERenderIssueSeverity : std::uint8_t { Info, Warning, Error };
 enum class ERenderIssueCode : std::uint16_t {
     TooFewVertices, NonFinite, DegenerateEdge, NotCounterClockwise, SelfIntersection,
     NoGaugeFaceAtMeasurementDepth, OriginNotOnOutline, LodDeviationExceeded, RailWidthMismatch,
     GaugeSourceMismatch, ToleranceNotMet, VertexBudgetExceeded, InstanceBudgetExceeded,
-    TrackStatus, InvalidSettings, SyntheticData, UnsupportedFormatVersion, ParseError
+    TrackStatus, InvalidSettings, SyntheticData, UnsupportedFormatVersion, ParseError,
+    // Build 004.4 extension (appended; existing values keep their numbers):
+    RailMeshMissing, RailMeshNotConverted, CompiledDataInvalid, RailMeshOutOfDate, SourceMeshUnavailable,
+    InvalidAxisMapping, InvalidScale, MaterialSlotInvalid, RailMeshMaterialKeyUnknown, LodSourceInvalid,
+    SegmentLengthInvalid, SegmentLengthMismatch, VertexOutsideSegment,
+    SeamPositionMismatch, SeamNormalOrUvMismatch, SeamUvSpanNotInteger, SeamMaterialMismatch, FaceInSeamPlane,
+    DegenerateTriangle, WindingNormalMismatch, SourceMeshTooDense, ReferencePointNotOnSurface,
+    RunningSurfaceMismatch, SegmentStretchExceeded, InvertedDeformation, DeformationNearSingular,
+    ExcessiveLongitudinalStretch, CapUnavailable, PossibleDiscreteFeatures, TangentsComputed,
+    ExtraChannelsDropped, HiResSourceIgnored, SyntheticNameMismatch
 };
 struct FRenderIssue { ERenderIssueSeverity Severity; ERenderIssueCode Code; double Station; double Value, Limit; std::string Field; };
 struct FRenderReport { std::vector<FRenderIssue> Issues; bool HasErrors() const; };
@@ -83,12 +93,58 @@ ERenderStatus ParseRailProfileJson(std::string_view Text, FRailProfileDesc& Out,
 
 `FCompiledSection` stores right-rail (authored) coordinates. Mirroring for the left rail is applied by the extruder (MATHEMATICS §2.4 step 4, §5.4). JSON parsing uses a minimal internal parser in core (no third-party dependency); the adapter may alternatively use UE's `FJsonSerializer` in the editor module and fill the same descriptor.
 
+### 3.1a Rail meshes (`RailMesh.h`, `RailMeshDeform.h`, Build 004.4 extension, RR-O19)
+
+Proposed; signatures may be refined by Codex without changing semantics. Mathematics: CUSTOM_RAIL_MESH_DEFORMATION.md.
+
+```cpp
+enum class ERailMeshRepeat : std::uint8_t { ExactClip, StretchToFit };
+enum class ERailMeshUv : std::uint8_t { Imported, TrackDistance };
+enum class ERailMeshNormals : std::uint8_t { Jacobian, FrameRotation };
+struct FRailMeshSection { std::uint32_t FirstIndex = 0, IndexCount = 0; std::uint16_t Slot = 0; };
+struct FRailMeshLodDesc {                         // converted segment, (ξ, u, v) metres, right rail, proper orientation
+    std::vector<std::array<float,3>> Positions, Normals;
+    std::vector<std::array<float,4>> TangentsAndSigns;   // xyz tangent, w binormal sign
+    std::vector<std::vector<std::array<float,2>>> Uvs;   // 1..3 channels → buffer UV0, UV1, UV3
+    std::vector<std::uint8_t> SeamFlags;                 // 0 interior, 1 start loop, 2 end loop (boundary rule by flag)
+    std::vector<std::array<std::uint8_t,4>> Colors;      // empty or one per vertex, linear RGBA8
+    std::vector<std::uint32_t> Indices; std::vector<FRailMeshSection> Sections;
+};
+struct FRailMeshDesc {
+    std::string Id; std::vector<FRailMeshLodDesc> Lods;
+    double SegmentLength = 0;   // (double)float32(end-loop ξ), CUSTOM_RAIL_MESH_DEFORMATION §3.2
+    ERailMeshRepeat Repeat = ERailMeshRepeat::ExactClip; double PhaseOffset = 0, MaxStretch = 0.05;
+    ERailMeshUv UvMode = ERailMeshUv::Imported; double TrackDistanceTile = 1; std::int32_t UvSpanTiles = 1;
+    ERailMeshNormals NormalMode = ERailMeshNormals::Jacobian;
+    bool bGaugeExplicit = false; double GaugeSlice = 0.5, GaugeFaceLateral = 0;
+    double MinStretch = 0.5, MaxStretchRatio = 1.5;
+    std::vector<float> SourceSlices;                     // distinct ξ values (snapping)
+    std::uint64_t SourceHash = 0;
+};
+struct FCompiledRailMesh {                          // immutable, shared by workers
+    FRailMeshDesc Mesh;                             // validated copy, un-inclined (β is applied by the deformation map)
+    double OriginLateral = 0 /*w0*/, SeatDepth = 0 /*H_seat*/, FootCentreLateral = 0;
+    std::array<double,2> InclinedBoxMin{}, InclinedBoxMax{};   // (u', v') bounding box after inclination
+    double Inclination = 0;
+};
+ERenderStatus CompileRailMesh(const FRailMeshDesc&, const FRailInstallDesc&, const FGaugeParams&,
+                              FCompiledRailMesh& Out, FRenderReport&);
+// Segment grid for one visual range (d range in metres); evaluated once per range, never per chunk.
+struct FRailMeshRepeatPlan { double Anchor = 0, EffectiveLength = 0, Lambda = 1; std::int64_t First = 0, Last = 0;
+                             double Boundary(std::int64_t K) const; };
+ERenderStatus PlanRailMeshRepeat(const FCompiledRailMesh&, double D0, double D1, FRailMeshRepeatPlan& Out, FRenderReport&);
+```
+
+The extruder dispatch in `BuildChunkMesh` calls an internal `DeformRailMeshChunk(alignment, compiled, plan, chunk, stations, side, buffers, report)` for each rail side. The mesh path needs, beyond frames, `EvaluateFrameRates` (ω) and `DistanceToStation`/`StationToDistance`. `IFrameSource` (§7) has neither, so in Build 004 the mesh path uses `FTrackAlignment` directly and bypasses `IFrameSource`; Build 007 extends `IFrameSource` with rates and the distance inverse before mesh rails can run on turnout curves. `CompileRailMesh` validates the descriptor again (the editor conversion is not trusted blindly: counts, finiteness, index range, seam loops, segment extent). The RailwayDefinitions asset ↔ descriptor conversion lives in the adapter (`RailwayVisualCompiler`), as for profiles.
+
 ### 3.2 Compiled visual snapshot
 
 ```cpp
 struct FCompiledTrackVisual {                    // immutable after construction, shared across workers
     FGaugeParams Gauge;
-    std::optional<FCompiledRail> Rail;           // empty → no rails
+    std::optional<FCompiledRail> Rail;           // empty → no rails (procedural profile)
+    std::optional<FCompiledRailMesh> RailMesh;   // 004.4: at most one of Rail / RailMesh is set (CompileTrackVisual
+                                                 // invariant, tested); two optionals keep 004.3 code compiling
     std::optional<FCompiledSection> Trackbed;    // empty → no trackbed
     std::optional<FSleeperLayoutDesc> Sleepers;  // empty → no sleepers
     std::vector<FFastenerDesc> Fasteners;
@@ -170,6 +226,9 @@ struct FRenderMeshBuffers {
     std::vector<float> BinormalSigns;          // ±1
     std::vector<float> UV0;                    // uv, MATHEMATICS §6
     std::vector<float> UV1;                    // uv: (material region id, perimeter fraction) for single-material masking
+    std::vector<float> UV3;                    // 004.4 optional: third imported channel of mesh rails; empty otherwise
+                                               // (UV2 remains reserved for the editor highlight, §6)
+    std::vector<std::uint8_t> Colors;          // 004.4 optional: linear RGBA8 per vertex; empty otherwise
     std::vector<std::uint32_t> Indices;        // triangle list, Unreal winding (MATHEMATICS §5.4)
     std::vector<FMeshSection> Sections;        // contiguous index ranges per material slot
     std::uint32_t VertexCount() const;
@@ -180,7 +239,7 @@ ERenderStatus BuildChunkMesh(const Track::FTrackAlignment&, const FCompiledTrack
                              const std::atomic<bool>* Cancel = nullptr);
 ```
 
-One station list per (chunk, LOD) is shared by both rails and the trackbed. End caps are generated only on `bFirst`/`bLast` chunks (and later at explicit rail breaks). Material slot assignment: rails slot 0 (single rail material with UV1 region mask, RR-D14) or one slot per region if `Settings.bRailSectionPerRegion`; trackbed slots follow its regions.
+One station list per (chunk, LOD) is shared by both rails and the trackbed. With a mesh rail the station point set is the 8 inclined bounding-box corners of both rails plus the trackbed points (CUSTOM_RAIL_MESH_DEFORMATION §6.1); cut planes inside segments are taken from that list. Optional channels: a buffer either has the channel for every vertex or leaves it empty; `ToMeshDescription` creates UV channels 2/3 and vertex colours only when present, so procedural output and its hashes are unchanged. End caps are generated only on `bFirst`/`bLast` chunks (and later at explicit rail breaks). Material slot assignment: rails slot 0 (single rail material with UV1 region mask, RR-D14) or one slot per region if `Settings.bRailSectionPerRegion`; trackbed slots follow its regions.
 
 ### 3.6 Instances (`Placement.h`)
 
@@ -208,7 +267,7 @@ std::uint64_t HashChunk(const FChunkRange&, const FCompiledTrackVisual&, std::in
 2. For every station in that list, the frames from `EvaluateTrackFrame(s, Before)` and `EvaluateTrackFrame(s, After)`: Station, Origin, ReferencePoint, Basis (T, R, U), Heading, Grade, Curvature, Cant, Distance. At S0 only After, at S1 only Before, unless S1 = L.
 3. `GetLength()`, gauge parameters and pivot of the alignment.
 
-Between consecutive breakpoints every quantity is an analytic function fixed by the element type and the end frames, so equal hash inputs imply equal geometry within the range up to hash collisions. Stable 64-bit hash (xxHash64 or FNV-1a 64) over IEEE bit patterns in a fixed field order. Not used for security. Used to skip regeneration of unchanged chunks (CHUNKING_AND_STREAMING §5).
+Between consecutive breakpoints every quantity is an analytic function fixed by the element type and the end frames, so equal hash inputs imply equal geometry within the range up to hash collisions. Stable 64-bit hash (xxHash64 or FNV-1a 64) over IEEE bit patterns in a fixed field order. `FCompiledTrackVisual::ContentHash` includes, for mesh rails, the mesh `SourceHash`, all deformation parameters and the converter version, so a re-converted mesh invalidates every chunk. Not used for security. Used to skip regeneration of unchanged chunks (CHUNKING_AND_STREAMING §5).
 
 ### 3.8 Thread-safety contract
 
@@ -238,6 +297,8 @@ RAILWAYRENDERING_API Railway::Rendering::FCompiledTrackVisualPtr CompileTrackVis
     const URailwayTrackVisualDefinition* Visual, const Railway::Rendering::FGaugeParams& Gauge,
     Railway::Rendering::FRenderReport& OutReport, FRailwayResolvedVisualAssets& OutAssets);
 ```
+
+In mesh mode the compiler loads `RailMesh` (soft reference) and converts its `CompiledLods` into `FRailMeshDesc`; it never touches the source `UStaticMesh`. Mesh material slots map to sections in slot order; `RailMeshMaterials` overrides by slot name.
 
 `FRailwayResolvedVisualAssets` holds hard pointers (`TObjectPtr`) to meshes/materials for the component's lifetime so they are not garbage-collected while referenced by generated components.
 

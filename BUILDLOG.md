@@ -349,3 +349,35 @@ Branch `feature/build004-03-visual-definitions` from master 87b9bec (merged PR #
 - NOT RUN live MCP session, manual Details-panel/file picker walkthrough, screenshots of asset editors or packaged runtime. Verify the [owner walkthrough](Docs/RailwayRendering/EDITOR_QUICKSTART.md) before acceptance. The Content Browser uses a synthetic gauge context. [Import format](Docs/RailwayRendering/PROFILE_IMPORT.md) and [review register](Docs/RailwayRendering/REVIEWS/BUILD004_03_REVIEW.md).
 
 004.3 follow-up. The owner checkout exposed MSVC C2872 in a combined unity translation unit. The original isolated build used adaptive exclusions. Qualified rendering symbols in RailwayVisualCompiler.cpp to prevent namespace leakage into preview code.
+
+## Build 004.4 (architecture extension) — Procedural Rail Profiles & Custom 3D Rail Meshes (2026-12-20)
+
+Draft branch `feature/build004-04-mesh-architecture-extension` from master df7614f (merged PR #20). Status: specification only, pending owner approval. It extends the 004.1 architecture and does not replace it. No source, project, plugin or config file changed. No merge or owner acceptance implied. The production implementation of 004.4 (Codex) follows after approval.
+
+- Owner decision implemented in the specification: rails come from a procedural 2D profile (unchanged) or from an imported, repeatable 3D static mesh segment, in the same infrastructure. Shared with procedural rails:
+  - gauge anchoring, frames, chunking, buffers, the fast-build output path and validation.
+- New documents:
+  - [CUSTOM_RAIL_MESH_DEFORMATION.md](Docs/RailwayRendering/CUSTOM_RAIL_MESH_DEFORMATION.md): normative mathematics. It covers the mapping, Jacobian normals and tangents, mirroring, singularities, adaptive slab subdivision, repetition, seams and budgets.
+  - [CUSTOM_RAIL_MESH_AUTHORING.md](Docs/RailwayRendering/CUSTOM_RAIL_MESH_AUTHORING.md): data asset matrix, authoring contract, editor conversion (Variant B), no-code workflow and validation codes.
+  - [Reference/custom_mesh_reference.py](Docs/RailwayRendering/Reference/custom_mesh_reference.py) and the review register [REVIEWS/BUILD004_04A_REVIEW.md](Docs/RailwayRendering/REVIEWS/BUILD004_04A_REVIEW.md).
+- Updated documents: architecture §3a, API, data definitions, mesh generation, chunking, Unreal backend, performance, validation, roadmap and Reference/README. Decisions RR-D21…D35 and open questions RR-O17…O24 were added. Root ARCHITECTURE.md and ROADMAP.md got pointers.
+- Roadmap: 004.4 is now "Production Rail Mesh Generation, Custom Static Mesh Deformation & Shared Chunking". It has internal steps 004.4.1–004.4.5, with stacked PRs recommended. 004.5–004.10 are unchanged apart from interface notes.
+- Python evidence: `python Docs/RailwayRendering/Reference/custom_mesh_reference.py` with CPython 3.11.0, Windows x64: 50 checks, all PASS, exit 0. Determinism hash c10e5633e3c73988 (interpreter-specific). Key values:
+  - dense error 0.917 mm ≤ 1 mm with the 0.9·ε sampler reserve;
+  - seams bit-identical in double and watertight;
+  - running surface at `R_rs`/`L_rs` +0.009 mm.
+  `rendering_reference.py` reran: 35 checks, all PASS.
+- Unreal facts UE-F12…F17 were checked by reading the installed UE 5.9 engine sources:
+  - CPU access and cook stripping;
+  - Nanite fallback reduction and stripping;
+  - mesh description editor-only;
+  - default tangent and UV precision;
+  - LOD streaming.
+  No Unreal build or editor run was involved.
+- Reviews, all read-only: RailwayQA, RailwayDefinitions, RailwayEditor, RailwayPhysics. 0 Critical, 10 High, 38 Medium, 36 Low findings. All High findings were fixed. The others were fixed or recorded as owner decisions; see the register. One pre-existing gap was found: the procedural dense check samples no quad diagonals. RR-S-SAMPLE-01 must add them.
+- Owner decisions open:
+  - RR-O17 (new primary asset type), RR-O18 (visual fields), RR-O19 (public API), RR-O20 (scope/stacked PRs), RR-O21 (test content location), RR-O22 (stretch/feature limitation), RR-O23 (LODs) and RR-O24 (mesh definition contract);
+  - RR-O12 is still open and blocks implementation approval;
+  - RR-O08 is due before Build 009.
+  The untracked `Content/` folder in the owner checkout is not part of this change.
+- NOT RUN: any C++ compile, RR-S tests, UHT, UE Editor or Shipping build, UE automation, editor conversion of a real FBX/glTF, cook and packaged Shipping test (RR-UE-CM-COOK-01/SHIP-01), GPU capture and benchmarks. All performance tiers M-LOW…M-STRESS are unmeasured.
