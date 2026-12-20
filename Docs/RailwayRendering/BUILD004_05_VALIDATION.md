@@ -22,7 +22,13 @@ python -B Scripts/GenerateSyntheticRail.py . --instances
 
 The import creates test packages under /Game/Railway/Test. Use an empty test directory. Inspect Saved/RailwayGPU and the RailwayInstances records in Report/RailwayGPU-*/Editor.log. PT-02 measures placement. PT-03 covers mesh finalization, component construction and instance upload submission, excluding placement. Component resource size is an engine estimate, excluding shared assets. A valid Nanite resource alone does not establish that the GPU rendered its clusters.
 
-## Validation on 2026-12-20
+## Paired spring clip revision
+
+Generate SYNTH_Clip.gltf with the same --instances command in an empty output folder. The embedded glTF contains two opposing spring clips with guide plates, washers and hex heads in one mesh. The three material slots are Guide, TemperedSteel and Zinc. Dimensions are illustrative and specific to the 100 mm wide synthetic foot with no pad or inclination. This is a visual sample, with no manufacturer or HSB dimensional claim.
+
+In RailwayFastenerDefinition use a single (0, 0) seat offset, zero anchor and the imported orientation with the 258 mm dimension across the track. The origin lies on sleeper top below the projected rail foot centre. Each rail gets one assembly, giving 322 instances for 161 sleepers. The test fixture uses classic rendering for the detailed clip and Nanite for the sleeper. Regenerate the fixture before running the revised capture.
+
+## Original block fixture validation on 2026-12-20
 
 - Both Python references passed. MSVC C++20 TrackCore reported zero failures and RenderCore passed. RR-S-SLEEPER-01..03 covered 1,000 seed-4001 partitions on metre gauge with random, grid and round-trip cuts. Each yielded the same ordered 447 placements. Frame and seat checks used 0.750, 1.000, 1.435 and 1.668 m gauge. The standalone source switch uses a seat snapshot. The editor test uses a real glTF conversion.
 - UE 5.9 Win64 Development Editor and Shipping builds passed. Automation with -culture=en passed 62/62 (Core 5, Definitions 10, Track 38, Rendering 9). RR-UE-ISM-01 compared both component classes against core transforms at 0.001 cm. Separate import, GPU capture and PIE passed. The first import launch put options before the project path and found no tests. The corrected runner passes the project first.

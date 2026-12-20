@@ -23,7 +23,7 @@ for (u, v), (w, z) in zip(ring, ring[1:] + ring[:1]):
         uv.append((x, t))
     indices.extend([(n,), (n+1,), (n+2,), (n,), (n+2,), (n+3,)])
 
-def write_mesh(name):
+def write_mesh(name, groups=None):
     blob = bytearray()
     views, accessors = [], []
     for i, rows in enumerate([positions, normals, uv, indices]):
@@ -38,6 +38,18 @@ def write_mesh(name):
                  meshes=[dict(name=name, primitives=[dict(indices=3, attributes=dict(POSITION=0, NORMAL=1, TEXCOORD_0=2))])],
                  buffers=[dict(byteLength=len(blob), uri="data:application/octet-stream;base64,"+base64.b64encode(blob).decode())],
                  bufferViews=views, accessors=accessors)
+    if groups:
+        template = accessors.pop()
+        primitives = []
+        model["materials"] = []
+        start = 0
+        for slot, (end, material) in enumerate(groups):
+            model["materials"].append(material)
+            primitives.append(dict(indices=len(accessors), material=slot,
+                                   attributes=dict(POSITION=0, NORMAL=1, TEXCOORD_0=2)))
+            accessors.append(dict(template, byteOffset=start*4, count=end-start))
+            start = end
+        model["meshes"][0]["primitives"] = primitives
     with (Path(sys.argv[1]) / f"{name}.gltf").open("x") as stream:
         json.dump(model, stream)
 
@@ -64,4 +76,5 @@ def box(name, width, length, bottom, top):
 
 if "--instances" in sys.argv:
     box("SYNTH_Sleeper", .22, 2., -.15, 0.)
-    box("SYNTH_Clip", .09, .04, 0., .045)
+    from SyntheticFastening import fastening
+    write_mesh("SYNTH_Clip", fastening(positions, normals, uv, indices))

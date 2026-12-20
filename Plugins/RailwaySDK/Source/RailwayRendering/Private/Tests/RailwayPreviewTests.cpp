@@ -2,6 +2,7 @@
 #include "RenderUnreal/RailwayTrackPreviewActor.h"
 #include "RailwayVisualDefinitions.h"
 #include "Misc/CommandLine.h"
+#include "AssetCompilingManager.h"
 #include "Misc/Parse.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "TrackUnreal/RailwayTrackDebugDraw.h"
@@ -240,9 +241,9 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		auto Track = A->Render->GetAlignment();
 		const auto Frame = Track->EvaluateTrackFrame(FStation(Station)).Value;
 		const auto Right = Unreal::ToUnrealDirection(Frame.Basis.R);
-		const FVector Focus = Unreal::ToUnrealPosition(Frame.Origin) + Right*(bClose ? 52.5 : bComparison ? 105. : 0.);
-		const FVector Eye = Focus - Unreal::ToUnrealDirection(Frame.Basis.T)*(bClose ? 42. : bComparison ? 510. : 950.)
-			+ Right*(bClose ? 36. : bComparison ? 0. : 185.) + FVector(0,0,bClose ? 20. : bComparison ? 240. : 180.);
+		const FVector Focus = Unreal::ToUnrealPosition(Frame.Origin) + Right*(bClose ? 52.5 : bComparison ? 105. : 0.) - FVector(0,0,bClose ? 7. : 0.);
+		const FVector Eye = Focus - Unreal::ToUnrealDirection(Frame.Basis.T)*(bClose ? 23. : bComparison ? 510. : 950.)
+			+ Right*(bClose ? 24. : bComparison ? 0. : 185.) + FVector(0,0,bClose ? 14. : bComparison ? 240. : 180.);
 		Camera->SetWorldLocationAndRotation(Eye, (Focus-Eye).Rotation());
 		if (bOverlay)
 		{
@@ -253,6 +254,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			Unreal::DrawTrackDebug(A->GetWorld(), *Track, A->GetActorTransform());
 			Thickness->SetWithCurrentPriority(Previous);
 		}
+		FAssetCompilingManager::Get().FinishAllCompilation();
 		A->GetWorld()->SendAllEndOfFrameUpdates();
 		Camera->CaptureScene();
 		TArray<FColor> Pixels;
@@ -290,7 +292,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 					if (Part->ComponentHasTag(TEXT("RailwayFastener"))) Clips += Part->GetInstanceCount();
 				}
 				TestEqual(TEXT("100m sleeper count"), Ties, 161);
-				TestEqual(TEXT("Two offsets on both rails"), Clips, 644);
+				TestEqual(TEXT("Paired clip assembly per rail"), Clips, 322);
 				auto* Mode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.Visualize"));
 				if (TestNotNull(TEXT("Nanite visualization"), Mode))
 				{
