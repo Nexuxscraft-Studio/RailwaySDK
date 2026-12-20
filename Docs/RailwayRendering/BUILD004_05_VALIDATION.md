@@ -28,6 +28,10 @@ Generate SYNTH_Clip.gltf with the same --instances command in an empty output fo
 
 In RailwayFastenerDefinition use a single (0, 0) seat offset, zero anchor and the imported orientation with the 258 mm dimension across the track. The origin lies on sleeper top below the projected rail foot centre. Each rail gets one assembly, giving 322 instances for 161 sleepers. The test fixture uses classic rendering for the detailed clip and Nanite for the sleeper. Regenerate the fixture before running the revised capture.
 
+### Spring toe contact check
+
+For the uninclined SYNTH_RailA fixture with zero pad, the foot extends 50 mm either side of the projected centre. The guide starts at 51 mm and rests at sleeper height zero. The former toes cleared the sloped foot by 0.61–0.79 mm. Lowering the whole assembly would bury the guides. The revised toes extend inward to about 28 mm from centre and bear on the 8:44 slope. Each toe has a projected contact area of 89–90 mm² measured on the exported glTF. The generator checks for a contact quad at each toe. Keep the single zero seat offset. This checks geometric contact only. A different pad thickness, foot profile or inclination requires a fresh fit check.
+
 ## Original block fixture validation on 2026-12-20
 
 - Both Python references passed. MSVC C++20 TrackCore reported zero failures and RenderCore passed. RR-S-SLEEPER-01..03 covered 1,000 seed-4001 partitions on metre gauge with random, grid and round-trip cuts. Each yielded the same ordered 447 placements. Frame and seat checks used 0.750, 1.000, 1.435 and 1.668 m gauge. The standalone source switch uses a seat snapshot. The editor test uses a real glTF conversion.

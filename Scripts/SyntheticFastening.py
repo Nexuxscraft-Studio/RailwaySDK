@@ -51,10 +51,11 @@ def fastening(positions, normals, uv, indices):
     finish("Guide", [.033,.041,.052], .15, .66)
 
     # A continuous spring passes beneath the washer, with two toes on the foot.
-    arm = [(46,40,17), (46,50,21), (48,69,41), (49,91,47),
+    arm = [(46,30,17), (46,40,15), (46,50,21), (48,69,41), (49,91,47),
            (47,108,38), (40,115,23), (26,112,20), (17,99,20),
            (15,81,20), (12,67,20)]
     path = arm + [(0,62,20)] + [(-x,y,z) for x,y,z in reversed(arm)]
+    contact = set()
     for side in (-1, 1):
         controls = [path[0], *path, path[-1]]
         curve = []
@@ -73,14 +74,26 @@ def fastening(positions, normals, uv, indices):
             u = cross(v,tangent)
             ns = [tuple(a*x+b*y for x,y in zip(u,v)) for a,b in circle(1,12)]
             ring = [tuple(x+7*y for x,y in zip(center,n)) for n in ns]
+            # Forge a flat bearing face on each toe. SYNTH_RailA rises
+            # 8 mm over 44 mm inward from its 50 mm half-width edge.
+            for j, (x, y, z) in enumerate(ring):
+                surface = 8 + (50 - abs(y)) * 8 / 44
+                if abs(y) <= 50 and z < surface:
+                    ring[j] = (x, y, surface)
+                    ns[j] = unit((0, -side * 8, -44))
             if i == 0:
                 face(ring[::-1])
             else:
                 for j in range(len(ring)):
-                    face([prev[j-1],prev[j],ring[j],ring[j-1]],
-                         [pn[j-1],pn[j],ns[j],ns[j-1]])
+                    quad = (prev[j-1], prev[j], ring[j], ring[j-1])
+                    face(quad, [pn[j-1], pn[j], ns[j], ns[j-1]])
+                    if all(abs(y) <= 50 and abs(z - (8 + (50-abs(y))*8/44)) < 1e-9
+                           for x, y, z in quad):
+                        contact.add((side, center[0] > 0))
             prev, pn = ring, ns
         face(ring)
+    if len(contact) != 4:
+        raise ValueError("Each of the four spring toes must bear on the rail foot")
     finish("TemperedSteel", [.23,.085,.037], .54, .52)
 
     for side in (-1, 1):
