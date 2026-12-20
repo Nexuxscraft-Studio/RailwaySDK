@@ -202,6 +202,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 					WriteVector(Mesh.Normals, Normal);
 					WriteVector(Mesh.Tangents, B.T);
 					Mesh.BinormalSigns.push_back(float(-Sign));
+					Mesh.LocalDistance.push_back(float(F.Distance.Value - Chunk->D0.Value));
 					Mesh.UV0.insert(Mesh.UV0.end(), {float(F.Distance.Value), float(V.Z)});
 					Mesh.UV1.insert(Mesh.UV1.end(), {0, 0});
 				}
@@ -311,6 +312,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 			WriteVector(Buffer.Normals, N);
 			WriteVector(Buffer.Tangents, Tx);
 			Buffer.BinormalSigns.push_back(Hand < 0 ? -1.f : 1.f);
+			Buffer.LocalDistance.push_back(float(F.Distance.Value - Chunk->D0.Value));
 			Buffer.UV0.insert(Buffer.UV0.end(), {float(UvX), float(UvY)});
 			Buffer.UV1.insert(Buffer.UV1.end(), {Cap ? 0.f : float(P.Region), float(P.Perimeter / Perimeter)});
 			return true;
@@ -458,6 +460,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 				WriteVector(Buffer.Normals, Normalize(Normals[I]));
 				WriteVector(Buffer.Tangents, T);
 				Buffer.BinormalSigns.push_back(1.f);
+				Buffer.LocalDistance.push_back(float(F.Distance.Value - Chunk->D0.Value));
 				Buffer.UV0.insert(Buffer.UV0.end(), {float(U), float(V)});
 				Buffer.UV1.insert(Buffer.UV1.end(), {float(P.Region), float(P.Perimeter / Bed->Perimeter)});
 			}

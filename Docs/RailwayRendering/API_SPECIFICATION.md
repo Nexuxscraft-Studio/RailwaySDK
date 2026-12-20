@@ -230,7 +230,7 @@ struct FRenderMeshBuffers {
     std::vector<float> UV0;                    // uv, MATHEMATICS §6
     std::vector<float> UV1;                    // uv: (material region id, perimeter fraction) for single-material masking
     std::vector<float> UV3;                    // 004.4 optional: third imported channel of mesh rails; empty otherwise
-                                               // (UV2 remains reserved for the editor highlight, §6)
+                                               // LocalDistance stores UV2.x in metres relative to D0 for highlighting (§6)
     std::vector<std::uint8_t> Colors;          // 004.4 optional: linear RGBA8 per vertex; empty otherwise
     std::vector<std::uint32_t> Indices;        // triangle list, Unreal winding (MATHEMATICS §5.4)
     std::vector<FMeshSection> Sections;        // contiguous index ranges per material slot
@@ -242,7 +242,7 @@ ERenderStatus BuildChunkMesh(const Track::FTrackAlignment&, const FCompiledTrack
                              const std::atomic<bool>* Cancel = nullptr);
 ```
 
-One station list per (chunk, LOD) is shared by both rails and the trackbed. With a mesh rail the station point set is the 8 inclined bounding-box corners of both rails plus the trackbed points (CUSTOM_RAIL_MESH_DEFORMATION §6.1); cut planes inside segments are taken from that list. Optional channels: a buffer either has the channel for every vertex or leaves it empty; `ToMeshDescription` creates UV channels 2/3 and vertex colours only when present, so procedural output and its hashes are unchanged. End caps are generated only on `bFirst`/`bLast` chunks (and later at explicit rail breaks). Material slot assignment: rails slot 0 (single rail material with UV1 region mask, RR-D14) or one slot per region if `Settings.bRailSectionPerRegion`; trackbed slots follow its regions.
+One station list per (chunk, LOD) is shared by both rails and the trackbed. With a mesh rail the station point set is the 8 inclined bounding-box corners of both rails plus the trackbed points (CUSTOM_RAIL_MESH_DEFORMATION §6.1); cut planes inside segments are taken from that list. Optional channels: a buffer either has the channel for every vertex or leaves it empty; `ToMeshDescription` writes local 3D distance in UV2.x for all generated meshes. UV3 and vertex colours remain optional. End caps are generated only on `bFirst`/`bLast` chunks (and later at explicit rail breaks). Material slot assignment: rails slot 0 (single rail material with UV1 region mask, RR-D14) or one slot per region if `Settings.bRailSectionPerRegion`; trackbed slots follow its regions.
 
 ### 3.6 Instances (`Placement.h`)
 

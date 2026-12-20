@@ -3,6 +3,7 @@
 #include "Components/SceneComponent.h"
 #include "TrackUnreal/RailwayTrackData.h"
 #include "RenderGeometry/Extrusion.h"
+#include "RailwayVisualCompiler.h"
 #include <memory>
 #include <utility>
 #include "RailwayTrackRenderComponent.generated.h"
@@ -33,12 +34,44 @@ struct RAILWAYRENDERING_API FRailwayPreviewSampling
 	bool operator==(const FRailwayPreviewSampling&) const = default;
 };
 
+struct FRailwayStationRange
+{
+	double S0Meters = 0, S1Meters = 0;
+};
+enum class ERailwayStaleChunkPolicy : uint8 { KeepVisible, Hide };
+struct FRailwayPreviewOptions
+{
+	FRailwayStationRange StationWindow;
+	int32 Lod = 1;
+	UMaterialInterface* MaterialOverride = nullptr;
+	ERailwayStaleChunkPolicy StaleChunkPolicy = ERailwayStaleChunkPolicy::KeepVisible;
+	int32 MaxChunksPerFrame = 2;
+};
+
 UCLASS(ClassGroup=Railway, meta=(BlueprintSpawnableComponent))
 class RAILWAYRENDERING_API URailwayTrackRenderComponent : public USceneComponent
 {
 	GENERATED_BODY()
 public:
 	URailwayTrackRenderComponent();
+	bool bAsyncGeneration = false, bStreaming = false;
+	double LoadDistanceMeters = 2000, UnloadDistanceMeters = 2500, GameThreadBudgetMs = 2;
+	int32 MaxConcurrentJobs = 4;
+	FVector StreamingViewLocation = FVector::ZeroVector;
+	uint64 MeshRevision = 0;
+	void PumpStreaming(FVector WorldViewLocation);
+#if WITH_EDITOR
+	double PeakPumpMs = 0;
+#endif
+	int32 GetActiveChunkCount() const;
+	int32 GetRunningJobCount() const;
+	bool IsChunkActive(int32 Index) const;
+	bool IsChunkPending(int32 Index) const;
+	void InvalidateStationRange(double S0Meters, double S1Meters);
+	void SetPreviewOverride(std::shared_ptr<const Railway::Track::FTrackAlignment> Temporary, const FRailwayPreviewOptions& Options);
+	void CancelPreview();
+	void CommitPreview();
+	void SetHighlightRanges(TConstArrayView<FRailwayStationRange> Ranges);
 	void SetAlignment(std::shared_ptr<const Railway::Track::FTrackAlignment> Alignment, const FRailwayAlignmentData* SourceData);
 	void SetInputError(const FString& Message);
 	void RequestRebuild(ERailwayRebuildMode Mode, const Railway::Rendering::FCompiledTrackVisual* Compiled = nullptr,
@@ -79,6 +112,17 @@ private:
 	bool bDefinitionChanged = false;
 	FDelegateHandle PropertyHandle, TransactionHandle;
 #endif
+	std::shared_ptr<struct FRailwayStreamState> Stream;
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	FRailwayResolvedVisualAssets ResolvedAssets;
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TObjectPtr<UMaterialInterface> PreviewMaterial;
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional, TextExportTransient)
+	TObjectPtr<UMaterialInterface> HighlightMaterial;
+	void ReleaseChunk(int32 Index);
+	void FinalizeChunk(struct FRailwayChunkJob& Job, UStaticMesh* Prepared);
+	void RefreshPreview();
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	void Reconcile(bool bClear);
 	void Fail(const FString& Message);
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
@@ -87,7 +131,7 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> ChunkMeshComponents;
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, TextExportTransient)
 	TArray<TObjectPtr<UStaticMeshComponent>> InstanceComponents;
-	TArray<int32> InstanceChunkIndices;
+	TArray<int32> InstanceChunkIndices, InstancePolicies;
 	std::shared_ptr<const Railway::Track::FTrackAlignment> Input;
 	TOptional<FRailwayAlignmentData> Source;
 	TArray<Railway::Rendering::FChunkRange> Chunks;

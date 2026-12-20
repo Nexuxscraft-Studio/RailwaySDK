@@ -113,7 +113,7 @@ void BenchmarkNetwork()
 						for (const auto& Issue:Local.Issues) if(Issue.Severity==ERenderIssueSeverity::Warning) ++Warnings;
 						Vertices+=B.VertexCount(); Triangles+=B.Indices.size()/3;
 						Bytes+=4*(B.Positions.size()+B.Normals.size()+B.Tangents.size()+B.BinormalSigns.size()+
-							B.UV0.size()+B.UV1.size()+B.UV3.size()+B.Indices.size())+B.Colors.size()+sizeof(FMeshSection)*B.Sections.size();
+							B.UV0.size()+B.UV1.size()+B.LocalDistance.size()+B.UV3.size()+B.Indices.size())+B.Colors.size()+sizeof(FMeshSection)*B.Sections.size();
 					}
 				});
 			for (auto& W:Workers) W.join();

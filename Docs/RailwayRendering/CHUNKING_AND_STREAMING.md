@@ -97,3 +97,7 @@ Mesh data reuse across chunks (identical straight chunks) is not attempted in Bu
 | Mesh memory | LOD0 ~2.4 MB/km (estimate, MESH_GENERATION §8) → only loaded chunks resident; 100 km fully resident would be ~240 MB LOD0 and is not a supported mode |
 | Coordinates | double route-local, chunk-local float32, LWC world transforms |
 | Several alignments | one render component per alignment in Build 004; network-level management with Build 006 topology |
+
+## 004.8 implementation
+
+For validation, controls and known differences from this specification see [the streaming report](BUILD004_08_VALIDATION.md). Both switches default off for existing levels. The preview actor pumps the render component on the game thread. Native hosts using async or streaming mode must call PumpStreaming with a world-space view location each tick. Supply updated alignment and visual snapshots via SetAlignment and RequestRebuild when source data changes. InvalidateStationRange operates on the current snapshot and includes both seam owners.

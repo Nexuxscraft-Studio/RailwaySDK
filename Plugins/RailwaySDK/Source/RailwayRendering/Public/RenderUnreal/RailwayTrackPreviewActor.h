@@ -11,7 +11,7 @@ UENUM()
 enum class ERailwayPreviewSource : uint8 { Preset, Inline };
 
 UENUM()
-enum class ERailwayPreviewPreset : uint8 { Straight100m, Curve1km, SynthR60, GradeAndCant, GaugeVariants };
+enum class ERailwayPreviewPreset : uint8 { Straight100m, Curve1km, SynthR60, GradeAndCant, GaugeVariants, Straight10km, Straight50km, Straight100km };
 
 UENUM()
 enum class ERailwaySyntheticGauge : uint8
@@ -51,6 +51,18 @@ public:
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bUseHISM = false;
 	// Zero uses the spacing from the visual definition.
 	UPROPERTY(EditAnywhere, Category="Railway|Visual", meta=(ClampMin="0")) double SleeperSpacingOverrideMeters = 0;
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming") bool bAsyncGeneration = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming") bool bStreaming = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming", meta=(ClampMin="0")) double LoadDistanceMeters = 2000;
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming", meta=(ClampMin="0")) double UnloadDistanceMeters = 2500;
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming", meta=(ClampMin="0.1")) double GameThreadBudgetMs = 2;
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming", meta=(ClampMin="1", ClampMax="64")) int32 MaxConcurrentJobs = 4;
+	// Follow the player/editor viewport unless a fixed station is selected.
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming") bool bUseViewStation = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming", meta=(ClampMin="0")) double ViewStationMeters = 0;
+	UPROPERTY(EditAnywhere, Category="Railway|Streaming") FVector2D UpdateRangeMeters = FVector2D(20, 40);
+	UFUNCTION(CallInEditor, Category="Railway") void InvalidatePreviewRange();
+	UPROPERTY(VisibleAnywhere, Transient, DuplicateTransient, NonTransactional, Category="Railway|Status") FString StreamingStatus;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawDebugGeometry = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDebugOnlyWhenSelected = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawRailMeshSegmentBoundaries = false;
@@ -70,6 +82,7 @@ public:
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 #if WITH_EDITOR
 	virtual bool ShouldTickIfViewportsOnly() const override { return true; }
@@ -78,6 +91,17 @@ public:
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
 #endif
 private:
+	FVector ViewLocation() const;
+	TArray<TSharedPtr<struct FStreamableHandle>> Preloads;
+	TSet<FSoftObjectPath> RequestedPaths;
+	bool QueueVisualDependencies();
+	void CancelPreloads();
+	void BuildPreview();
+#if !UE_BUILD_SHIPPING
+	void ApplyDebugMaterials();
+	uint64 DebugRevision = 0;
+	bool bHasVisual = false;
+#endif
 	FRailwayAlignmentData Inputs() const;
 	FRailwayAlignmentData LastInputs;
 #if !UE_BUILD_SHIPPING

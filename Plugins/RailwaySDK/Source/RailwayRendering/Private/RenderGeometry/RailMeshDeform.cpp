@@ -320,6 +320,7 @@ ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrack
 			if (!(Length(Position) < std::numeric_limits<float>::max() && std::abs(Sign) > 1e-14))
 				return Issue(Code::CompiledDataInvalid, S);
 			Coordinates.push_back({S, W, Z});
+			Mesh.LocalDistance.push_back(float(Distance - Chunk.D0.Value));
 			Append(Mesh.Positions, Position);
 			Append(Mesh.Normals, N);
 			Append(Mesh.Tangents, Tx);

@@ -416,3 +416,11 @@ Validation of 861d26c. The first NullRHI run crashed during map creation followi
 ### Build 004.7 — Materials, UVs and LOD
 
 Branch feature/build004-07-materials-uv-lod, draft PR #27 against master. GO-WITH-CONDITIONS for owner review. Five material masters, two debug graphs, eight instances, eight original textures, eight saved visuals and three generated LODs. Full-precision UVs, per-level sampling, internal seam rings, supplied import LOD conversion and named overrides. Standalone suites, Python references, Editor and Shipping builds, 65/65 automation including GPU and PIE, DataValidation and explicit example packaging passed. Verified 50 staged packages. The extra 1 km bed experiment exceeded a 10 µm vector threshold at 600 m while meeting the existing 15 µm coordinate bound. Packaged NullRHI exit inconclusive. Continuous visual switch inspection and packaged GPU runtime NOT RUN. See [measurements, QA limits and GPU evidence](Docs/RailwayRendering/BUILD004_07_VALIDATION.md) and [editor instructions](Docs/RailwayRendering/TRACK_EXAMPLES.md).
+
+### Build 004.8 — Streaming, async generation and partial updates
+
+Branch feature/build004-08-streaming-async from 3ba4543, draft PR #28. NO-GO. Opt-in UE tasks, distance streaming, invalidation, preview windows, primitive highlight data and stats. Standalone and Python checks, Editor/Shipping, 68 automation cases including GPU/PIE, DataValidation and explicit example packaging passed. PT-06 passed. PT-07 exceeded 2 ms per actor tick. Shipping exit inconclusive. Highlight shader and soak tests outstanding. [Results, captures and limitations](Docs/RailwayRendering/BUILD004_08_VALIDATION.md).
+
+### Build 004.8 — follow-up on draft PR #28
+
+Branch feature/build004-08-streaming-async. GO-WITH-CONDITIONS for owner review. Worker-owned MeshDescriptions, staged game-thread LODs, distance-correct highlight overlay and per-instance data. PT-06 passed in 1133.956 ms with 60 Hz pacing. PT-07 passed with a 1.342 ms peak actor tick, 1.178 ms PIE pump and 70.297 ms to on-screen observation. Standalone suites, 25 network runs, both references, Editor/Shipping builds, 70 automation tests, DataValidation and bounded D3D12/NullRHI Shipping probes passed. No change to precision thresholds. See [measurements, review limits and reproduction](Docs/RailwayRendering/BUILD004_08_VALIDATION.md).

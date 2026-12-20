@@ -368,7 +368,7 @@ void TestCustomRails()
 		REQUIRE(BuildChunkMesh(*A,V,{&Chunks.front(),0,true,false},B,Stats,Report)==Status::Ok);
 		auto Ms=std::chrono::duration<double,std::milli>(Clock::now()-Start).count();
 		const auto Bytes=4*(B.Positions.size()+B.Normals.size()+B.Tangents.size()+B.BinormalSigns.size()+
-			B.UV0.size()+B.UV1.size()+B.UV3.size()+B.Indices.size())+B.Colors.size()+sizeof(FMeshSection)*B.Sections.size();
+			B.UV0.size()+B.UV1.size()+B.LocalDistance.size()+B.UV3.size()+B.Indices.size())+B.Colors.size()+sizeof(FMeshSection)*B.Sections.size();
 		const char* Names[]={"Procedural","M-LOW","M-MED","M-HIGH","M-STRESS"};
 		std::printf("SYNTH-R60 1 chunk %.3fm %s %.3f ms %u vertices %zu triangles %zu payload bytes\n",
 			Chunks.front().S1.Value,Names[Tier+1],Ms,B.VertexCount(),B.Indices.size()/3,Bytes);
