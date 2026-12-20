@@ -410,3 +410,5 @@ Follow-up to merged PR #25 on feature/build004-06-trackbed. Six saved visuals sh
 ### Build 004.7 — partial material and UV integration
 
 Branch feature/build004-07-materials-uv-lod from c5babb6. NO-GO. Named fastener overrides, imported rail null fallback and procedural rail tile lengths. See [example usage](Docs/RailwayRendering/TRACK_EXAMPLES.md). MSVC Test-TrackCore.ps1 and Test-RenderCore.ps1 passed including RR-S-LOD-02. Static review found a potential batch increase for repeated overrides. No new content or LOD chains yet. RR-S-MESH-04, RR-VIS-04/05, Shipping, packaged content, PIE, GPU captures and performance comparisons NOT RUN. Existing screenshots and performance data do not validate this branch.
+
+Validation of 861d26c. The first NullRHI run crashed during map creation following an incremental build that rebuilt only RailwayDefinitions. After recompiling all SDK translation units for UE 5.9 Development Editor, Automation RunTests Railway.Rendering completed with 7 successes, 3 successes with warnings and 0 failures. This includes RR-UE-DEF-01 and RR-UE-ISM-01. The cause of the earlier crash is unconfirmed. Draft PR #27 remains NO-GO.
