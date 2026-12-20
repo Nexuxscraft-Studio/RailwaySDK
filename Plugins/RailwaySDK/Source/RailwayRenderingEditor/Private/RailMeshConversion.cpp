@@ -300,7 +300,7 @@ bool Execute(FDef& D, bool Detect)
 		D.UpdateSummary();
 		D.ConversionReport.Add(TEXT("Conversion successful."));
 	}
-	if (!Valid) UE_LOG(LogTemp,Warning,TEXT("%s: %s"),*D.GetPathName(),*D.ConversionReport.Last());
+	if (!Valid) UE_LOG(LogTemp,Warning,TEXT("Conversion rejected for %s (%s)"),*D.GetPathName(),*D.ConversionReport.Last());
 	D.PostEditChange();
 	return Valid;
 }

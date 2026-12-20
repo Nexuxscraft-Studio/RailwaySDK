@@ -25,6 +25,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	Stats = {};
 	const auto &Settings = Visual.Settings;
 	const auto *Chunk = Request.Chunk;
+	if (Request.DebugSamplerCuts) Request.DebugSamplerCuts->clear();
 	auto Fail = [&](ERenderIssueCode Code, const char *Field, double S = 0, double Value = 0, double Limit = 0) {
 		Report.Issues.push_back({ERenderIssueSeverity::Error, Code, S, Value, Limit, Field});
 		if (Code == ERenderIssueCode::TrackStatus)
@@ -61,7 +62,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	{
 		if (Visual.Rail)
 			return Fail(ERenderIssueCode::InvalidSettings, "RailGeometryMode");
-		return DeformRailMeshChunk(A, Visual, *Chunk, Gauge, Out, Stats, Report, Cancel);
+		return DeformRailMeshChunk(A, Visual, *Chunk, Gauge, Out, Stats, Report, Cancel, Request.DebugSamplerCuts);
 	}
 	if (Visual.Rail)
 	{

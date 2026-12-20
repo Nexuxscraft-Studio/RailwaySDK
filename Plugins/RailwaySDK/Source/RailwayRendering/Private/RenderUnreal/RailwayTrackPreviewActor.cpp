@@ -6,6 +6,7 @@
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "TrackUnreal/RailwayTrackDebugDraw.h"
 #include "Engine/World.h"
+#include "DrawDebugHelpers.h"
 
 namespace
 {
@@ -161,6 +162,9 @@ void ARailwayTrackPreviewActor::Regenerate()
 		if (!Definition) return Fail(TEXT("Visual could not be loaded"));
 		Compiled = CompileTrackVisual(Definition,
 			{D.GaugeMeters, D.GaugeMeasurementDepthMeters, D.CantReferenceWidthMeters}, Diagnostics, Assets);
+#if WITH_EDITOR
+		Render->WatchDefinitions(Selected.Get());
+#endif
 		if (!Compiled)
 		{
 			for (const auto& Issue : Diagnostics.Issues)
@@ -170,12 +174,27 @@ void ARailwayTrackPreviewActor::Regenerate()
 			return Fail(TEXT("Visual could not be compiled"));
 		}
 	}
+#if WITH_EDITOR
+	if (Selected.IsNull()) Render->WatchDefinitions(nullptr);
+#endif
+#if !UE_BUILD_SHIPPING
+	Render->bCollectSamplerCuts = bDrawRailMeshCutPlanes;
+	DebugPlan = {};
+	DebugCrown = Compiled && Compiled->RailMesh ? Compiled->RailMesh->OriginLateral :
+		Compiled && Compiled->Rail ? Compiled->Rail->OriginLateral : D.CantReferenceWidthMeters / 2;
+	if (Compiled && Compiled->RailMesh && (bDrawRailMeshSegmentBoundaries || bDrawRailMeshCutPlanes))
+	{
+		Railway::Rendering::FRenderReport DebugReport;
+		Railway::Rendering::PlanRailMeshRepeat(*Compiled->RailMesh, 0,
+			Render->GetAlignment()->GetLength3D().Value, DebugPlan, DebugReport);
+	}
+#endif
 	Render->SettingsOverride = Sampling;
 	Render->bUseSettingsOverride = true;
 	Render->bShowRails = bShowRails;
 	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Diagnostics, &Assets);
 	Status = Render->GetState() == ERailwayRenderState::Error ? Render->GetLastError() :
-		FString::Printf(TEXT("Ready | %s | gauge %.3f m | %s"), Compiled ? TEXT("Procedural Profile") : TEXT("SYNTH_RailBox"), D.GaugeMeters,
+		FString::Printf(TEXT("Ready | %s | gauge %.3f m | %s"), Compiled && Compiled->RailMesh ? TEXT("Custom Static Mesh") : Compiled ? TEXT("Procedural Profile") : TEXT("SYNTH_RailBox"), D.GaugeMeters,
 			bShowRails ? TEXT("visible") : TEXT("hidden"));
 	if (Compiled)
 	{
@@ -213,13 +232,69 @@ void ARailwayTrackPreviewActor::BeginPlay()
 void ARailwayTrackPreviewActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+#if WITH_EDITOR
+	bPending |= Render->ConsumeDefinitionChange() && bAutoRegenerate;
+#endif
 	const bool bValid = Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform());
 	if (bValid == bInvalidTransform || (bPending && (!bInteractive || FPlatformTime::Seconds() - LastBuildTime >= .1)))
 		Regenerate();
 #if !UE_BUILD_SHIPPING
 	if (bValid && bDrawDebugGeometry && (!bDebugOnlyWhenSelected || IsSelected()))
 		if (auto Track = Render->GetAlignment())
-			Railway::Track::Unreal::DrawTrackDebug(GetWorld(), *Track, GetActorTransform());
+		{
+			using namespace Railway::Track;
+			Unreal::DrawTrackDebug(GetWorld(), *Track, GetActorTransform());
+			auto Mark = [&](FStation Station, FColor Color, bool Axes)
+			{
+				auto Sample = Track->EvaluateTrackFrame(Station);
+				if (!Sample.IsOk()) return;
+				const auto& F = Sample.Value;
+				auto WorldPoint = [&](FTrackVec3 P) { return GetActorTransform().TransformPosition(Unreal::ToUnrealPosition(P)); };
+				for (double Side : {-1., 1.})
+				{
+					const auto P = F.Origin + F.Basis.R * (Side * DebugCrown);
+					auto Line = [&](FTrackVec3 A, FTrackVec3 B, FColor C)
+					{
+						DrawDebugLine(GetWorld(), WorldPoint(A), WorldPoint(B), C, false, -1, 0, 1);
+					};
+					Line(P - F.Basis.U * .15, P + F.Basis.U * .15, Color);
+					Line(P - F.Basis.R * .1, P + F.Basis.R * .1, Color);
+					if (Axes)
+					{
+						Line(P, P + F.Basis.T * .3, FColor::Red);
+						Line(P, P + F.Basis.R * (.2 * Side), FColor::Green);
+						Line(P, P + F.Basis.U * .2, FColor::Blue);
+					}
+					if (bDrawGaugeAnchors)
+					{
+						const auto Gauge = F.Origin + F.Basis.R * (Side * LastInputs.GaugeMeters / 2)
+							- F.Basis.U * LastInputs.GaugeMeasurementDepthMeters;
+						Line(P, Gauge, FColor::Yellow);
+						DrawDebugPoint(GetWorld(), WorldPoint(Gauge), 6, FColor::Yellow);
+					}
+				}
+			};
+			if (bDrawRailMeshSourceFrame || bDrawGaugeAnchors) Mark(FStation(0), FColor::White, bDrawRailMeshSourceFrame);
+			if (bDrawRailMeshCutPlanes)
+				for (auto Cut : Render->SamplerCuts) Mark(Cut, FColor::Magenta, false);
+			if (bDrawChunkBoundaries || bDrawRailMeshCutPlanes)
+				for (const auto& C : Render->GetChunks())
+				{
+					Mark(C.S0, FColor::Cyan, false);
+					if (C.bLast) Mark(C.S1, FColor::Cyan, false);
+				}
+			if (bDrawRailMeshSegmentBoundaries || bDrawRailMeshCutPlanes)
+				for (auto K = DebugPlan.First; DebugPlan.EffectiveLength > 0 && K <= DebugPlan.Last + 1; ++K)
+				{
+					auto S = Track->DistanceToStation(FTrackDistance(DebugPlan.Boundary(K)));
+					if (S.IsOk()) Mark(S.Value, FColor::Orange, false);
+				}
+			if (bDrawRailMeshStretchWarnings)
+				for (const auto& Issue : Render->GetLastReport().Issues)
+					if (Issue.Code == Railway::Rendering::ERenderIssueCode::ExcessiveLongitudinalStretch ||
+						Issue.Code == Railway::Rendering::ERenderIssueCode::SegmentStretchExceeded)
+						Mark(FStation(Issue.Station), FColor::Red, false);
+		}
 #endif
 }
 

@@ -44,6 +44,12 @@ public:
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowRails = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawDebugGeometry = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDebugOnlyWhenSelected = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawRailMeshSegmentBoundaries = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawRailMeshCutPlanes = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawRailMeshSourceFrame = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawRailMeshStretchWarnings = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawGaugeAnchors = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawChunkBoundaries = false;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bAutoRegenerate = true;
 	UPROPERTY(VisibleAnywhere, Transient, DuplicateTransient, NonTransactional, Category="Railway|Status") FString Status;
 	UFUNCTION(CallInEditor, Category="Railway") void Regenerate();
@@ -61,6 +67,10 @@ public:
 private:
 	FRailwayAlignmentData Inputs() const;
 	FRailwayAlignmentData LastInputs;
+#if !UE_BUILD_SHIPPING
+	Railway::Rendering::FRailMeshRepeatPlan DebugPlan;
+	double DebugCrown = 0;
+#endif
 	bool bPending = true; // Also schedules initial build after load and duplication.
 	bool bInteractive = false;
 	bool bInvalidTransform = false;

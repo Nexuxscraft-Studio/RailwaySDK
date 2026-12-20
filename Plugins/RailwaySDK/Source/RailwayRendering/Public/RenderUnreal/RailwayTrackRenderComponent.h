@@ -4,6 +4,7 @@
 #include "TrackUnreal/RailwayTrackData.h"
 #include "RenderGeometry/Extrusion.h"
 #include <memory>
+#include <utility>
 #include "RailwayTrackRenderComponent.generated.h"
 
 UENUM()
@@ -49,6 +50,10 @@ public:
 	uint64 GetGenerationId() const { return GenerationId; }
 	std::shared_ptr<const Railway::Track::FTrackAlignment> GetAlignment() const { return Input; }
 	TConstArrayView<Railway::Rendering::FChunkRange> GetChunks() const { return Chunks; }
+#if !UE_BUILD_SHIPPING
+	bool bCollectSamplerCuts = false;
+	std::vector<Railway::Track::FStation> SamplerCuts;
+#endif
 	int32 FindChunkForComponent(const UPrimitiveComponent* Component) const;
 
 	UPROPERTY(EditAnywhere, Category="Railway|Rendering")
@@ -58,7 +63,16 @@ public:
 	UPROPERTY(EditAnywhere, Category="Railway|Rendering")
 	bool bShowRails = true;
 
+#if WITH_EDITOR
+	void WatchDefinitions(class URailwayTrackVisualDefinition* Definition);
+	bool ConsumeDefinitionChange() { return std::exchange(bDefinitionChanged, false); }
+#endif
 private:
+#if WITH_EDITOR
+	TSet<TWeakObjectPtr<UObject>> Watched;
+	bool bDefinitionChanged = false;
+	FDelegateHandle PropertyHandle, TransactionHandle;
+#endif
 	void Reconcile(bool bClear);
 	void Fail(const FString& Message);
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;

@@ -72,7 +72,7 @@ static std::vector<Cut> Slab(const FRailMeshLodDesc &D, const Id *Tri, double Lo
 
 ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrackVisual &Visual, const FChunkRange &Chunk,
 								  const FGaugeParams &Gauge, FRenderMeshBuffers &Out, FSamplingStats &Stats,
-								  FRenderReport &Report, const std::atomic<bool> *Cancel)
+								  FRenderReport &Report, const std::atomic<bool> *Cancel, std::vector<FStation>* DebugCuts)
 {
 	using namespace RailDeform;
 	const auto &Rail = *Visual.RailMesh;
@@ -255,7 +255,14 @@ ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrack
 			}
 			double X = Plane(It->first, It->second);
 			if (X > Planes.back() && X < Upper)
+			{
 				Planes.push_back(X);
+				if (DebugCuts && Side > 0)
+				{
+					const auto CutStation = A.DistanceToStation(FTrackDistance(Start + Plan.Lambda * X));
+					if (CutStation.IsOk()) DebugCuts->push_back(CutStation.Value);
+				}
+			}
 		}
 		Planes.push_back(Upper);
 		std::map<Key, Id> Ids;

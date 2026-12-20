@@ -2,6 +2,7 @@
 #include "RailMeshConversion.h"
 #include "RailwayVisualDefinitions.h"
 #include "Engine/StaticMesh.h"
+#include "Editor.h"
 #include "StaticMeshAttributes.h"
 #include "Misc/AutomationTest.h"
 #include "RenderGeometry/RailProfile.h"
@@ -16,6 +17,7 @@ bool FRailwayMeshConversionTest::RunTest(const FString&)
 	{
 		auto* Source=NewObject<UStaticMesh>(GetTransientPackage(),NAME_None,RF_Transient);
 		Source->bAllowCPUAccess=false;
+		Source->GetNaniteSettings().bEnabled=!Box;
 		Source->AddSourceModel();
 		FMeshDescription MD;
 		FStaticMeshAttributes A(MD);
@@ -67,6 +69,10 @@ bool FRailwayMeshConversionTest::RunTest(const FString&)
 		TestTrue(TEXT("Height in metres"),FMath::Abs(D->ReferencePointMeters.Y-.05)<1e-6);
 		if (!TestTrue(TEXT("Convert synthetic prism"),Lib::ConvertRailMesh(*D))) return false;
 		TestTrue(TEXT("Fresh"),Lib::GetConversionState(*D,true)==ERailwayConversionState::UpToDate);
+		const auto PayloadHash=D->CompiledDataHash;
+		if (!TestTrue(TEXT("Undo conversion"),GEditor->UndoTransaction() && D->Compiled.Lods.IsEmpty())) return false;
+		if (!TestTrue(TEXT("Redo conversion"),GEditor->RedoTransaction() && !D->Compiled.Lods.IsEmpty() &&
+			D->CompiledDataHash==PayloadHash)) return false;
 		const auto Original=D->Compiled.Lods[0];
 		TestEqual(TEXT("Wedges"),Original.Positions.Num(),4*Loop.Num());
 		TestEqual(TEXT("Slots"),Original.Sections.Num(),2);

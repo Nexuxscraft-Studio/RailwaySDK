@@ -54,6 +54,7 @@ struct FChunkMeshRequest
 	const FChunkRange *Chunk;
 	std::int32_t Lod;
 	bool bRails = true, bTrackbed = true;
+	std::vector<FStation>* DebugSamplerCuts = nullptr; // caller-owned, optional, filled synchronously
 };
 RAILWAYRENDERING_API ERenderStatus BuildChunkMesh(const Track::FTrackAlignment &, const FCompiledTrackVisual &,
 												  const FChunkMeshRequest &, FRenderMeshBuffers &Out, FSamplingStats &,

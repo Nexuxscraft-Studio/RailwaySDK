@@ -1,4 +1,4 @@
-# RailwaySDK 004.3 im Unreal Editor ausprobieren
+# RailwaySDK 004.4 im Unreal Editor ausprobieren
 
 ## Projekt beziehen und kompilieren
 
@@ -6,8 +6,8 @@ Den Editor schließen und PowerShell im vorhandenen Repository mit sauberem Arbe
 
 ```powershell
 git fetch origin
-git switch feature/build004-03-visual-definitions
-git pull --ff-only origin feature/build004-03-visual-definitions
+git switch feature/build004-04-production-rail-mesh
+git pull --ff-only origin feature/build004-04-production-rail-mesh
 ```
 
 Nach dem Merge erhältst du die Funktion über den aktuellen master.
@@ -37,7 +37,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Editor-Build fehlgeschlagen' }
 5. Unter **Debug** mit **Draw Debug Geometry** die RailwayTrack-Referenz einblenden. Bei aktivem **Debug Only When Selected** den Actor ausgewählt lassen. Zum Prüfen der Meshes die Debugdarstellung wieder ausschalten.
 6. **Copy Preset To Inline** übernimmt die aktuellen Werte in **Alignment** und wechselt **Source** auf **Inline**. Dabei werden vorherige Inline-Eingaben ersetzt. Die Geometrie lässt sich jetzt im Details-Panel bearbeiten.
 7. Unter **Visual → Sampling** beispielsweise **Max Spacing** von 8 m auf 4 m reduzieren. **Auto Regenerate** aktualisiert die Vorschau bei Änderungen. Für manuelles Arbeiten die Option ausschalten und nach Änderungen **Regenerate** drücken. **Status** auf Fehler oder Warnungen prüfen. Bei einem Skalierungsfehler die Skalierung auf allen Achsen auf 1 setzen.
-8. Das Testlevel unter eigenem Namen speichern, erneut öffnen und die Schienen prüfen. **Play** im Editor starten und die Vorschau aus der Nähe ansehen. Die beiden synthetischen Rechteckschienen haben keine Kollision. Für einen spielbaren Test einen separaten Boden verwenden. **Esc** beendet PIE.
+8. Das Testlevel unter eigenem Namen speichern, erneut öffnen und die Schienen prüfen. **Play** im Editor starten und die Vorschau aus der Nähe ansehen. Die beiden synthetischen Schienen haben keine Kollision. Für einen spielbaren Test einen separaten Boden verwenden. **Esc** beendet PIE.
 
 Die Bezeichnungen orientieren sich an den englischen Property-Namen. Unreal kann je nach Sprache und Anzeigeeinstellung Leerzeichen und Übersetzungen verwenden. Das Level speichert die Eingaben. Die Meshes entstehen beim Laden erneut.
 
@@ -48,5 +48,17 @@ Die Bezeichnungen orientieren sich an den englischen Property-Namen. Unreal kann
 3. Für manuelle Eingabe zuerst `MaterialRegionNames` anlegen. Unter `Lods[0].Outline` die rechte Schiene gegen den Uhrzeigersinn in Metern eingeben. X zeigt nach außen, Y nach oben. Der Ursprung liegt auf der Lauffläche. Punkt 0 ist hart und wird am Ende nicht wiederholt. `MaterialRegion` indiziert das Material der ausgehenden Kante. Für LOD0 gilt `MaxDeviationMeters = 0`.
 4. Im Kontextmenü **Validate Assets** ausführen. Für einen Negativtest zwei aufeinanderfolgende Punkte identisch setzen, erneut validieren und die Änderung rückgängig machen.
 5. Eine `RailwayTrackVisualDefinition` mit eigener ID und Anzeigename anlegen und das Profil unter `RailProfile` auswählen. Zum synthetischen Test passen `RailInclinationRadians = 0.02499479361892016` und `SeatPadThicknessMeters = 0.005`. Optionale Assets sind `RailwaySleeperDefinition` mit Meshvarianten und positiven Nennmaßen, `RailwayFastenerDefinition` mit Mesh und Sitzversatz sowie `RailwayTrackbedDefinition` mit streng zunehmendem X in `TopSurface` und frei wählbarer Höhe. Bei Schwellen `SleeperSpacingMeters` setzen, im synthetischen Test 0.65.
-6. In einer neuen Testkarte am Preview-Actor `SynthR60` wählen. Unter **Visual** die kombinierte Definition zuweisen und **Regenerate** drücken. Nach Änderungen an referenzierten Assets erneut regenerieren. **Status** zeigt das kompilierte Asset oder den Fehlerpfad. Die Vorschau berücksichtigt das Profil bei der Abtastung und zeichnet weiterhin die Platzhalterkästen. Die Profilextrusion folgt in 004.4.
+6. In einer neuen Testkarte am Preview-Actor `SynthR60` wählen. Unter **Visual** die kombinierte Definition zuweisen und **Regenerate** drücken. Bei aktiver automatischer Aktualisierung wird die Vorschau nach Änderungen an referenzierten Definitionen beim nächsten Tick neu erzeugt. **Status** zeigt das kompilierte Asset oder den Fehlerpfad. Im Modus `ProceduralProfile` verwendet die Vorschau das kompilierte Profil für Abtastung und Extrusion. Bei `SynthR60` liegt die erste Chunk-Grenze bei etwa 200 m.
 7. Assets und Testkarte speichern, schließen, neu öffnen und Referenzen prüfen. Ein leeres `Visual` verwendet bei Inline-Daten gegebenenfalls `Alignment.Track.VisualDefinition`, sonst die bisherige Vorschau. Die Editorprüfung ohne Alignment verwendet synthetisch G = 1 m, e = 1.05 m und Messtiefe 0.014 m. Die Vorschau prüft mit den tatsächlichen Alignment-Werten.
+
+## Importierte 3D-Schienen testen
+
+1. Für den Test ein **synthetisches** gerades Segment der rechten Schiene als FBX oder glTF importieren. Die beiden offenen Enden müssen deckungsgleich sein. X zeigt in Fahrtrichtung, Y nach außen und Z nach oben. Im Static Mesh Editor prüfen, ob der Import die Achsen oder die Länge verändert hat. Bei einem Meter Modelllänge erwartet Unreal 100 cm. Hinweise zur Vorbereitung stehen im [Authoring Guide](CUSTOM_RAIL_MESH_AUTHORING.md).
+2. Unter `/Game/Railway` eine `RailwayRailMeshDefinition` mit eigener ID und Anzeigename anlegen. Unter **Conversion** das Static Mesh zuweisen, LOD 0 und die Modellachsen prüfen. Für Zentimeter gilt `SourceUnitsToMeters = 0.01`. Der Import benötigt kein **Allow CPU Access**.
+3. Über **Detect** den Anker bestimmen oder `ReferencePointMeters` in Metern auf die Mitte der Lauffläche setzen. Bei einer schmalen oder stark gewölbten Schiene die Erkennungstiefe prüfen. **Convert** ausführen. In **Summary** die Segmentlänge, Materialnamen und Meldungen kontrollieren. Bei einem Fehler die Quelle oder Achsen korrigieren und erneut konvertieren. Nach einem Reimport ebenfalls neu konvertieren. Asset speichern und **Validate Assets** ausführen.
+4. In der bisherigen `RailwayTrackVisualDefinition` das neue Asset unter `RailMesh` zuweisen und `RailGeometryMode` auf `CustomStaticMesh` stellen. Materialüberschreibungen verwenden die Slotnamen des Modells. Mit `ExactClip` und Phase 0 beginnen. Die Längsposition bezieht sich auf die räumliche Gleisachse. In Bögen dehnen sich äußere und stauchen sich innere Schienen.
+5. Am Preview-Actor die Definition zuweisen und **Regenerate** drücken. Mit 1.000 mm Spurweite auf `Straight100m`, `Curve1km`, `GradeAndCant` und `SynthR60` die Übergänge aus der Nähe ansehen. Auf `ProceduralProfile` zurückschalten, regenerieren und die Lage der Fahrkanten vergleichen. Anschließend wieder `CustomStaticMesh` einstellen, die Assets speichern und nach erneutem Öffnen prüfen.
+
+Dieser Ablauf beschreibt die manuelle Prüfung. Der jeweilige Teststand steht im [Buildlog](../../BUILDLOG.md).
+
+Bei aktivierter Debuganzeige zeigt **Rail Mesh Cut Planes** die Abtastschnitte in Magenta, Segmentgrenzen in Orange und Chunk-Grenzen in Cyan. **Gauge Anchors** verbindet den Profilursprung mit dem Spurweitenmesspunkt. **Rail Mesh Source Frame** zeigt die drei Modellachsen am Anfang. **Rail Mesh Stretch Warnings** markiert gemeldete Stationen in Rot. Bei großen Strecken diese Anzeigen gezielt einschalten.
