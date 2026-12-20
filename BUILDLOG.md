@@ -405,4 +405,4 @@ Branch feature/build004-06-trackbed from d52f056 including merged PR #24. Ready 
 
 #### Build 004.6 – Ready-to-use plugin examples
 
-PR #25 on feature/build004-06-trackbed. Six saved visuals share synthetic parts under /RailwaySDK/Examples/Track. Plugin content enabled. UE 5.9 Editor rebuilt, fresh-process DataValidation passed for 23 assets including 12 SDK definitions, RR-GPU-01 checked all six alignments and instance positions, and RR-UE-PIE-01 passed. Packaged examples not tested. See the [owner guide and six GPU captures](Docs/RailwayRendering/TRACK_EXAMPLES.md).
+Follow-up to merged PR #25 on feature/build004-06-trackbed. Six saved visuals share synthetic parts under /RailwaySDK/Examples/Track. Plugin content enabled. UE 5.9 Editor rebuilt, fresh-process DataValidation passed for 23 assets including 12 SDK definitions, RR-GPU-01 checked all six alignments and instance positions, and RR-UE-PIE-01 passed. Packaged examples not tested. See the [owner guide and six GPU captures](Docs/RailwayRendering/TRACK_EXAMPLES.md).
