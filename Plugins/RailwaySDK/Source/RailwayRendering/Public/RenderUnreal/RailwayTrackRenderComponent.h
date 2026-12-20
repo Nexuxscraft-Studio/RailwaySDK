@@ -14,7 +14,7 @@ enum class ERailwayRebuildMode : uint8 { Immediate };
 
 // Single preview LOD until the visual definitions land.
 USTRUCT()
-struct RAILWAYRENDERING_API FRailwayTrackRenderSettings
+struct RAILWAYRENDERING_API FRailwayPreviewSampling
 {
 	GENERATED_BODY()
 
@@ -29,7 +29,7 @@ struct RAILWAYRENDERING_API FRailwayTrackRenderSettings
 	UPROPERTY(EditAnywhere, Category="Sampling")
 	int32 MaxDepth = 20;
 
-	bool operator==(const FRailwayTrackRenderSettings&) const = default;
+	bool operator==(const FRailwayPreviewSampling&) const = default;
 };
 
 UCLASS(ClassGroup=Railway, meta=(BlueprintSpawnableComponent))
@@ -40,7 +40,8 @@ public:
 	URailwayTrackRenderComponent();
 	void SetAlignment(std::shared_ptr<const Railway::Track::FTrackAlignment> Alignment, const FRailwayAlignmentData* SourceData);
 	void SetInputError(const FString& Message);
-	void RequestRebuild(ERailwayRebuildMode Mode);
+	void RequestRebuild(ERailwayRebuildMode Mode, const Railway::Rendering::FCompiledTrackVisual* Compiled = nullptr,
+		const Railway::Rendering::FRenderReport* Diagnostics = nullptr);
 	ERailwayRenderState GetState() const { return RenderState; }
 	const Railway::Rendering::FRenderReport& GetLastReport() const { return Report; }
 	const FString& GetLastError() const { return LastError; }
@@ -50,7 +51,7 @@ public:
 	int32 FindChunkForComponent(const UPrimitiveComponent* Component) const;
 
 	UPROPERTY(EditAnywhere, Category="Railway|Rendering")
-	FRailwayTrackRenderSettings SettingsOverride;
+	FRailwayPreviewSampling SettingsOverride;
 	UPROPERTY(EditAnywhere, Category="Railway|Rendering")
 	bool bUseSettingsOverride = false;
 	UPROPERTY(EditAnywhere, Category="Railway|Rendering")
@@ -67,8 +68,9 @@ private:
 	TOptional<FRailwayAlignmentData> Source;
 	TArray<Railway::Rendering::FChunkRange> Chunks;
 	Railway::Rendering::FRenderReport Report;
-	FRailwayTrackRenderSettings BuiltSettings;
+	FRailwayPreviewSampling BuiltSettings;
 	FString LastError;
+	bool bBuiltWithVisual = false;
 	uint64 GenerationId = 0;
 	ERailwayRenderState RenderState = ERailwayRenderState::Empty;
 };

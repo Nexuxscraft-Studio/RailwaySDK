@@ -14,6 +14,7 @@ $Rules = @(
 $Forbidden = ($Files + $Shared) | Select-String -CaseSensitive -Pattern $Rules
 if ($Forbidden) { throw "Engine dependency in RenderGeometry: $Forbidden" }
 
+Write-Host "RenderGeometry and TrackCore boundary scan passed. MSVC /fp:precise."
 $Sources = @(($Files + $Shared) | Where-Object Extension -eq '.cpp' | ForEach-Object FullName)
 $Output = Join-Path $Root "Report/RenderCore-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $Output | Out-Null

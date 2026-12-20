@@ -1,4 +1,7 @@
 #include "RenderUnreal/RailwayTrackPreviewActor.h"
+#include "RailwayDefinitions.h"
+#include "RailwayVisualDefinitions.h"
+#include "RailwayVisualCompiler.h"
 #include "RenderUnreal/RailwayRenderingModule.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "TrackUnreal/RailwayTrackDebugDraw.h"
@@ -142,13 +145,46 @@ void ARailwayTrackPreviewActor::Regenerate()
 		LastInputs = D;
 		Render->SetAlignment(Track, &LastInputs);
 	}
+	auto Selected = Visual;
+	if (Selected.IsNull() && !D.Track.IsNull())
+	{
+		const auto* TrackAsset = D.Track.LoadSynchronous();
+		if (!TrackAsset) return Fail(TEXT("Alignment.Track could not be loaded"));
+		Selected = TrackAsset->VisualDefinition;
+	}
+	Railway::Rendering::FCompiledTrackVisualPtr Compiled;
+	Railway::Rendering::FRenderReport Diagnostics;
+	FRailwayResolvedVisualAssets Assets;
+	if (!Selected.IsNull())
+	{
+		const auto* Definition = Selected.LoadSynchronous();
+		if (!Definition) return Fail(TEXT("Visual could not be loaded"));
+		Compiled = CompileTrackVisual(Definition,
+			{D.GaugeMeters, D.GaugeMeasurementDepthMeters, D.CantReferenceWidthMeters}, Diagnostics, Assets);
+		if (!Compiled)
+		{
+			for (const auto& Issue : Diagnostics.Issues)
+				if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Error)
+					return Fail(FString::Printf(TEXT("Visual.%s (code %d, value %g, limit %g)"),
+						UTF8_TO_TCHAR(Issue.Field.c_str()), int32(Issue.Code), Issue.Value, Issue.Limit));
+			return Fail(TEXT("Visual could not be compiled"));
+		}
+	}
 	Render->SettingsOverride = Sampling;
 	Render->bUseSettingsOverride = true;
 	Render->bShowRails = bShowRails;
-	Render->RequestRebuild(ERailwayRebuildMode::Immediate);
+	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Diagnostics);
 	Status = Render->GetState() == ERailwayRenderState::Error ? Render->GetLastError() :
 		FString::Printf(TEXT("Ready | SYNTH_RailBox | gauge %.3f m | %s"), D.GaugeMeters,
 			bShowRails ? TEXT("visible") : TEXT("hidden"));
+	if (Compiled)
+	{
+		Status += FString::Printf(TEXT(" | compiled %s"), *Selected.GetAssetName());
+		for (const auto& Issue : Diagnostics.Issues)
+			if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Warning)
+				Status += FString::Printf(TEXT(" | Warning: %s (%g, limit %g)"),
+					UTF8_TO_TCHAR(Issue.Field.c_str()), Issue.Value, Issue.Limit);
+	}
 	for (const auto& Issue : Render->GetLastReport().Issues)
 	{
 		if (Issue.Code == Railway::Rendering::ERenderIssueCode::ToleranceNotMet)

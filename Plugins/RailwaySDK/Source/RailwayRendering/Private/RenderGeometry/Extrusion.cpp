@@ -70,8 +70,18 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		Q[4 * Side + 2] = {Sign * Outer, 0, EAnchor::Track};
 		Q[4 * Side + 3] = {Sign * Inner, 0, EAnchor::Track};
 	}
+	// Bound both the visible boxes and the selected profile until Build 004.4.
+	std::vector<FCrossSectionPoint> Samples(Q.begin(), Q.end());
+	if (Visual.Rail && !Visual.Rail->Lods.empty())
+	{
+		for (const auto& Entry : Visual.Rail->Lods.front().Ring)
+		{
+			Samples.push_back({Entry.W, Entry.Z, Entry.Anchor});
+			Samples.push_back({-Entry.W, Entry.Z, Entry.Anchor});
+		}
+	}
 	std::vector<FStation> Stations;
-	auto Status = SampleWithBudget(A, Chunk->S0, Chunk->S1, Q, Settings.Lods.front(), Stations, Stats, Report,
+	auto Status = SampleWithBudget(A, Chunk->S0, Chunk->S1, Samples, Settings.Lods.front(), Stations, Stats, Report,
 								   std::min(Settings.MaxStationsPerChunk, Settings.Chunks.MaxVerticesPerChunk / 16u));
 	if (Status != ERenderStatus::Ok)
 		return Status;
