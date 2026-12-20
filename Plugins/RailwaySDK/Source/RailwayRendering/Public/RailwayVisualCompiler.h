@@ -18,6 +18,9 @@ struct RAILWAYRENDERING_API FRailwayResolvedVisualAssets
 
 	UPROPERTY(Transient)
 	int32 SleeperMaterialIndex = INDEX_NONE;
+
+	// Asset slot -> mesh material slot -> index into Materials.
+	TMap<uint32, TMap<int32, int32>> FastenerOverrides;
 };
 
 RAILWAYRENDERING_API Railway::Rendering::FRailProfileDesc DescribeRailProfile(const URailwayRailProfileDefinition& Profile);

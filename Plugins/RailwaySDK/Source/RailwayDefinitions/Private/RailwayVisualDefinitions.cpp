@@ -143,6 +143,9 @@ void URailwayTrackVisualDefinition::ValidateFields(TArray<FText>& Errors) const
 	else
 		Check.Require(!RailProfile.IsNull(), TEXT("RailProfile required"));
 	Check.Require(FMath::IsFinite(RailInclinationRadians), TEXT("RailInclinationRadians must be finite"));
+	if (RailGeometryMode == ERailwayRailGeometryMode::ProceduralProfile)
+		Check.Require(RailTileAlongMeters > 0 && RailTileAcrossMeters > 0 && FMath::IsFinite(RailTileAlongMeters + RailTileAcrossMeters),
+			TEXT("Rail tile lengths must be finite and positive"));
 	Check.Require(FMath::IsFinite(SeatPadThicknessMeters) && SeatPadThicknessMeters >= 0, TEXT("SeatPadThicknessMeters invalid"));
 	Check.Require(FMath::IsFinite(SleeperSpacingMeters) && (Sleeper.IsNull() ? SleeperSpacingMeters >= 0 : SleeperSpacingMeters > 0),
 		TEXT("SleeperSpacingMeters must be positive for sleepers"));

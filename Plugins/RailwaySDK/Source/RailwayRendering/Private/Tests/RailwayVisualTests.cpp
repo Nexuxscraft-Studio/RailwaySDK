@@ -8,6 +8,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
@@ -123,6 +124,13 @@ bool FRailwayInstanceTest::RunTest(const FString&)
 	auto* Actor = World->SpawnActor<ARailwayTrackPreviewActor>();
 	auto* Visual = RailwayVisualTests::MakeVisual();
 	auto* Sleeper = Visual->Sleeper.Get();
+	auto* Clip = Visual->Fasteners[0].Get();
+	auto* Source = Clip->Mesh.LoadSynchronous();
+	if (!Source || Source->GetStaticMaterials().IsEmpty()) return false;
+	auto* OverrideMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+	Clip->MaterialOverrides.Add(Source->GetStaticMaterials()[0].MaterialSlotName, TSoftObjectPtr<UMaterialInterface>(OverrideMaterial));
+	Visual->RailTileAlongMeters = 2.75;
+	Visual->RailTileAcrossMeters = .375;
 	Sleeper->AnchorOffsetMeters = FVector(.01, .02, .075);
 	Sleeper->AssetToTrackRotation = FRotator(0, 90, 0);
 	Actor->Visual = Visual;
@@ -131,6 +139,8 @@ bool FRailwayInstanceTest::RunTest(const FString&)
 	FRailwayResolvedVisualAssets Assets;
 	const auto Snapshot = CompileTrackVisual(Visual, {1, .014, 1.05}, Report, Assets);
 	if (!Snapshot) return false;
+	TestEqual(TEXT("Rail longitudinal tile"), Snapshot->RailTileAlong, 2.75);
+	TestEqual(TEXT("Rail transverse tile"), Snapshot->RailTileAcross, .375);
 	for (bool bHierarchy : {false, true})
 	{
 		Actor->bUseHISM = bHierarchy;
@@ -148,6 +158,8 @@ bool FRailwayInstanceTest::RunTest(const FString&)
 			std::vector<FRenderInstance> Items, Clips;
 			if (PlaceSleepers(*Render->GetAlignment(), *Snapshot, Chunks[Index], Items, Report) != ERenderStatus::Ok) return false;
 			const bool bSleeper = Part->ComponentHasTag(TEXT("RailwaySleeper"));
+			TestTrue(TEXT("Independent material on shared cube"), Part->GetMaterial(0) ==
+				(bSleeper ? Source->GetMaterial(0) : OverrideMaterial));
 			if (!bSleeper && PlaceFasteners(*Snapshot, Items, Clips, Report) != ERenderStatus::Ok) return false;
 			const auto& Reference = bSleeper ? Items : Clips;
 			if (!TestEqual(TEXT("Count"), Part->GetInstanceCount(), int32(Reference.size()))) return false;
@@ -214,6 +226,20 @@ bool FRailwayVisualTest::RunTest(const FString&)
 		if (Issue.Severity == ERenderIssueSeverity::Error) AddError(UTF8_TO_TCHAR(Issue.Field.c_str()));
 	if (!TestTrue(TEXT("Complete snapshot"), Result && Result->Rail && Result->Trackbed &&
 		Result->Sleepers && Result->Fasteners.size() == 1)) return false;
+	const auto* Cube = Clip->Mesh.LoadSynchronous();
+	if (!Cube || Cube->GetStaticMaterials().IsEmpty()) return false;
+	const FName SlotName = Cube->GetStaticMaterials()[0].MaterialSlotName;
+	auto* Material = UMaterial::GetDefaultMaterial(MD_Surface);
+	Clip->MaterialOverrides.Add(SlotName, TSoftObjectPtr<UMaterialInterface>(Material));
+	FRailwayResolvedVisualAssets Overrides;
+	const auto Modified = CompileTrackVisual(Visual, {1, .014, 1.05}, Report, Overrides);
+	if (!TestTrue(TEXT("Compile named fastener override"), Modified && Overrides.FastenerOverrides.Num() == 1)) return false;
+	const auto* Slots = Overrides.FastenerOverrides.Find(Modified->Fasteners.front().Asset.AssetSlot);
+	TestTrue(TEXT("Override resolves to slot zero"), Slots && Slots->Contains(0)
+		&& Overrides.Materials.IsValidIndex((*Slots)[0]) && Overrides.Materials[(*Slots)[0]] == Material);
+	Clip->MaterialOverrides.Add(TEXT("UnknownSlot"), TSoftObjectPtr<UMaterialInterface>(Material));
+	TestFalse(TEXT("Reject unknown fastener slot"), bool(CompileTrackVisual(Visual, {1, .014, 1.05}, Report, Overrides)));
+	Clip->MaterialOverrides.Reset();
 	TestTrue(TEXT("Python gauge anchor"), FMath::Abs(Result->Rail->OriginLateral - .5246578112796781) < 1e-12);
 	Actor->Visual = Visual;
 	Actor->Regenerate();

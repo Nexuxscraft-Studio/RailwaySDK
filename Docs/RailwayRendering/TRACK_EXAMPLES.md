@@ -41,3 +41,11 @@ Nach dem Speichern in separaten Editorprozessen ohne die ursprünglichen Testpak
 `Scripts/Test-RenderGPU.ps1 -Editor UnrealEditor-Cmd.exe` mit dem Editor im PATH startet GPU- und PIE-Test. RR-GPU-01 platziert den nativen Actor, setzt Preset, Gauge Variant und Visual, ruft Regenerate auf und speichert unter Saved/RailwayGPU. Alle sechs Fälle erreichten Ready. Je 161 Schwellen und 322 Baugruppen lagen auf dem Sollraster bei z = −100 mm und seitlich bei 0 bzw. ±e/2 (Toleranz 0,1 mm). Die profilabhängige Bezugsbreite e betrug 1,050 bzw. 1,485 m (Importabweichung ca. 3 nm). RR-UE-PIE-01 bestand als separater allgemeiner Rauchtest.
 
 Synthetische Anschauungsmodelle ohne reale Bauartfreigabe. Die Bettungen sind offene Oberflächen. Die Platte hat keine Unterseite. Die Tests verwenden die Editor-API und prüfen keine manuelle Mausbedienung oder paketierte Auslieferung.
+
+## 004.7 work in progress
+
+For procedural rails, set Rail Tile Along Meters and Rail Tile Across Meters on the TrackVisual. Both default to 1 m. The existing extrusion computes the longitudinal phase from 3D reference distance before removing whole tiles at chunk boundaries. Keep arbitrary longitudinal rescaling out of the shader. Imported rails retain their own UV policy.
+
+On a fastener definition, add an entry to Material Overrides using the static mesh material slot name. Select a material or material instance and regenerate the preview. Missing and empty entries inherit the mesh material. An unknown populated slot fails visual compilation. Distinct fastener definitions with overrides can add batches even if their material selections match. Empty Rail Mesh Materials entries on imported rails inherit the converted defaults.
+
+The six examples listed above still use 004.6 materials. The screenshots above apply only to 004.6.
