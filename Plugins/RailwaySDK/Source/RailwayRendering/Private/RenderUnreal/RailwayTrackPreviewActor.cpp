@@ -1,7 +1,7 @@
 #include "RenderUnreal/RailwayTrackPreviewActor.h"
 #include "RailwayDefinitions.h"
 #include "RailwayVisualDefinitions.h"
-#include "RailwayVisualCompiler.h"
+#include "PreviewVisualCompiler.h"
 #include "RenderUnreal/RailwayRenderingModule.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "TrackUnreal/RailwayTrackDebugDraw.h"
@@ -101,8 +101,25 @@ FRailwayAlignmentData ARailwayTrackPreviewActor::Inputs() const
 void ARailwayTrackPreviewActor::CopyPresetToInline()
 {
 	Modify();
+	const auto PreviousSource = Source;
 	Source = ERailwayPreviewSource::Preset;
-	Alignment = Inputs();
+	auto Data = Inputs();
+	if ((Preset == ERailwayPreviewPreset::GaugeVariants || bOverrideGauge) && !Visual.IsNull())
+	{
+		Railway::Rendering::FRenderReport Report;
+		FRailwayResolvedVisualAssets Assets;
+		const auto* Definition = Visual.LoadSynchronous();
+		const auto Snapshot = Definition ? CompilePreviewVisual(Definition,
+			{Data.GaugeMeters, Data.GaugeMeasurementDepthMeters, Data.CantReferenceWidthMeters}, Report, Assets, true) : nullptr;
+		if (!Snapshot)
+		{
+			Source = PreviousSource;
+			Status = TEXT("Cannot copy preset: invalid visual.");
+			return;
+		}
+		Data.CantReferenceWidthMeters = Snapshot->Gauge.CantReferenceWidth;
+	}
+	Alignment = Data;
 	Source = ERailwayPreviewSource::Inline;
 	bPending |= bAutoRegenerate;
 }
@@ -126,7 +143,39 @@ void ARailwayTrackPreviewActor::Regenerate()
 	};
 	bInvalidTransform = !Unreal::IsValidRouteToWorld(GetActorTransform());
 	if (bInvalidTransform) return Fail(TEXT("Transform.Scale must be (1, 1, 1) and transform finite."));
-	const auto D = Inputs();
+	auto D = Inputs();
+	const bool bDeriveCantWidth = bOverrideGauge ||
+		(Source == ERailwayPreviewSource::Preset && Preset == ERailwayPreviewPreset::GaugeVariants);
+	auto Selected = Visual;
+	if (Selected.IsNull() && !D.Track.IsNull())
+	{
+		const auto* TrackAsset = D.Track.LoadSynchronous();
+		if (!TrackAsset) return Fail(TEXT("Alignment.Track could not be loaded"));
+		Selected = TrackAsset->VisualDefinition;
+	}
+	Railway::Rendering::FCompiledTrackVisualPtr Compiled;
+	Railway::Rendering::FRenderReport Diagnostics;
+	FRailwayResolvedVisualAssets Assets;
+	if (!Selected.IsNull())
+	{
+		const auto* Definition = Selected.LoadSynchronous();
+		if (!Definition) return Fail(TEXT("Visual could not be loaded"));
+		Compiled = CompilePreviewVisual(Definition,
+			{D.GaugeMeters, D.GaugeMeasurementDepthMeters, D.CantReferenceWidthMeters}, Diagnostics, Assets, bDeriveCantWidth);
+#if WITH_EDITOR
+		Render->WatchDefinitions(Selected.Get());
+#endif
+		if (!Compiled)
+		{
+			for (const auto& Issue : Diagnostics.Issues)
+				if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Error)
+					return Fail(FString::Printf(TEXT("Visual.%s (code %d, value %g, limit %g)"),
+						UTF8_TO_TCHAR(Issue.Field.c_str()), int32(Issue.Code), Issue.Value, Issue.Limit));
+			return Fail(TEXT("Visual could not be compiled"));
+		}
+	}
+	if (Compiled && bDeriveCantWidth)
+		D.CantReferenceWidthMeters = Compiled->Gauge.CantReferenceWidth;
 	if (!Render->GetAlignment() || !FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&D, &LastInputs, 0))
 	{
 		FTrackAlignmentDesc Desc;
@@ -145,34 +194,6 @@ void ARailwayTrackPreviewActor::Regenerate()
 		}
 		LastInputs = D;
 		Render->SetAlignment(Track, &LastInputs);
-	}
-	auto Selected = Visual;
-	if (Selected.IsNull() && !D.Track.IsNull())
-	{
-		const auto* TrackAsset = D.Track.LoadSynchronous();
-		if (!TrackAsset) return Fail(TEXT("Alignment.Track could not be loaded"));
-		Selected = TrackAsset->VisualDefinition;
-	}
-	Railway::Rendering::FCompiledTrackVisualPtr Compiled;
-	Railway::Rendering::FRenderReport Diagnostics;
-	FRailwayResolvedVisualAssets Assets;
-	if (!Selected.IsNull())
-	{
-		const auto* Definition = Selected.LoadSynchronous();
-		if (!Definition) return Fail(TEXT("Visual could not be loaded"));
-		Compiled = CompileTrackVisual(Definition,
-			{D.GaugeMeters, D.GaugeMeasurementDepthMeters, D.CantReferenceWidthMeters}, Diagnostics, Assets);
-#if WITH_EDITOR
-		Render->WatchDefinitions(Selected.Get());
-#endif
-		if (!Compiled)
-		{
-			for (const auto& Issue : Diagnostics.Issues)
-				if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Error)
-					return Fail(FString::Printf(TEXT("Visual.%s (code %d, value %g, limit %g)"),
-						UTF8_TO_TCHAR(Issue.Field.c_str()), int32(Issue.Code), Issue.Value, Issue.Limit));
-			return Fail(TEXT("Visual could not be compiled"));
-		}
 	}
 #if WITH_EDITOR
 	if (Selected.IsNull()) Render->WatchDefinitions(nullptr);
@@ -218,7 +239,7 @@ void ARailwayTrackPreviewActor::Regenerate()
 		}
 	}
 	if (bOverrideGauge)
-		UE_LOG(LogRailwayRendering, Verbose, TEXT("Synthetic override G=%g e=%g d_G=0.014 m"), GaugeMeters, GaugeMeters+.065);
+		UE_LOG(LogRailwayRendering, Verbose, TEXT("Synthetic override G=%g e=%g d_G=0.014 m"), D.GaugeMeters, D.CantReferenceWidthMeters);
 }
 
 void ARailwayTrackPreviewActor::OnConstruction(const FTransform& Transform)

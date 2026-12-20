@@ -1,4 +1,4 @@
-#include "RailwayVisualCompiler.h"
+#include "PreviewVisualCompiler.h"
 
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
@@ -172,6 +172,12 @@ struct FVisualResolver
 Railway::Rendering::FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTrackVisualDefinition* Visual, const Railway::Rendering::FGaugeParams& Gauge,
 	Railway::Rendering::FRenderReport& OutReport, FRailwayResolvedVisualAssets& OutAssets)
 {
+	return CompilePreviewVisual(Visual, Gauge, OutReport, OutAssets, false);
+}
+
+Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayTrackVisualDefinition* Visual, const Railway::Rendering::FGaugeParams& Gauge,
+	Railway::Rendering::FRenderReport& OutReport, FRailwayResolvedVisualAssets& OutAssets, bool bDeriveCantWidth)
+{
 	check(IsInGameThread());
 	OutAssets = {};
 	OutReport = {};
@@ -196,7 +202,7 @@ Railway::Rendering::FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTra
 			L.MaxSpacingMeters, L.MinSpacingMeters, L.MaxDepth});
 	}
 	const Railway::Rendering::FRailInstallDesc Install{Visual->RailInclinationRadians, Visual->SeatPadThicknessMeters,
-		Settings.RailWidthWarn, Settings.RailWidthError};
+		Settings.RailWidthWarn, Settings.RailWidthError, bDeriveCantWidth};
 	if (Visual->RailGeometryMode == ERailwayRailGeometryMode::CustomStaticMesh)
 	{
 		using namespace Railway::Rendering;
@@ -280,6 +286,9 @@ Railway::Rendering::FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTra
 		for (FName Name : Profile->MaterialRegionNames)
 			Resolver.Material(Visual->RailMaterials.FindRef(Name), TEXT("RailMaterials.") + Name.ToString());
 	}
+
+	if (bDeriveCantWidth)
+		Result->Gauge.CantReferenceWidth = 2 * (Result->Rail ? Result->Rail->OriginLateral : Result->RailMesh->OriginLateral);
 
 	const auto* Sleeper = Visual->Sleeper.LoadSynchronous();
 	if (!Visual->Sleeper.IsNull())

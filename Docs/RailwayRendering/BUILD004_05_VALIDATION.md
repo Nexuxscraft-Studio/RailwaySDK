@@ -49,3 +49,16 @@ Standalone PT-02 averaged 0.2197 ms over 100 calls for 308 sleepers and 1,232 fa
 | HISM | 0.188–0.221 | 4.828, 17.982, 23.369, 17.827, 3.781 | 1,002,280 |
 
 PT-02 met 0.5 ms on this route. PT-03 missed the editor 4 ms target. Retain ISM by default. Shipping runtime timings and packaged validation **NOT RUN**. GO WITH CONDITIONS for feature review. Defer performance closure to 004.10.
+
+## Profile-dependent cant reference width after PR #23
+
+The isolated UE 5.9 GPU test rebuilt each fixture with GaugeVariants and again with manual override on Straight100m. It queried the built alignment via DeriveGaugeParams, checked the gauge points at 14 mm depth, the running reference distance, a generated rail component and the preview status. All 16 cases passed. Measurements below are in millimetres. Each source returned the same values through both controls.
+
+| Gauge | Procedural reference width | Imported reference width |
+|---:|---:|---:|
+| 750 | 800 | 799.999997 |
+| 1000 | 1050 | 1049.999997 |
+| 1435 | 1485 | 1484.999997 |
+| 1668 | 1718 | 1717.999997 |
+
+The imported fixture stores float vertices. The inclined procedural regression checks the copied width against twice the installed LOD0 origin. An intentionally incompatible inline width still produces RailWidthMismatch. No existing tolerance changed. Editor and Shipping builds, standalone RenderCore, 62 Railway automation tests, GPU capture and PIE passed. Shipping runtime NOT RUN.

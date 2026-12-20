@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "RenderUnreal/RailwayTrackPreviewActor.h"
 #include "RailwayVisualDefinitions.h"
+#include "RenderGeometry/CrossSection.h"
 #include "Misc/CommandLine.h"
 #include "AssetCompilingManager.h"
 #include "Misc/Parse.h"
@@ -273,6 +274,37 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		if (TestNotNull(TEXT("Saved profile visual"), Procedural) && TestNotNull(TEXT("Saved converted model"), Rail)
 			&& TestTrue(TEXT("Usable imported segment"), Rail->Compiled.SegmentLength >= .05 && Rail->Compiled.SegmentLength <= 50.))
 		{
+			// Both fixtures share the same 50 mm wide gauge faces at 14 mm depth.
+			for (auto* Definition : {Procedural, Imported})
+			{
+				A->Visual = Definition;
+				constexpr double Gauges[] = {.75, 1., 1.435, 1.668};
+				for (bool Override : {false, true})
+				{
+					A->bOverrideGauge = Override;
+					A->Preset = Override ? EPreset::Straight100m : EPreset::GaugeVariants;
+					for (int32 I = 0; I < 4; ++I)
+					{
+						A->GaugeVariant = static_cast<ERailwaySyntheticGauge>(I);
+						A->GaugeMeters = Gauges[I];
+						A->Regenerate();
+						Railway::Rendering::FGaugeParams Actual;
+						const auto Alignment = A->Render->GetAlignment();
+						if (!TestTrue(A->Status, A->Render->GetState() == ERailwayRenderState::Ready &&
+							FirstChunkMesh(A) && Alignment && Railway::Rendering::DeriveGaugeParams(*Alignment, Actual)
+							== Railway::Rendering::ERenderStatus::Ok)) continue;
+						TestEqual(TEXT("Gauge points"), Actual.Gauge, Gauges[I], 1.e-12);
+						TestEqual(TEXT("Gauge depth"), Actual.MeasurementDepth, .014, 1.e-12);
+						TestEqual(TEXT("Rail centres"), Actual.CantReferenceWidth, Gauges[I] + .05,
+							Definition == Imported ? 1.e-8 : 1.e-12);
+						TestFalse(TEXT("No width warning"), A->Status.Contains(TEXT("Warning:")));
+						AddInfo(FString::Printf(TEXT("Gauge matrix %s %s G=%.9f e=%.9f"), *Definition->GetName(),
+							Override ? TEXT("override") : TEXT("preset"), Actual.Gauge, Actual.CantReferenceWidth));
+					}
+				}
+			}
+			A->bOverrideGauge = false;
+			A->GaugeVariant = ERailwaySyntheticGauge::Metre;
 			// Presets use G=1 m, e=1.05 m. Capture before the legacy debug overlay.
 			A->Visual = Procedural;
 			Capture(EPreset::Straight100m, 15, TEXT("SYNTH_ProceduralStraight.png"));

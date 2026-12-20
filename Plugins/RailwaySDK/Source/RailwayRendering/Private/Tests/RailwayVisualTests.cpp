@@ -183,6 +183,11 @@ bool FRailwayVisualTest::RunTest(const FString&)
 	TestTrue(Actor->Status, Actor->Render->GetState() == ERailwayRenderState::Ready && Actor->Status.Contains(TEXT("compiled")));
 	Actor->Preset = ERailwayPreviewPreset::GaugeVariants;
 	Actor->Regenerate();
+	TestTrue(TEXT("Inclined profile derives preview width"), Actor->Render->GetState() == ERailwayRenderState::Ready);
+	Actor->CopyPresetToInline();
+	TestEqual(TEXT("Copied LOD0 width"), Actor->Alignment.CantReferenceWidthMeters, 2 * Result->Rail->OriginLateral, 1.e-12);
+	Actor->Alignment.CantReferenceWidthMeters = 1.065;
+	Actor->Regenerate();
 	TestTrue(TEXT("Width mismatch retains geometry"), Actor->Render->GetState() == ERailwayRenderState::Error &&
 		Actor->Render->GetLastError().Contains(TEXT("RailWidthMismatch")) && !Actor->Render->GetChunks().IsEmpty());
 	Visual->RailProfile.Reset();
