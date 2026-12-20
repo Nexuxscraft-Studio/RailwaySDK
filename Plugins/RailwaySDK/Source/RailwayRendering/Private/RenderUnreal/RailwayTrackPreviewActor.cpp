@@ -7,6 +7,9 @@
 #include "TrackUnreal/RailwayTrackDebugDraw.h"
 #include "Engine/World.h"
 #include "DrawDebugHelpers.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 
 namespace
 {
@@ -219,6 +222,26 @@ void ARailwayTrackPreviewActor::Regenerate()
 	Render->bUseHISM = bUseHISM;
 	Render->SleeperSpacingOverrideMeters = SleeperSpacingOverrideMeters;
 	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Diagnostics, &Assets);
+	#if !UE_BUILD_SHIPPING
+	UMaterialInterface* DebugMaterial = nullptr;
+	if (SurfaceDebug != ERailwaySurfaceDebug::Off)
+	{
+		const TCHAR* Path = SurfaceDebug == ERailwaySurfaceDebug::UV
+			? TEXT("/RailwaySDK/Examples/Track/Materials/M_Railway_DebugUV.M_Railway_DebugUV")
+			: TEXT("/RailwaySDK/Examples/Track/Materials/M_Railway_DebugRegions.M_Railway_DebugRegions");
+		DebugMaterial = LoadObject<UMaterialInterface>(nullptr, Path);
+	}
+	TInlineComponentArray<UStaticMeshComponent*> Parts(this);
+	for (auto* Part : Parts)
+	{
+		if (Part->IsA<UInstancedStaticMeshComponent>() || Render->FindChunkForComponent(Part) == INDEX_NONE) continue;
+		Part->SetForcedLodModel(DebugForcedLod + 1);
+		if (!DebugMaterial && !Compiled) Part->EmptyOverrideMaterials();
+		if (DebugMaterial)
+			for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+				Part->SetMaterial(Slot, DebugMaterial);
+	}
+#endif
 	Status = Render->GetState() == ERailwayRenderState::Error ? Render->GetLastError() :
 		FString::Printf(TEXT("Ready | %s | gauge %.3f m | %s"), Compiled && Compiled->RailMesh ? TEXT("Custom Static Mesh") : Compiled ? TEXT("Procedural Profile") : TEXT("SYNTH_RailBox"), D.GaugeMeters,
 			bShowRails ? TEXT("visible") : TEXT("hidden"));

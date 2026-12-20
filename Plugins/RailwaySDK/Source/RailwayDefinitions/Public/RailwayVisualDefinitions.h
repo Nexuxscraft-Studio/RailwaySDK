@@ -236,6 +236,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fastener")
 	bool bMirrorForLeftRail = true;
 
+	// Empty references retain the static mesh material.
+	UPROPERTY(EditAnywhere, Category = "Fastener")
+	TMap<FName, TSoftObjectPtr<UMaterialInterface>> MaterialOverrides;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fastener")
 	FRailwayDataProvenance Provenance;
 
@@ -496,6 +500,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackVisual")
 	TMap<FName, TSoftObjectPtr<UMaterialInterface>> RailMaterials;
+
+	UPROPERTY(EditAnywhere, Category = "TrackVisual", meta=(Units="m"))
+	double RailTileAlongMeters = 1;
+
+	UPROPERTY(EditAnywhere, Category = "TrackVisual", meta=(Units="m"))
+	double RailTileAcrossMeters = 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackVisual")
 	double RailInclinationRadians = 0;

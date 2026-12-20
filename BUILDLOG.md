@@ -406,3 +406,13 @@ Branch feature/build004-06-trackbed from d52f056 including merged PR #24. Ready 
 #### Build 004.6 – Ready-to-use plugin examples
 
 Follow-up to merged PR #25 on feature/build004-06-trackbed. Six saved visuals share synthetic parts under /RailwaySDK/Examples/Track. Plugin content enabled. UE 5.9 Editor rebuilt, fresh-process DataValidation passed for 23 assets including 12 SDK definitions, RR-GPU-01 checked all six alignments and instance positions, and RR-UE-PIE-01 passed. Packaged examples not tested. See the [owner guide and six GPU captures](Docs/RailwayRendering/TRACK_EXAMPLES.md).
+
+### Build 004.7 — partial material and UV integration
+
+Branch feature/build004-07-materials-uv-lod from c5babb6. NO-GO. Named fastener overrides, imported rail null fallback and procedural rail tile lengths. See [example usage](Docs/RailwayRendering/TRACK_EXAMPLES.md). MSVC Test-TrackCore.ps1 and Test-RenderCore.ps1 passed including RR-S-LOD-02. Static review found a potential batch increase for repeated overrides. No new content or LOD chains yet. RR-S-MESH-04, RR-VIS-04/05, Shipping, packaged content, PIE, GPU captures and performance comparisons NOT RUN. Existing screenshots and performance data do not validate this branch.
+
+Validation of 861d26c. The first NullRHI run crashed during map creation following an incremental build that rebuilt only RailwayDefinitions. After recompiling all SDK translation units for UE 5.9 Development Editor, Automation RunTests Railway.Rendering completed with 7 successes, 3 successes with warnings and 0 failures. This includes RR-UE-DEF-01 and RR-UE-ISM-01. The cause of the earlier crash is unconfirmed. Draft PR #27 remains NO-GO.
+
+### Build 004.7 — Materials, UVs and LOD
+
+Branch feature/build004-07-materials-uv-lod, draft PR #27 against master. GO-WITH-CONDITIONS for owner review. Five material masters, two debug graphs, eight instances, eight original textures, eight saved visuals and three generated LODs. Full-precision UVs, per-level sampling, internal seam rings, supplied import LOD conversion and named overrides. Standalone suites, Python references, Editor and Shipping builds, 65/65 automation including GPU and PIE, DataValidation and explicit example packaging passed. Verified 50 staged packages. The extra 1 km bed experiment exceeded a 10 µm vector threshold at 600 m while meeting the existing 15 µm coordinate bound. Packaged NullRHI exit inconclusive. Continuous visual switch inspection and packaged GPU runtime NOT RUN. See [measurements, QA limits and GPU evidence](Docs/RailwayRendering/BUILD004_07_VALIDATION.md) and [editor instructions](Docs/RailwayRendering/TRACK_EXAMPLES.md).

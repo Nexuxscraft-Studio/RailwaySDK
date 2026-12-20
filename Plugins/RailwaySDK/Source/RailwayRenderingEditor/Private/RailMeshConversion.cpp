@@ -15,20 +15,32 @@ namespace RailwayMeshEditor
 using FDef = URailwayRailMeshDefinition;
 using FData = FRailwayCompiledRailMesh;
 
-FString Revision(const FDef& D, const UStaticMesh& M)
+FString SourceRevision(const FDef& D, const UStaticMesh& M, int32 Index)
 {
-	if (!M.GetSourceModels().IsValidIndex(D.SourceLodIndex)) return {};
-	const auto* Bulk=M.GetSourceModel(D.SourceLodIndex).GetMeshDescriptionBulkData();
+	if (!M.GetSourceModels().IsValidIndex(Index)) return {};
+	const auto* Bulk=M.GetSourceModel(Index).GetMeshDescriptionBulkData();
 	FString Key=D.SourceMesh.ToString() + TEXT("|") + (Bulk ? Bulk->GetUnversionedIdString() : TEXT("missing"));
 	for (auto Axis : {D.LongitudinalAxis,D.LateralFieldAxis,D.VerticalAxis})
 		Key+=FString::Printf(TEXT("|%d"),int32(Axis));
-	for (double N : {double(D.SourceLodIndex),D.UniformScale,D.SourceUnitsToMeters,D.ReferencePointMeters.X,
+	for (double N : {double(Index),D.UniformScale,D.SourceUnitsToMeters,D.ReferencePointMeters.X,
 		D.ReferencePointMeters.Y,D.DetectReferenceDepthMeters,double(D.bOverrideSegmentStart),D.SegmentStartMeters,
 		double(D.bOverrideSegmentLength),D.SegmentLengthMeters,D.SeamToleranceMeters,D.SeamNormalToleranceRadians})
 		Key+=FString::Printf(TEXT("|%.17g"),N);
 	for (const auto& Slot : M.GetStaticMaterials())
 		Key+=TEXT("|")+Slot.MaterialSlotName.ToString()+TEXT("|")+GetPathNameSafe(Slot.MaterialInterface);
 	return FMD5::HashAnsiString(*Key);
+}
+
+FString Revision(const FDef& D, const UStaticMesh& M)
+{
+	FString Key=SourceRevision(D,M,D.SourceLodIndex);
+	for (const auto& Lod : D.AdditionalSourceLods)
+	{
+		auto* Source=Lod.SourceMesh.IsNull() ? &M : Lod.SourceMesh.LoadSynchronous();
+		if (!Source || !Source->GetSourceModels().IsValidIndex(Lod.SourceLodIndex)) return {};
+		Key+=TEXT("|")+Source->GetPathName()+TEXT("|")+SourceRevision(D,*Source,Lod.SourceLodIndex);
+	}
+	return D.AdditionalSourceLods.IsEmpty() ? Key : FMD5::HashAnsiString(*Key);
 }
 
 FString ContentHash(FData& Data)
@@ -91,7 +103,7 @@ bool Crown(const FRailwayRailMeshLod& L, double X, double Depth, FVector2D& Out,
 	return Range(0,Out.X,Low,Out.Y);
 }
 
-bool Read(const FDef& D, UStaticMesh& M, FData& Data, FVector2D& Detected, TArray<FString>& Log, bool Detect)
+bool ReadLevel(const FDef& D, UStaticMesh& M, FData& Data, FVector2D& Detected, TArray<FString>& Log, bool Detect, int32 Index, double& Width)
 {
 	auto Fail=[&](const TCHAR* Why){ Log.Add(FString(TEXT("Error: "))+Why); return false; };
 	const double Scale=D.SourceUnitsToMeters*D.UniformScale;
@@ -109,7 +121,7 @@ bool Read(const FDef& D, UStaticMesh& M, FData& Data, FVector2D& Detected, TArra
 		if (Axis[I]>=6 || Axis[I]/2==Axis[(I+1)%3]/2) return Fail(TEXT("InvalidAxes: choose three distinct axes."));
 	const bool Mirror=FVector3f::DotProduct(FVector3f::CrossProduct(Transform({1,0,0}),Transform({0,1,0})),Transform({0,0,1}))<0;
 	FMeshDescription MD;
-	if (!M.GetSourceModels().IsValidIndex(D.SourceLodIndex) || !M.CloneMeshDescription(D.SourceLodIndex,MD) || !MD.Triangles().Num())
+	if (!M.GetSourceModels().IsValidIndex(Index) || !M.CloneMeshDescription(Index,MD) || !MD.Triangles().Num())
 		return Fail(TEXT("SourceMeshUnavailable: import the selected LOD or use LOD0."));
 	FStaticMeshAttributes Attr(MD);
 	auto Positions=Attr.GetVertexPositions();
@@ -192,7 +204,7 @@ bool Read(const FDef& D, UStaticMesh& M, FData& Data, FVector2D& Detected, TArra
 		return Fail(TEXT("SegmentLengthMismatch: check start and length overrides."));
 	if (L.Positions.Num()>20000*Data.SegmentLength) return Fail(TEXT("SourceMeshTooDense: maximum 20000 wedges per metre."));
 	bool OnSurface=false;
-	double Width=0;
+	Width=0;
 	if (!Crown(L,FMath::Clamp(Start+D.GaugeReferenceSliceFraction*Data.SegmentLength,Min,Max-1e-8),D.DetectReferenceDepthMeters,Detected,D.ReferencePointMeters,OnSurface,Width))
 	{
 		if (Detect || D.GaugeAnchorMode==ERailwayRailMeshGaugeAnchor::DeriveFromMesh)
@@ -274,6 +286,35 @@ bool Read(const FDef& D, UStaticMesh& M, FData& Data, FVector2D& Detected, TArra
 
 namespace RailwayMeshEditor
 {
+bool Read(const FDef& D, UStaticMesh& M, FData& Data, FVector2D& Point, TArray<FString>& Log, bool Detect)
+{
+	double Width=0;
+	if (!ReadLevel(D,M,Data,Point,Log,Detect,D.SourceLodIndex,Width)) return false;
+	if (Detect) return true;
+	for (const auto& Lod : D.AdditionalSourceLods)
+	{
+		auto* Source=Lod.SourceMesh.IsNull() ? &M : Lod.SourceMesh.LoadSynchronous();
+		if (!Source)
+		{
+			Log.Add(TEXT("Error: SourceMeshUnavailable for additional LOD."));
+			return false;
+		}
+		FData Extra;
+		FVector2D CrownPoint=FVector2D::ZeroVector;
+		double OtherWidth=0;
+		if (!ReadLevel(D,*Source,Extra,CrownPoint,Log,false,Lod.SourceLodIndex,OtherWidth)) return false;
+		if (Extra.MaterialSlotNames!=Data.MaterialSlotNames || Extra.UvSpanTiles!=Data.UvSpanTiles ||
+			Extra.SegmentLength!=Data.SegmentLength || !Point.Equals(CrownPoint,D.SeamToleranceMeters) ||
+			FMath::Abs(OtherWidth-Width)>D.SeamToleranceMeters)
+		{
+			Log.Add(TEXT("Error: Additional LOD must preserve slots, UV repeat, length, crown and gauge width."));
+			return false;
+		}
+		Data.Lods.Add(MoveTemp(Extra.Lods[0]));
+	}
+	return true;
+}
+
 bool Execute(FDef& D, bool Detect)
 {
 	FScopedTransaction Transaction(Detect?NSLOCTEXT("Railway","Detect","Detect reference point"):NSLOCTEXT("Railway","Convert","Convert rail mesh"));

@@ -73,6 +73,13 @@ bool FRailwayMeshConversionTest::RunTest(const FString&)
 		if (!TestTrue(TEXT("Undo conversion"),GEditor->UndoTransaction() && D->Compiled.Lods.IsEmpty())) return false;
 		if (!TestTrue(TEXT("Redo conversion"),GEditor->RedoTransaction() && !D->Compiled.Lods.IsEmpty() &&
 			D->CompiledDataHash==PayloadHash)) return false;
+		D->AdditionalSourceLods.AddDefaulted();
+		if (!TestTrue(TEXT("Supplied LOD conversion"),Lib::ConvertRailMesh(*D) && D->Compiled.Lods.Num()==2 &&
+			Lib::GetConversionState(*D,true)==ERailwayConversionState::UpToDate)) return false;
+		D->AdditionalSourceLods[0].SourceLodIndex=97;
+		TestTrue(TEXT("Missing LOD is stale"),Lib::GetConversionState(*D)==ERailwayConversionState::OutOfDate);
+		D->AdditionalSourceLods.Reset();
+		if (!Lib::ConvertRailMesh(*D)) return false;
 		const auto Original=D->Compiled.Lods[0];
 		TestEqual(TEXT("Wedges"),Original.Positions.Num(),4*Loop.Num());
 		TestEqual(TEXT("Slots"),Original.Sections.Num(),2);

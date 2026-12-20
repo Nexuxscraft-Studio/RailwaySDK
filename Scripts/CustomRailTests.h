@@ -153,6 +153,17 @@ void CheckCustomRails(const FTrackAlignment& A, bool Thorough)
 	REQUIRE(DeriveGaugeParams(A,V.Gauge)==Status::Ok);
 	std::vector<FChunkRange> Ranges;
 	REQUIRE(PartitionAlignment(A,{},Ranges,Report)==Status::Ok);
+	{
+		auto TwoLevels=SynthPrism(2.f,1,5);
+		TwoLevels.Lods.push_back(SynthPrism(2.f,1,2).Lods.front());
+		FCompiledRailMesh Checked;
+		FRenderReport CheckReport;
+		REQUIRE(CompileRailMesh(TwoLevels,{},V.Gauge,Checked,CheckReport)==Status::Ok);
+		for (auto& P : TwoLevels.Lods[1].Positions)
+			if (P[2]<-.08f) P[1]+=.02f;
+		REQUIRE(CompileRailMesh(TwoLevels,{},V.Gauge,Checked,CheckReport)!=Status::Ok);
+		REQUIRE(CheckReport.Issues.back().Code==ERenderIssueCode::LodDeviationExceeded);
+	}
 	for (int Run=0;Run<(Thorough?5:1);++Run)
 	{
 		auto Desc=SynthPrism(Run==1?.6f:Run==2?1.1f:Run==3?10.f:1.f,Run==3?0:1,Run==4?5:2);

@@ -190,6 +190,11 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 	if (!Resolver.Validate(Visual, TEXT("Visual"))) return {};
 	auto Result = std::make_shared<Railway::Rendering::FCompiledTrackVisual>();
 	Result->Gauge = Gauge;
+	if (Visual->RailGeometryMode == ERailwayRailGeometryMode::ProceduralProfile)
+	{
+		Result->RailTileAlong = Visual->RailTileAlongMeters;
+		Result->RailTileAcross = Visual->RailTileAcrossMeters;
+	}
 	const auto& Input = Visual->RenderSettings;
 	auto& Settings = Result->Settings;
 	Settings.Chunks = {Input.ChunkTargetLength, Input.ChunkSnapDistance, Input.ChunkOriginGrid,
@@ -198,6 +203,7 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 	Settings.PositionScale = 100;
 	Settings.RailWidthWarn = Visual->MaxRailWidthMismatchMeters;
 	Settings.RailWidthError = Visual->MaxRailWidthErrorMeters;
+	Resolver.Assets.LodScreenSizes = Input.LodScreenSizes;
 	Settings.Lods.clear();
 	std::vector<double> Tolerances;
 	for (const auto& L : Input.Lods)
@@ -271,7 +277,7 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 		{
 			const FName Slot = Data.MaterialSlotNames[I];
 			const auto* Override = Visual->RailMeshMaterials.Find(Slot);
-			Resolver.Material(Override ? *Override : Data.MaterialSlotDefaults[I], TEXT("RailMeshMaterials.") + Slot.ToString());
+			Resolver.Material(Override && !Override->IsNull() ? *Override : Data.MaterialSlotDefaults[I], TEXT("RailMeshMaterials.") + Slot.ToString());
 		}
 		for (const auto& Pair : Visual->RailMeshMaterials)
 			if (!Data.MaterialSlotNames.Contains(Pair.Key))
@@ -349,6 +355,26 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 	{
 		Resolver.Assets.SleeperMaterialIndex = Resolver.Assets.Materials.Num();
 		Resolver.Material(Sleeper->MaterialOverride, TEXT("Sleeper.MaterialOverride"));
+	}
+	// Append after all geometry slots so their indices remain stable.
+	for (int32 I = 0; I < int32(Result->Fasteners.size()); ++I)
+	{
+		const auto AssetSlot = Result->Fasteners[I].Asset.AssetSlot;
+		const auto* Mesh = Resolver.Assets.Meshes[AssetSlot].Get();
+		if (!Mesh) continue;
+		for (const auto& Pair : Visual->Fasteners[I]->MaterialOverrides)
+		{
+			if (Pair.Value.IsNull()) continue;
+			const FString Field = FString::Printf(TEXT("Fasteners[%d].MaterialOverrides.%s"), I, *Pair.Key.ToString());
+			const int32 Slot = Mesh->GetMaterialIndex(Pair.Key);
+			if (Slot == INDEX_NONE)
+			{
+				Resolver.Error(Field + TEXT(" unknown slot"));
+				continue;
+			}
+			Resolver.Assets.FastenerOverrides.FindOrAdd(AssetSlot).Add(Slot, Resolver.Assets.Materials.Num());
+			Resolver.Material(Pair.Value, Field);
+		}
 	}
 	// RR-D07 retains usable geometry for a width error. Consumers must inspect the report.
 	for (const auto& Issue : OutReport.Issues)

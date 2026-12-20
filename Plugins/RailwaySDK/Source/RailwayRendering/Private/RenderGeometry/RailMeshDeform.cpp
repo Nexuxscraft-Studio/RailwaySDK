@@ -73,7 +73,7 @@ static std::vector<Cut> Slab(const FRailMeshLodDesc &D, const Id *Tri, double Lo
 ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrackVisual &Visual, const FChunkRange &Chunk,
 								  const FGaugeParams &Gauge, FRenderMeshBuffers &Out, FSamplingStats &Stats,
 								  FRenderReport &Report, const std::atomic<bool> *Cancel, std::vector<FStation>* DebugCuts,
-                                  std::vector<FStation>& Grid, std::vector<FCrossSectionPoint> Samples)
+                                  std::vector<FStation>& Grid, std::vector<FCrossSectionPoint> Samples, std::int32_t Lod)
 {
 	using namespace RailDeform;
 	const auto &Rail = *Visual.RailMesh;
@@ -89,7 +89,7 @@ ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrack
 	if (M.Lods.empty() || !(Chunk.D0.Value >= 0 && Chunk.D1.Value > Chunk.D0.Value &&
 							Chunk.D1.Value <= A.GetLength3D().Value))
 		return Issue(Code::InvalidSettings, Chunk.S0.Value);
-	const auto &D = M.Lods.front();
+	const auto &D = M.Lods[std::min(size_t(Lod), M.Lods.size() - 1)];
 	FRailMeshRepeatPlan Plan;
 	auto Result = PlanRailMeshRepeat(Rail, 0, A.GetLength3D().Value, Plan, Report);
 	if (Result != ERenderStatus::Ok)
@@ -108,7 +108,7 @@ ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrack
 	// Only the bed has real strips. Duplicate each mesh bound as a zero-width pair.
 	for (const auto &Corner : Corners)
 		Samples.insert(Samples.end(), WithBed ? 2 : 1, Corner);
-	auto Tol = Settings.Lods.front();
+	auto Tol = Settings.Lods[Lod];
 	Tol.ChordError *= .9;
 	Result = SampleWithBudget(A, Chunk.S0, Chunk.S1, Samples, Tol, Grid, Stats, Report, Settings.MaxStationsPerChunk, WithBed);
 	if (Result != ERenderStatus::Ok)
@@ -511,11 +511,11 @@ ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrack
 			AtStation = Interval.first;
 		}
 	}
-	if (Worst > Settings.Lods.front().ChordError)
+	if (Worst > Settings.Lods[Lod].ChordError)
 	{
 		++Stats.ToleranceNotMet;
 		Report.Issues.push_back({ERenderIssueSeverity::Warning, Code::ToleranceNotMet, AtStation,
-								 Worst, Settings.Lods.front().ChordError, "RailMeshDiagonal"});
+								 Worst, Settings.Lods[Lod].ChordError, "RailMeshDiagonal"});
 	}
 	for (const auto &[Slot, Group] : Groups)
 		if (!Group.empty())

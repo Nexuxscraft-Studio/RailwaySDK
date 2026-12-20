@@ -1,4 +1,38 @@
-# Build 004.6 – Fertige Gleise im Editor
+# Build 004.7 – Gleise im Editor
+
+1. Git LFS laden, Editor neu starten und im Content Browser **Show Plugin Content** aktivieren.
+2. **Railway Track Preview Actor** im beleuchteten Level auswählen oder platzieren. Die Skalierung bleibt bei 1. Unter **Visual** eines der folgenden Assets aus **RailwaySDK Content → Examples → Track → Visuals** zuweisen. Die vier Sichtbarkeitsschalter sind standardmäßig eingeschaltet.
+3. **Regenerate** drücken. Die Statuszeile zeigt „Ready“ und den Assetnamen. Bei aktivierter automatischer Aktualisierung genügt das Zuweisen.
+4. Die Trassierung bestimmt die Spurweite. Für den geraden Vergleich **Source = Preset**, **Preset = Gauge Variants**, **Override Gauge = aus** und die passende Spurweite einstellen. Für eine vorhandene Trassierung bleibt deren Spurweite erhalten.
+
+Alle Namen liegen unter `/RailwaySDK/Examples/Track/Visuals/`. Der erste Test benötigt keine manuelle Materialzuweisung.
+
+| Data Asset | Schiene | Schwelle | Bettung |
+|---|---|---|---|
+| DA_SYNTH_TrackVisual_1000_Ballast | Profil | Holz | Grau |
+| DA_SYNTH_TrackVisual_1435_Ballast | Profil | Holz | Grau |
+| DA_SYNTH_TrackVisual_1000_CustomRail | Import | Holz | Grau |
+| DA_SYNTH_TrackVisual_1435_CustomRail | Import | Holz | Grau |
+| DA_SYNTH_TrackVisual_1435_Slab | Profil | Beton | Betonplatte |
+| DA_SYNTH_TrackVisual_1000_NoBed | Profil | Holz | Keine |
+| DA_SYNTH_TrackVisual_1000_Ballast_Wood | Profil | Holz | Braun |
+| DA_SYNTH_TrackVisual_1435_Ballast_Concrete | Profil | Beton | Grau |
+
+## Eigene Materialien und Diagnose
+
+Für eigene Varianten das Visual und die zu ändernden gemeinsamen Definitionen duplizieren, eindeutige Definition IDs vergeben und die Kopien verknüpfen. Unter **Rail Materials** stehen RunningBand, Steel (übriger Kopf), Web und Foot für das synthetische Profil bereit. Die letzten drei verwenden anfangs dieselbe rostige Instanz. Importierte Schienen verwenden **Rail Mesh Materials** mit den ursprünglichen Slotnamen. Ein leerer Eintrag behält das konvertierte Material bei. Das importierte Beispiel besitzt einen einzigen Stahlslot.
+
+**Material Override** in der Schwelle ersetzt alle Slots. **Material Overrides** in der Befestigung ersetzt nur ausdrücklich belegte, vorhandene Slotnamen. **Materials** in der Bettung folgt der Reihenfolge der Regionen. Materialien und Material Instances sind zulässig.
+
+**Rail Tile Along Meters** und **Rail Tile Across Meters** steuern die Profiltextur. Die Bettung besitzt eigene Kachellängen. Im TrackDistance-Modus ist die Länge im importierten Schienen-Asset maßgeblich. Für beliebige Maßstäbe die Meterwerte ändern. Nach dem Abzug ganzer Kacheln je Chunk erhalten nur ganzzahlige Wiederholungsfaktoren im Shader die Phase garantiert.
+
+Unter **Debug** schaltet **Surface Debug** zwischen Off, UV (UV0-Phase) und Regions (UV1.x) um. Die Farben gelten für die erzeugten Schienen und die Bettung. Bei Importen entspricht UV1 dem Autorenkanal. **Debug Forced Lod** wählt mit −1 die automatische Umschaltung und mit 0, 1 oder 2 eine feste Stufe. Nach dem Test Off und −1 einstellen und regenerieren. Instanzmeshes nutzen ihre eigenen LODs.
+
+[Validierung und Aufnahmen von 004.7](BUILD004_07_VALIDATION.md)
+
+---
+
+## Archiv 004.6 – damalige Materialien und Vergleichsaufnahmen
 
 1. Nach dem Checkout mit Git LFS den UE-5.9-Editor neu starten. Im Content Browser unter Settings **Show Plugin Content** aktivieren. Unter **RailwaySDK Content → Examples → Track → Visuals** liegen die sechs fertigen Assets.
 2. **Railway Track Preview Actor** im beleuchteten Level platzieren. Skalierung 1 beibehalten und etwa einen Meter Abstand zum Boden lassen, damit die Böschung sichtbar bleibt.
