@@ -1,0 +1,114 @@
+# RailwayRendering — mesh generation
+
+Status: Build 004.1 specification (proposed, pending owner approval). Formulas are in [MATHEMATICS.md](MATHEMATICS.md) and are not repeated here. This document fixes the algorithmic steps, data layout and failure handling that Codex implements in 004.2–004.8.
+
+## 1. Pipeline per rebuild
+
+```
+Inputs (game thread)
+  FRailwayAlignmentData / preset ──ToDesc──► FTrackAlignmentDesc ──Build──► shared_ptr<const FTrackAlignment>
+  URailwayTrackVisualDefinition ──CompileTrackVisual──► FCompiledTrackVisualPtr (+ resolved asset pointers)
+  DeriveGaugeParams (and compare with FRailwayAlignmentData gauge fields)
+        │
+        ▼
+PartitionAlignment ──► FChunkRange[]   (station chunks, cached D0/D1, origins, geometry hashes)
+        │
+        ▼ for each dirty chunk (worker threads, independent)
+  for each LOD:  SampleRenderStations ─► stations ─► EvaluateTrackFrames (sorted, batch) ─► frames
+                 extrude right rail, left rail (mirrored), trackbed ─► FRenderMeshBuffers
+  PlaceSleepers ─► PlaceFasteners ─► FRenderInstance[]
+        │
+        ▼ (game thread, budgeted)
+  ToMeshDescription ×LOD ─► BuildTransientStaticMesh ─► UStaticMeshComponent (relative location 100·Origin)
+  ISM per (chunk, asset): AddInstances(ToInstanceTransform)
+```
+
+## 2. Profile compilation (once per visual + gauge)
+
+1. Validate the outline (DATA_DEFINITIONS §3 codes).
+2. Apply inclination β, find the gauge face at −d_G, compute w0 and `H_seat` (MATHEMATICS §2.4).
+3. Build the **ring layout** per LOD: walk vertices 0..n−1. A vertex becomes two ring entries (incoming edge end, outgoing edge start) if it is hard, if the material region changes at it, or if it is vertex 0 of a closed outline; otherwise one soft entry. Each entry stores (w, z) for the right rail, the 2D normal (edge normal or normalized sum of both edge normals), the 2D edge direction (for the binormal sign), perimeter coordinate and region.
+4. Build strips: one per outline edge, `(outgoing entry of vertex j, incoming entry of vertex j+1, region)`.
+5. Triangulate the outline once for caps (ear clipping on the CCW (u, v) polygon; the profile may instead provide explicit cap triangles in a later schema version).
+6. Compute `MaxRadius = max(|w| + |z|)` over all rail and trackbed entries for the sampler.
+7. Check LOD deviation: Hausdorff distance between LOD k and LOD0 outlines ≤ min(declared, ε_k).
+
+Synthetic rail A (16 outline vertices: 10 hard including vertex 0, 6 soft of which 2 sit on material-region changes) yields 28 ring entries per rail (10 hard × 2 + 2 region splits × 2 + 4 soft single entries). Its LOD1 outline yields 26, synthetic bed A (6 hard vertices, open) yields 10. Values from the prototype.
+
+## 3. Rings and vertices
+
+For each station s_i of the chunk's station list (canonical `ETrackSide::After`, MATHEMATICS §9):
+
+```
+frame_i = EvaluateTrackFrames(...)[i]                       (C, P, T, R, U, φ)
+d_i     = frame_i.Distance (or StationToDistance)           (for u)
+for each ring entry (w, z, n, dir, p, anchor) of each section:
+    sign = −1 for the left rail, +1 otherwise (w and n_u mirrored)
+    X  = anchor==Track ? C + sign·w·R + z·U : P + w·Rh + z·U0
+    N  = Normalize(sign·n_u·R + n_v·U)        (Level: Rh, U0; trackbed: authored left→right so N is negated to face up)
+    Tx = Normalize(T − (T·N)·N)
+    b  = sign(Cross(N, Tx) · Normalize(sign·dir_u·R + dir_v·U))
+    uv0 = ((d_i − k_c·L_u)/L_u, p/L_v),   uv1 = (region, p/P_total)
+    write float32(X − Origin), N, Tx, b, uv0, uv1
+```
+
+Vertex order: section-major, then ring-major, then entry order: `index = sectionBase + i·entryCount + j`. This makes ring i of a section a contiguous block, which the seam tests rely on.
+
+## 4. Indices
+
+For each section and each consecutive ring pair (i, i+1) and strip (Out, In):
+
+```
+a = base + i·n + Out,  b = base + i·n + In,  c = base + (i+1)·n + In,  d = base + (i+1)·n + Out
+authored right rail:            (a, c, b), (a, d, c)
+mirrored left rail, trackbed:   (a, b, c), (a, c, d)
+```
+
+Caps (closed sections, only at `bFirst`/`bLast` chunks): separate cap vertices (normal ±T, tangent R, planar UV `(w/L_v, z/L_v)`), triangles per MATHEMATICS §5.4. Indices are 32-bit. Sections (material slots) are written as contiguous index ranges: all triangles of one slot are emitted together, so the index buffer is ordered by slot, then section, then ring.
+
+Degenerate triangles (area < 1e-12 m²) are an internal error: they indicate coincident stations or zero-length edges that compilation and sampling must already have excluded.
+
+## 5. Sleepers and fasteners
+
+1. Grid indices k in the chunk's half-open distance range (MATHEMATICS §8.1) for the active visual range.
+2. Batch `DistanceToStation` for all d_k (sorted, single cursor) and `EvaluateTrackFrames` at the resulting stations.
+3. Sleeper reference transform: `X_k = C − H_seat·U`, basis (T, R, U). Variant: `SplitMix64(seed ⊕ k) mod variants`.
+4. Fasteners (unless the sleeper mesh `bIncludesFasteners`): for each rail and each seat offset, position `X_k + (±(w0 + u'_fc) + ±o_lat)·R + o_vert·U`, same basis; the left-rail instance applies the mirror rule (rotate 180° about U if `bMirrorForLeftRail`).
+5. Output `FRenderInstance` lists grouped by asset slot. The adapter converts each to an ISM-relative `FTransform` (position ×100, rotation from basis via `ToUnrealRotation` semantics, then `AssetToTrack`, then `−AnchorOffset`) and adds them with one `AddInstances` call per component.
+
+Instance budgets per chunk are checked before submission (`InstanceBudgetExceeded`, error).
+
+## 6. Trackbed
+
+Compiled as an open section (no caps). Level-attached vertices use P, Rh, U0; track-attached use C, R, U (MATHEMATICS §2.1). Datum conversion happens at compile time. Hard/soft flags and regions work as for rails. UV u is the reference distance; v is the polyline length from the left toe divided by `TileLengthAcrossMeters`. The trackbed shares the chunk's station list with the rails.
+
+## 7. LOD chain
+
+Per chunk, LOD k uses its own station list (ε_k, θ_k, Δ_max,k) and the rail profile LOD k. All LODs of a chunk go into one transient `UStaticMesh` (one `FMeshDescription` per LOD) with explicit screen sizes from the visual's render settings; the fast-build default `0.75^k` is overridden. Sleepers use their assets' own LODs (or Nanite). Fasteners may be culled at a configurable `InstanceEndCullDistance` because they are small.
+
+## 8. Buffer limits and memory
+
+| Item | Limit / estimate |
+|---|---|
+| Vertices per chunk mesh | `MaxVerticesPerChunk` (default 500,000). Checked during `PartitionAlignment` from the predicted station count; an over-budget chunk is split at its station midpoint (snapped like any boundary) before generation, so the split is part of the partition and chunk indices stay a pure function of alignment and settings. Split chunks get ordinary consecutive indices; `FChunkKey` identity follows from (S0, S1). |
+| Index format | 32-bit |
+| Per-vertex GPU data (static mesh, full-precision UVs) | ~36 bytes (12 position, 8 packed tangent basis, 8 UV0 float, 8 UV1 float) — estimate, measure in 004.10 |
+| CPU copy | the fast build keeps a CPU copy of vertex/index data (UNREAL_RENDERING_BACKEND UE-F10), roughly doubling resident mesh memory; measured in PT-05 |
+| Prototype LOD0 density | 7,458 vertices per 100 m chunk for synthetic rail A + bed A at ε = 1 mm with R = 60–120 m curves (MATHEMATICS §11) |
+
+## 9. Failure handling
+
+| Failure | Behaviour |
+|---|---|
+| Alignment build errors | no rendering; report forwarded with element IDs; debug drawing disabled |
+| Gauge source mismatch | error, no rails/sleepers (trackbed still allowed) |
+| Profile invalid | error, no rails; sleepers/trackbed still generated if their inputs are valid |
+| `ToleranceNotMet` | warning with station; geometry still produced |
+| Track query status ≠ Ok inside a chunk | error for that chunk; other chunks proceed |
+| Budget exceeded | split (vertices) or error (instances) |
+| Missing mesh/material asset | instances of that asset skipped with warning; default material for missing materials |
+| Cancellation | partial results discarded, no component changes |
+
+## 10. Determinism
+
+Same binary, inputs, settings and floating-point environment produce bit-identical float32 buffers and instance lists, independent of thread count, chunk processing order and partial vs. full regeneration (RR-M-DET-01 in Python; RR-S-DET-01 and RR-UE-DET-01 in C++). Cross-compiler or cross-platform bitwise equality is not promised (RailwayTrack MATHEMATICS §10).
