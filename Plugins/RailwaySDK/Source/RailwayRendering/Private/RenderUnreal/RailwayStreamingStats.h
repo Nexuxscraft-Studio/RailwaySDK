@@ -19,4 +19,3 @@ DECLARE_FLOAT_COUNTER_STAT_EXTERN(TEXT("GameMs"), STAT_RRGameMs, STATGROUP_Railw
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Registration"), STAT_RRRegistration, STATGROUP_RailwayRendering, );
 DECLARE_CYCLE_STAT_EXTERN(TEXT("MeshDescription"), STAT_RRMeshDescription, STATGROUP_RailwayRendering, );
 DECLARE_CYCLE_STAT_EXTERN(TEXT("StaticMesh"), STAT_RRStaticMesh, STATGROUP_RailwayRendering, );
-
