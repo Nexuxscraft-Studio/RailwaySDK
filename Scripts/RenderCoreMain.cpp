@@ -161,9 +161,11 @@ void Mesh(const FTrackAlignment& A, double G, double X)
 #include "CustomRailTests.h"
 #include "RenderNetworkBenchmark.h"
 #include "PlacementTests.h"
+#include "StreamingReplayTests.h"
 int main(int argc, char** argv)
 {
 	if (argc==2 && std::string(argv[1])=="--network") { BenchmarkNetwork(); return 0; }
+	TestStreamingReplay();
 	TestProfileImport();
 	TestRailProfile();
 	TestProductionRails();

@@ -6,6 +6,10 @@
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "TrackUnreal/RailwayTrackDebugDraw.h"
 #include "Engine/World.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/PlayerController.h"
 #include "DrawDebugHelpers.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -61,14 +65,18 @@ FRailwayAlignmentData SyntheticRoute(ERailwayPreviewPreset Preset, ERailwaySynth
 	else
 	{
 		const bool bCurve = Preset == ERailwayPreviewPreset::Curve1km;
+		const double Length = bCurve ? 1000 :
+			Preset == ERailwayPreviewPreset::Straight10km ? 10000 :
+			Preset == ERailwayPreviewPreset::Straight50km ? 50000 :
+			Preset == ERailwayPreviewPreset::Straight100km ? 100000 : 100;
 		if (bCurve)
 		{
 			constexpr double K = 1. / 400;
 			Plan(200); Plan(100, 0, K); Plan(400, K, K); Plan(100, K, 0); Plan(200);
 		}
-		else Plan(100);
-		Height(0, 0); Height(bCurve ? 1000 : 100, 0);
-		Cant(0, 0); Cant(bCurve ? 1000 : 100, 0);
+		else Plan(Length);
+		Height(0, 0); Height(Length, 0);
+		Cant(0, 0); Cant(Length, 0);
 		if (Preset == ERailwayPreviewPreset::GaugeVariants)
 		{
 			constexpr double Gauges[] = {.75, 1., 1.435, 1.668};
@@ -127,7 +135,87 @@ void ARailwayTrackPreviewActor::CopyPresetToInline()
 	bPending |= bAutoRegenerate;
 }
 
+void ARailwayTrackPreviewActor::CancelPreloads()
+{
+	for (auto& Handle : Preloads) Handle->CancelHandle();
+	Preloads.Reset();
+	RequestedPaths.Reset();
+}
+
+void ARailwayTrackPreviewActor::EndPlay(const EEndPlayReason::Type Reason)
+{
+	CancelPreloads();
+	Super::EndPlay(Reason);
+}
+
+// Hold completed handles until compilation has transferred the resolved assets.
+// Poll on Tick so neither cancellation nor a late callback can touch a dead actor.
+bool ARailwayTrackPreviewActor::QueueVisualDependencies()
+{
+	TArray<FSoftObjectPath> Paths;
+	auto Add = [&Paths](const auto& Ref)
+	{
+		if (!Ref.IsNull()) Paths.AddUnique(Ref.ToSoftObjectPath());
+	};
+	auto Selected = Visual;
+	if (Selected.IsNull() && Source == ERailwayPreviewSource::Inline)
+	{
+		Add(Alignment.Track);
+		if (const auto* Track = Alignment.Track.Get()) Selected = Track->VisualDefinition;
+	}
+	Add(Selected);
+	if (const auto* Definition = Selected.Get())
+	{
+		if (Definition->RailGeometryMode == ERailwayRailGeometryMode::CustomStaticMesh)
+		{
+			Add(Definition->RailMesh);
+			for (const auto& Pair : Definition->RailMeshMaterials) Add(Pair.Value);
+			if (auto* Rail = Definition->RailMesh.Get())
+				for (const auto& Material : Rail->Compiled.MaterialSlotDefaults) Add(Material);
+		}
+		else
+		{
+			Add(Definition->RailProfile);
+			for (const auto& Pair : Definition->RailMaterials) Add(Pair.Value);
+		}
+		Add(Definition->Sleeper);
+		if (auto* Sleeper = Definition->Sleeper.Get())
+		{
+			Add(Sleeper->MaterialOverride);
+			for (const auto& Mesh : Sleeper->Meshes) Add(Mesh);
+		}
+		for (const auto& Clip : Definition->Fasteners)
+		{
+			Add(Clip);
+			if (Clip.IsValid())
+			{
+				Add(Clip->Mesh);
+				for (const auto& Pair : Clip->MaterialOverrides) Add(Pair.Value);
+			}
+		}
+		Add(Definition->Trackbed);
+		if (auto* Bed = Definition->Trackbed.Get())
+			for (const auto& Material : Bed->Materials) Add(Material);
+	}
+	for (const auto& Path : RequestedPaths) Paths.Remove(Path);
+	if (Paths.IsEmpty()) return false;
+	auto Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
+	if (!Handle) return false;
+	for (const auto& Path : Paths) RequestedPaths.Add(Path);
+	Preloads.Add(MoveTemp(Handle));
+	Status = TEXT("Loading visual assets");
+	return true;
+}
+
 void ARailwayTrackPreviewActor::Regenerate()
+{
+	CancelPreloads();
+	bPending = false;
+	if (bAsyncGeneration && GetWorld() && GetWorld()->IsGameWorld() && QueueVisualDependencies()) return;
+	BuildPreview();
+}
+
+void ARailwayTrackPreviewActor::BuildPreview()
 {
 	using namespace Railway::Track;
 #if WITH_EDITOR
@@ -221,29 +309,20 @@ void ARailwayTrackPreviewActor::Regenerate()
 	Render->bShowFasteners = bShowFasteners;
 	Render->bUseHISM = bUseHISM;
 	Render->SleeperSpacingOverrideMeters = SleeperSpacingOverrideMeters;
+	Render->bAsyncGeneration = bAsyncGeneration;
+	Render->bStreaming = bStreaming;
+	Render->StreamingViewLocation = bStreaming ? ViewLocation() : GetActorLocation();
+	Render->LoadDistanceMeters = FMath::Max(0., LoadDistanceMeters);
+	Render->UnloadDistanceMeters = FMath::Max(Render->LoadDistanceMeters, UnloadDistanceMeters);
+	Render->GameThreadBudgetMs = FMath::Max(.1, GameThreadBudgetMs);
+	Render->MaxConcurrentJobs = FMath::Clamp(MaxConcurrentJobs, 1, 64);
 	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Diagnostics, &Assets);
-	#if !UE_BUILD_SHIPPING
-	UMaterialInterface* DebugMaterial = nullptr;
-	if (SurfaceDebug != ERailwaySurfaceDebug::Off)
-	{
-		const TCHAR* Path = SurfaceDebug == ERailwaySurfaceDebug::UV
-			? TEXT("/RailwaySDK/Examples/Track/Materials/M_Railway_DebugUV.M_Railway_DebugUV")
-			: TEXT("/RailwaySDK/Examples/Track/Materials/M_Railway_DebugRegions.M_Railway_DebugRegions");
-		DebugMaterial = LoadObject<UMaterialInterface>(nullptr, Path);
-	}
-	TInlineComponentArray<UStaticMeshComponent*> Parts(this);
-	for (auto* Part : Parts)
-	{
-		if (Part->IsA<UInstancedStaticMeshComponent>() || Render->FindChunkForComponent(Part) == INDEX_NONE) continue;
-		Part->SetForcedLodModel(DebugForcedLod + 1);
-		if (!DebugMaterial && !Compiled) Part->EmptyOverrideMaterials();
-		if (DebugMaterial)
-			for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
-				Part->SetMaterial(Slot, DebugMaterial);
-	}
+#if !UE_BUILD_SHIPPING
+	bHasVisual = !!Compiled;
+	ApplyDebugMaterials();
 #endif
 	Status = Render->GetState() == ERailwayRenderState::Error ? Render->GetLastError() :
-		FString::Printf(TEXT("Ready | %s | gauge %.3f m | %s"), Compiled && Compiled->RailMesh ? TEXT("Custom Static Mesh") : Compiled ? TEXT("Procedural Profile") : TEXT("SYNTH_RailBox"), D.GaugeMeters,
+		FString::Printf(TEXT("%s | %s | gauge %.3f m | %s"), bStreaming || bAsyncGeneration ? TEXT("Preview") : TEXT("Ready"), Compiled && Compiled->RailMesh ? TEXT("Custom Static Mesh") : Compiled ? TEXT("Procedural Profile") : TEXT("SYNTH_RailBox"), D.GaugeMeters,
 			bShowRails ? TEXT("visible") : TEXT("hidden"));
 	if (Compiled)
 	{
@@ -270,6 +349,61 @@ void ARailwayTrackPreviewActor::Regenerate()
 		UE_LOG(LogRailwayRendering, Verbose, TEXT("Synthetic override G=%g e=%g d_G=0.014 m"), D.GaugeMeters, D.CantReferenceWidthMeters);
 }
 
+#if !UE_BUILD_SHIPPING
+void ARailwayTrackPreviewActor::ApplyDebugMaterials()
+{
+	DebugRevision = Render->MeshRevision;
+	UMaterialInterface* DebugMaterial = nullptr;
+	if (SurfaceDebug != ERailwaySurfaceDebug::Off)
+	{
+		const TCHAR* Path = SurfaceDebug == ERailwaySurfaceDebug::UV
+			? TEXT("/RailwaySDK/Examples/Track/Materials/M_Railway_DebugUV.M_Railway_DebugUV")
+			: TEXT("/RailwaySDK/Examples/Track/Materials/M_Railway_DebugRegions.M_Railway_DebugRegions");
+		DebugMaterial = LoadObject<UMaterialInterface>(nullptr, Path);
+	}
+	TInlineComponentArray<UStaticMeshComponent*> Parts(this);
+	for (auto* Part : Parts)
+	{
+		if (Part->IsA<UInstancedStaticMeshComponent>() || Render->FindChunkForComponent(Part) == INDEX_NONE) continue;
+		Part->SetForcedLodModel(DebugForcedLod + 1);
+		if (!DebugMaterial && !bHasVisual) Part->EmptyOverrideMaterials();
+		if (DebugMaterial)
+			for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
+				Part->SetMaterial(Slot, DebugMaterial);
+	}
+}
+#endif
+
+void ARailwayTrackPreviewActor::InvalidatePreviewRange()
+{
+	Render->InvalidateStationRange(UpdateRangeMeters.X, UpdateRangeMeters.Y);
+}
+
+FVector ARailwayTrackPreviewActor::ViewLocation() const
+{
+	if (bUseViewStation)
+	{
+		if (auto Track = Render->GetAlignment())
+		{
+			auto Frame = Track->EvaluateTrackFrame(Railway::Track::FStation(ViewStationMeters));
+			if (Frame.IsOk()) return GetActorTransform().TransformPosition(
+				Railway::Track::Unreal::ToUnrealPosition(Frame.Value.Origin));
+		}
+	}
+	else if (auto* World = GetWorld())
+	{
+		if (auto* PC = World->GetFirstPlayerController())
+		{
+			FVector Location;
+			FRotator Rotation;
+			PC->GetPlayerViewPoint(Location, Rotation);
+			return Location;
+		}
+		if (!World->ViewLocationsRenderedLastFrame.IsEmpty()) return World->ViewLocationsRenderedLastFrame[0];
+	}
+	return GetActorLocation();
+}
+
 void ARailwayTrackPreviewActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
@@ -286,17 +420,36 @@ void ARailwayTrackPreviewActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 #if WITH_EDITOR
+	if (GIsTransacting || GUndo) return;
 	bPending |= Render->ConsumeDefinitionChange() && bAutoRegenerate;
 #endif
+	if (!Preloads.IsEmpty() && !bPending)
+	{
+		if (!Preloads.Last()->HasLoadCompleted() || QueueVisualDependencies()) return;
+		BuildPreview();
+		Preloads.Reset();
+		RequestedPaths.Reset();
+		return;
+	}
 	const bool bValid = Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform());
 	if (bValid == bInvalidTransform || (bPending && (!bInteractive || FPlatformTime::Seconds() - LastBuildTime >= .1)))
 		Regenerate();
+	else if (bValid)
+		Render->PumpStreaming(Render->bStreaming ? ViewLocation() : GetActorLocation());
+	if (Render->GetState() == ERailwayRenderState::Error) Status = Render->GetLastError();
+	if (bStreaming || bAsyncGeneration)
+		StreamingStatus = FString::Printf(TEXT("%s | %d/%d active | %d jobs"),
+			Render->GetState() == ERailwayRenderState::Building ? TEXT("Building") :
+			Render->GetState() == ERailwayRenderState::Ready ? TEXT("Ready") : TEXT("Stopped"),
+			Render->GetActiveChunkCount(), Render->GetChunks().Num(), Render->GetRunningJobCount());
+	else StreamingStatus.Reset();
 #if !UE_BUILD_SHIPPING
+	if (DebugRevision != Render->MeshRevision) ApplyDebugMaterials();
 	if (bValid && bDrawDebugGeometry && (!bDebugOnlyWhenSelected || IsSelected()))
 		if (auto Track = Render->GetAlignment())
 		{
 			using namespace Railway::Track;
-			Unreal::DrawTrackDebug(GetWorld(), *Track, GetActorTransform());
+			if (!Render->bStreaming) Unreal::DrawTrackDebug(GetWorld(), *Track, GetActorTransform());
 			auto Mark = [&](FStation Station, FColor Color, bool Axes)
 			{
 				auto Sample = Track->EvaluateTrackFrame(Station);
@@ -333,7 +486,18 @@ void ARailwayTrackPreviewActor::Tick(float DeltaSeconds)
 			if (bDrawChunkBoundaries || bDrawRailMeshCutPlanes)
 				for (const auto& C : Render->GetChunks())
 				{
-					Mark(C.S0, FColor::Cyan, false);
+					const FColor Color = Render->IsChunkPending(C.Index) ? FColor::Yellow :
+						Render->IsChunkActive(C.Index) ? FColor::Green : FColor::Red;
+					Mark(C.S0, Color, false);
+					if (bDrawChunkBoundaries)
+					{
+						const auto Frame = Track->EvaluateTrackFrame(C.S0);
+						if (Frame.IsOk())
+						{
+							const auto P = GetActorTransform().TransformPosition(Unreal::ToUnrealPosition(Frame.Value.Origin));
+							DrawDebugLine(GetWorld(), P, P + FVector(0, 0, 500), Color, false, -1, 0, 8);
+						}
+					}
 					if (C.bLast) Mark(C.S1, FColor::Cyan, false);
 				}
 			if (bDrawRailMeshSegmentBoundaries || bDrawRailMeshCutPlanes)
@@ -361,7 +525,14 @@ void ARailwayTrackPreviewActor::PostEditUndo()
 void ARailwayTrackPreviewActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	bInteractive = (Event.ChangeType & EPropertyChangeType::Interactive) != 0;
+	// Moving a streaming source does not change the visual or mathematical input.
+	const FName Property = Event.GetMemberPropertyName();
+	const bool bSourceOnly = Property == GET_MEMBER_NAME_CHECKED(ARailwayTrackPreviewActor, ViewStationMeters) ||
+		Property == GET_MEMBER_NAME_CHECKED(ARailwayTrackPreviewActor, bUseViewStation) ||
+		Property == GET_MEMBER_NAME_CHECKED(ARailwayTrackPreviewActor, UpdateRangeMeters);
+	const bool bWasPending = bPending;
 	Super::PostEditChangeProperty(Event);
+	if (bSourceOnly) bPending = bWasPending;
 }
 
 void ARailwayTrackPreviewActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)

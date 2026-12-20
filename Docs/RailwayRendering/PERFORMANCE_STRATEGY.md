@@ -122,3 +122,7 @@ Standalone core benchmarks run through `Scripts/Benchmark-RenderCore.ps1` (004.1
 ## 6. Optimizations deferred until measured
 
 SIMD vertex generation, chunk mesh reuse for identical straights, GPU-side extrusion, frame caches across LODs (LOD1 stations are not a subset of LOD0 stations by construction), RailwayTrack frame/projection optimizations (owner deferral), HISM by default, Nanite for runtime meshes (impossible, UE-F2). For mesh rails (004.4): caching deformed straight segments for reuse (only valid for identical frames, i.e. exact straights without grade change), per-segment parallelism inside one chunk, SIMD vertex mapping, runtime `UStaticMesh` reads (rejected, RR-D26).
+
+## 004.8 measurement protocol
+
+See [measured standalone costs and UE gates](BUILD004_08_VALIDATION.md). Railway.Rendering.RR-PERF-48 drives 50 chunks with eight job slots, then samples cold window jumps with 16 ms sleeps between manual actor ticks. PT-06 includes initial regeneration and settling. PT-07 records registration latency and peak actor tick, excluding render-thread presentation. Registration is a lower bound for visible latency. GPU capture and PIE are separate tests. Capture runs can include warm assets, outstanding unloads and differing window contents.

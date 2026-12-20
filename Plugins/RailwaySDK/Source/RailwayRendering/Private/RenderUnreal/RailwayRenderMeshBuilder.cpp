@@ -1,4 +1,5 @@
 #include "RenderUnreal/RailwayRenderMeshBuilder.h"
+#include "RenderUnreal/RailwayStreamingStats.h"
 #include "RenderGeometry/MeshBuffers.h"
 #include "Engine/StaticMesh.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -15,6 +16,7 @@ static FName SlotName(int32 Index)
 
 bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArray<FText>& OutErrors)
 {
+	SCOPE_CYCLE_COUNTER(STAT_RRMeshDescription);
 	const auto Reject = [&](const TCHAR* Message)
 	{
 		OutErrors.Add(FText::FromString(Message));
@@ -111,6 +113,7 @@ bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArr
 UStaticMesh* BuildTransientStaticMesh(UObject* Outer, TConstArrayView<const FMeshDescription*> Lods,
 	TConstArrayView<UMaterialInterface*> Materials, const FRailwayPreviewSampling&, TArray<FText>& OutErrors)
 {
+	SCOPE_CYCLE_COUNTER(STAT_RRStaticMesh);
 	check(IsInGameThread());
 	if (!Outer || Lods.IsEmpty() || Lods.Num() > MAX_STATIC_MESH_LODS ||
 		Lods.ContainsByPredicate([](const FMeshDescription* D) { return !D || !D->Triangles().Num(); }) || Materials.IsEmpty() || Materials.Contains(nullptr))
