@@ -45,14 +45,15 @@ static URailwayTrackVisualDefinition* MakeVisual()
 	}
 	auto* Bed = Fixture<URailwayTrackbedDefinition>(TEXT("SYNTH_BedA"));
 	Bed->MaterialRegionNames = {TEXT("Ballast"), TEXT("Shoulder")};
+	Bed->Datum = ERailwayTrackbedDatum::SleeperBottom;
 	const auto Section = SyntheticBedA();
 	for (const auto& P : Section.TopSurface)
 	{
 		auto& V = Bed->TopSurface.AddDefaulted_GetRef();
-		V.PositionMeters = FVector2D(P.W, P.Z);
+		V.PositionMeters = FVector2D(P.W, P.Anchor == EAnchor::Track ? .075 : -.425);
 		V.Anchor = static_cast<ERailwayCrossSectionAnchor>(P.Anchor);
 		V.Edge = static_cast<ERailwayProfileEdge>(P.Edge);
-		V.MaterialRegion = P.Region;
+		V.MaterialRegion = P.W < -1.5 || P.W >= 1.5 ? 1 : 0;
 	}
 	const TSoftObjectPtr<UStaticMesh> Cube(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
 	auto* Sleeper = Fixture<URailwaySleeperDefinition>(TEXT("SYNTH_SleeperA"));
@@ -74,6 +75,42 @@ static URailwayTrackVisualDefinition* MakeVisual()
 
 	return Visual;
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayBedTest, "Railway.Rendering.RR-UE-BED-01",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayBedTest::RunTest(const FString&)
+{
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	auto* Actor = World->SpawnActor<ARailwayTrackPreviewActor>();
+	auto* Visual = RailwayVisualTests::MakeVisual();
+	Actor->Visual = Visual;
+	auto Check = [&](bool bRails, bool bBed, bool bExpectBed)
+	{
+		Actor->bShowRails = bRails;
+		Actor->bShowTrackbed = bBed;
+		Actor->Regenerate();
+		if (!TestTrue(Actor->Status, Actor->Render->GetState() == ERailwayRenderState::Ready)) return;
+		TInlineComponentArray<UStaticMeshComponent*> Parts(Actor);
+		int32 Count = 0;
+		for (auto* Part : Parts)
+		{
+			if (Part->IsA<UInstancedStaticMeshComponent>()) continue;
+			++Count;
+			TestEqual(TEXT("Chunk visibility"), Part->IsVisible(), bRails || bExpectBed);
+			TestEqual(TEXT("Bed regions follow two profile slots"), Part->GetNumMaterials() == 4, bExpectBed);
+			TestTrue(TEXT("No collision"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+		}
+		TestTrue(TEXT("One combined mesh per chunk"), Count > 0 && Count == Actor->Render->GetChunks().Num());
+	};
+	Check(true, true, true);
+	Check(false, true, true);
+	Check(true, false, false);
+	Check(false, false, false);
+	Visual->Trackbed.Reset();
+	Check(true, true, false);
+	return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayInstanceTest, "Railway.Rendering.RR-UE-ISM-01",

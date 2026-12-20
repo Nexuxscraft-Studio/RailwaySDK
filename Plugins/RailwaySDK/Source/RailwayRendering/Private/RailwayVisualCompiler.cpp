@@ -1,3 +1,4 @@
+#include "RailwayVisualCompiler.h"
 #include "PreviewVisualCompiler.h"
 
 #include "Engine/StaticMesh.h"
@@ -101,10 +102,14 @@ struct FVisualHash
 			for (const auto& L : V.Rail->Lods) Section(L);
 		}
 		Add(V.Trackbed.has_value(), V.Sleepers.has_value());
-		if (V.Trackbed) Section(*V.Trackbed);
+		if (V.Trackbed)
+		{
+			Add(V.TrackbedMaterialBase, V.Trackbed->TileAlong, V.Trackbed->TileAcross);
+			Section(*V.Trackbed);
+		}
 		if (V.Sleepers)
 		{
-			Add(V.Sleepers->Spacing, V.Sleepers->GridOffset, V.Sleepers->Height, V.Sleepers->Seed, V.Sleepers->Variants.size());
+			Add(V.Sleepers->Spacing, V.Sleepers->GridOffset, V.Sleepers->Height, V.Sleepers->Length, V.Sleepers->Seed, V.Sleepers->Variants.size());
 			for (const auto& I : V.Sleepers->Variants) Instance(I);
 		}
 		Add(V.Fasteners.size());
@@ -295,6 +300,7 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 	{
 		if (!Resolver.Validate(Sleeper, TEXT("Sleeper"))) return {};
 		auto& Layout = Result->Sleepers.emplace();
+		Layout.Length = Sleeper->NominalLengthMeters;
 		Layout.Height = Sleeper->NominalHeightMeters;
 		Layout.Spacing = Visual->SleeperSpacingMeters;
 		Layout.GridOffset = Visual->SleeperGridOffsetMeters;
@@ -319,6 +325,13 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 	{
 		const auto* Bed = Visual->Trackbed.LoadSynchronous();
 		if (!Resolver.Validate(Bed, TEXT("Trackbed"))) return {};
+		const int32 RailSlots = Resolver.Assets.Materials.Num();
+		if (RailSlots > MAX_uint16 || Bed->MaterialRegionNames.Num() > MAX_uint16 + 1 - RailSlots)
+		{
+			Resolver.Error(TEXT("Trackbed material slots exceed the combined mesh limit"));
+			return {};
+		}
+		Result->TrackbedMaterialBase = static_cast<uint16>(RailSlots);
 		if (!Sleeper && Bed->Datum == ERailwayTrackbedDatum::SleeperBottom)
 		{
 			Resolver.Error(TEXT("Trackbed.Datum SleeperBottom requires Sleeper"));

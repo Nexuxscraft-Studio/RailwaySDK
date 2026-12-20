@@ -29,6 +29,7 @@ struct FSleeperLayoutDesc
 	double Spacing = 0, GridOffset = 0, Height = 0;
 	std::uint64_t Seed = 0;
 	std::vector<FInstanceAssetDesc> Variants;
+	double Length = 0; // transverse extent in metres
 };
 struct FFastenerDesc
 {
@@ -46,6 +47,7 @@ struct FCompiledTrackVisual
 	std::optional<FSleeperLayoutDesc> Sleepers;
 	std::vector<FFastenerDesc> Fasteners;
 	std::uint64_t ContentHash = 0;
+	std::uint16_t TrackbedMaterialBase = 1;
 	double RailTileAlong = 1, RailTileAcross = 1; // metres
 };
 using FCompiledTrackVisualPtr = std::shared_ptr<const FCompiledTrackVisual>;

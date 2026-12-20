@@ -163,6 +163,17 @@ void CheckCustomRails(const FTrackAlignment& A, bool Thorough)
 		FCompiledRail Profile;
 		REQUIRE(CompileRailProfile(SyntheticRailA(),{std::atan(.025)},V.Gauge,{.001,.004},Profile,Report)==Status::Ok);
 		REQUIRE(std::abs(V.RailMesh->OriginLateral-Profile.OriginLateral)<1e-8);
+		if (!Run)
+		{
+			auto WithBed=V;
+			REQUIRE(CompileTrackbed(SyntheticBedA(),V.RailMesh->SeatDepth,.15,WithBed.Trackbed.emplace(),Report)==Status::Ok);
+			WithBed.TrackbedMaterialBase=2;
+			FRenderMeshBuffers Mesh;
+			FSamplingStats Sampling;
+			REQUIRE(BuildChunkMesh(A,WithBed,{&Ranges.front(),0,true,true},Mesh,Sampling,Report)==Status::Ok);
+			REQUIRE(Mesh.Sections.back().MaterialSlot==2 && Mesh.UV3.size()==2*Mesh.VertexCount());
+			REQUIRE(Mesh.Colors.size()==4*Mesh.VertexCount() && Mesh.Colors.back()==255 && Mesh.UV3.back()==0);
+		}
 		auto Build=[&](size_t I){
 			FRenderMeshBuffers Buffer;
 			FRenderReport Errors;

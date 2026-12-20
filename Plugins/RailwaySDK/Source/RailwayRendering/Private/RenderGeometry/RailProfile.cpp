@@ -208,6 +208,8 @@ ERenderStatus CompileTrackbed(const FTrackbedSectionDesc &Bed, double Seat, doub
             return Fail(R, Code::DegenerateEdge, Field);
     }
     Out.bClosed = false;
+    Out.TileAlong = Bed.TileAlong;
+    Out.TileAcross = Bed.TileAcross;
     Layout(P, Out);
     if (!std::isfinite(Out.Perimeter) || !std::isfinite(Out.MaxRadius))
     {

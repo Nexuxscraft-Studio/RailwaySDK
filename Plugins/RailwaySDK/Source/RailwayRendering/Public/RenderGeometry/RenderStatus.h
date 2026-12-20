@@ -82,7 +82,8 @@ enum class ERenderIssueCode : std::uint16_t
 	TangentsComputed,
 	ExtraChannelsDropped,
 	HiResSourceIgnored,
-	SyntheticNameMismatch
+	SyntheticNameMismatch,
+	TrackbedClearance
 };
 struct FRenderIssue
 {

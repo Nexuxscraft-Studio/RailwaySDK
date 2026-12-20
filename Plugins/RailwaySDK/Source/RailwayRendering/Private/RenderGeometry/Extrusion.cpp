@@ -36,7 +36,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	};
 	if (Cancel && Cancel->load())
 		return ERenderStatus::Cancelled;
-	if (!Chunk || !Request.bRails || Request.Lod != 0 || Settings.Lods.empty() ||
+	if (!Chunk || (!Request.bRails && !(Request.bTrackbed && Visual.Trackbed)) || Request.Lod != 0 || Settings.Lods.empty() ||
 		!std::isfinite(Settings.PositionScale) || Settings.PositionScale <= 0 || !std::isfinite(Length(Chunk->Origin)))
 		return Fail(ERenderIssueCode::InvalidSettings, "MeshRequest");
 
@@ -58,13 +58,26 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	if (!(Error <= Epsilon) || Gauge.Gauge <= 0 || Gauge.CantReferenceWidth <= 0)
 		return Fail(ERenderIssueCode::GaugeSourceMismatch, "Gauge", Chunk->S0.Value, Error, Epsilon);
 
-	if (Visual.RailMesh)
+	const auto *Bed = Request.bTrackbed && Visual.Trackbed ? &*Visual.Trackbed : nullptr;
+	std::vector<FCrossSectionPoint> Points;
+	if (Bed)
 	{
-		if (Visual.Rail)
-			return Fail(ERenderIssueCode::InvalidSettings, "RailGeometryMode");
-		return DeformRailMeshChunk(A, Visual, *Chunk, Gauge, Out, Stats, Report, Cancel, Request.DebugSamplerCuts);
+		if (Bed->bClosed || Bed->Strips.empty() || !(Bed->Perimeter > 0) ||
+			!(Bed->TileAlong > 0 && Bed->TileAcross > 0))
+			return Fail(ERenderIssueCode::InvalidSettings, "Trackbed");
+		for (auto Strip : Bed->Strips)
+			for (auto Id : {Strip.Out, Strip.In})
+			{
+				if (Id >= Bed->Ring.size() || Visual.TrackbedMaterialBase + Strip.Region > 65535)
+					return Fail(ERenderIssueCode::InvalidSettings, "Trackbed.Strip");
+				const auto &P = Bed->Ring[Id];
+				Points.push_back({P.W, P.Z, P.Anchor});
+			}
 	}
-	if (Visual.Rail)
+	if (Visual.Rail && Visual.RailMesh)
+		return Fail(ERenderIssueCode::InvalidSettings, "RailGeometryMode");
+	const bool ProfileRails = Request.bRails && Visual.Rail.has_value();
+	if (ProfileRails)
 	{
 		if (Visual.Rail->Lods.empty() || !(Visual.RailTileAlong > 0 && Visual.RailTileAcross > 0) ||
 			!std::isfinite(Visual.RailTileAlong + Visual.RailTileAcross))
@@ -75,7 +88,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		if (Strips.size() < 3 || Ring.empty() || !(Profile.Perimeter > 0))
 			return Fail(ERenderIssueCode::TooFewVertices, "Ring");
 
-		std::vector<FCrossSectionPoint> Points;
+
 		for (double Sign : {1., -1.})
 			for (auto Strip : Strips)
 				for (auto Id : {Strip.Out, Strip.In})
@@ -85,57 +98,189 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 					const auto &P = Ring[Id];
 					Points.push_back({Sign * P.W, P.Z, P.Anchor});
 				}
-		std::vector<FStation> Grid;
+	}
+
+	FRenderMeshBuffers Buffer;
+	Buffer.Origin = Chunk->Origin;
+	std::vector<FStation> Grid;
+	if (Request.bRails && Visual.RailMesh)
+	{
+		const auto Result = DeformRailMeshChunk(A, Visual, *Chunk, Gauge, Buffer, Stats, Report, Cancel,
+												Request.DebugSamplerCuts, Grid, std::move(Points));
+		if (Result != ERenderStatus::Ok) return Result;
+		if (!Bed)
+		{
+			Out = std::move(Buffer);
+			return Result;
+		}
+	}
+	else if (ProfileRails || !Request.bRails)
+	{
 		const auto Result = SampleWithBudget(A, Chunk->S0, Chunk->S1, Points, Settings.Lods.front(), Grid,
 											 Stats, Report, Settings.MaxStationsPerChunk, true);
 		if (Result != ERenderStatus::Ok)
 			return Result;
-		// Independent horizontal and cant prefix sums can differ by a few ULPs.
-		// Sample both sides before emitting one ring per coincident station.
-		// Keep exact chunk endpoints and prefer a grade break inside the chunk.
-		size_t Rings = 0;
-		for (const auto S : Grid)
+	}
+	else
+	{
+		// SYNTH_RailBox. Position the inner faces at ±G/2. Centre the tops on
+		// the running references whenever e permits a positive box width.
+		const double Inner = Gauge.Gauge * .5;
+		const double Width = Gauge.CantReferenceWidth - Gauge.Gauge;
+		const double Outer = Inner + (Width > Epsilon ? Width : .065);
+		const double Depth = std::max(.15, Gauge.MeasurementDepth);
+		std::array<FCrossSectionPoint, 8> Q{};
+		for (int Side = 0; Side < 2; ++Side)
 		{
-			if (Rings && S.Value - Grid[Rings-1].Value <= K_StationAbsoluteTolerance &&
-				!(Rings == 1 && S == Chunk->S1))
-			{
-				if (S == Chunk->S1 || (Rings > 1 && A.EvaluateGradient(S, ETrackSide::Before).Value != A.EvaluateGradient(S).Value))
-					Grid[Rings-1] = S;
-				continue;
-			}
-			Grid[Rings++] = S;
+			const double Sign = Side ? -1. : 1.;
+			Q[4 * Side] = {Sign * Inner, -Depth, EAnchor::Track};
+			Q[4 * Side + 1] = {Sign * Outer, -Depth, EAnchor::Track};
+			Q[4 * Side + 2] = {Sign * Outer, 0, EAnchor::Track};
+			Q[4 * Side + 3] = {Sign * Inner, 0, EAnchor::Track};
 		}
-		Grid.resize(Rings);
+		std::vector<FCrossSectionPoint> Samples(Q.begin(), Q.end());
+		Samples.insert(Samples.end(), Points.begin(), Points.end());
+		auto Status = SampleWithBudget(A, Chunk->S0, Chunk->S1, Samples, Settings.Lods.front(), Grid, Stats, Report,
+									   std::min(Settings.MaxStationsPerChunk, Settings.Chunks.MaxVerticesPerChunk / 16u));
+		if (Status != ERenderStatus::Ok) return Status;
+		if (Grid.size() * 16 > Settings.Chunks.MaxVerticesPerChunk)
+			return Fail(ERenderIssueCode::VertexBudgetExceeded, "MeshBudget", Chunk->S0.Value, double(Grid.size() * 16),
+						Settings.Chunks.MaxVerticesPerChunk);
+
+		FRenderMeshBuffers Mesh;
+		Mesh.Origin = Chunk->Origin;
+		auto Read = [&](std::uint32_t I) -> FTrackVec3 {
+			return {Mesh.Positions[3 * I], Mesh.Positions[3 * I + 1], Mesh.Positions[3 * I + 2]};
+		};
+		auto Triangle = [&](std::uint32_t I, std::uint32_t J, std::uint32_t K, FTrackVec3 Normal) {
+			// Check for collapse/inversion after the final float conversion.
+			const auto Area = Dot(Cross(Read(K) - Read(I), Read(J) - Read(I)), Normal);
+			if (!std::isfinite(Area) || Area <= 0)
+				return false;
+			Mesh.Indices.insert(Mesh.Indices.end(), {I, J, K});
+			return true;
+		};
+		for (auto S : Grid)
+		{
+			if (Cancel && Cancel->load())
+				return ERenderStatus::Cancelled;
+			const auto Frame = A.EvaluateTrackFrame(S);
+			if (!Frame.IsOk())
+				return Fail(ERenderIssueCode::TrackStatus, "Frame", S.Value, double(Frame.Status));
+			auto F = Frame.Value;
+			auto& B = F.Basis;
+			if (S.Value > 0 && S.Value < A.GetHorizontalLength())
+			{
+				const auto Before = A.EvaluateTrackFrame(S, ETrackSide::Before);
+				if (!Before.IsOk())
+					return Fail(ERenderIssueCode::TrackStatus, "Before", S.Value, double(Before.Status));
+				const auto &Prev = Before.Value.Basis;
+				if (Length(B.T - Prev.T) > 1e-6 || Length(B.U - Prev.U) > 1e-6)
+				{
+					// Mitre axes at a grade break, with secant correction.
+					auto Bisect = [](FTrackVec3 X, FTrackVec3 Y) { return (X + Y) * (1. / (1. + Dot(X, Y))); };
+					B.U = Bisect(B.U, Prev.U);
+					B.R = Bisect(B.R, Prev.R);
+					B.T = Normalize(B.T + Prev.T);
+				}
+			}
+			F.Origin = F.Origin - Mesh.Origin;
+			const bool Connect = Mesh.VertexCount() != 0;
+			for (int Edge = 0; Edge < 8; ++Edge)
+			{
+				const auto P = Q[Edge];
+				const auto Next = Q[(Edge / 4) * 4 + (Edge + 1) % 4];
+				const double Sign = Edge < 4 ? 1. : -1.;
+				const auto Normal = Normalize((B.R * (Next.Z - P.Z) - B.U * (Next.W - P.W)) * Sign);
+				auto I = Mesh.VertexCount();
+				for (auto V : {P, Next})
+				{
+					const auto Local = RailBoxPosition(F, V.W, V.Z) * Settings.PositionScale;
+					if (!(Length(Local) <= std::numeric_limits<float>::max()))
+						return Fail(ERenderIssueCode::NonFinite, "Position", S.Value);
+					WriteVector(Mesh.Positions, Local);
+					WriteVector(Mesh.Normals, Normal);
+					WriteVector(Mesh.Tangents, B.T);
+					Mesh.BinormalSigns.push_back(float(-Sign));
+					Mesh.UV0.insert(Mesh.UV0.end(), {float(F.Distance.Value), float(V.Z)});
+					Mesh.UV1.insert(Mesh.UV1.end(), {0, 0});
+				}
+				if (Connect)
+				{
+					auto J = I + 1;
+					if (Edge >= 4)
+						std::swap(I, J);
+					if (!Triangle(I - 16, I, J, Normal) || !Triangle(I - 16, J, J - 16, Normal))
+						return Fail(ERenderIssueCode::DegenerateEdge, "RailBox", S.Value);
+				}
+			}
+		}
+		const double OffsetError = std::abs(Inner + Outer - Gauge.CantReferenceWidth);
+		const double ErrorLimit = Settings.RailWidthError > 0 ? Settings.RailWidthError : std::max(.010, .01 * Gauge.CantReferenceWidth);
+		if (OffsetError > Settings.RailWidthWarn || OffsetError > ErrorLimit)
+		{
+			const bool Severe = OffsetError > ErrorLimit;
+			Report.Issues.push_back({Severe ? ERenderIssueSeverity::Error : ERenderIssueSeverity::Warning,
+				ERenderIssueCode::RailWidthMismatch, Chunk->S0.Value, OffsetError,
+				Severe ? ErrorLimit : Settings.RailWidthWarn, "SYNTH_RailBox"});
+		}
+		Mesh.Sections.push_back({0, static_cast<std::uint32_t>(Mesh.Indices.size()), 0});
+		Buffer = std::move(Mesh);
+		if (!Bed)
+		{
+			Out = std::move(Buffer);
+			return ERenderStatus::Ok;
+		}
+	}
+	// Independent horizontal and cant prefix sums can differ by a few ULPs.
+	// Sample both sides before emitting one ring per coincident station.
+	// Keep exact chunk endpoints and prefer a grade break inside the chunk.
+	size_t Rings = 0;
+	for (const auto S : Grid)
+	{
+		if (Rings && S.Value - Grid[Rings-1].Value <= K_StationAbsoluteTolerance &&
+			!(Rings == 1 && S == Chunk->S1))
+		{
+			if (S == Chunk->S1 || (Rings > 1 && A.EvaluateGradient(S, ETrackSide::Before).Value != A.EvaluateGradient(S).Value))
+				Grid[Rings-1] = S;
+			continue;
+		}
+		Grid[Rings++] = S;
+	}
+	Grid.resize(Rings);
+	std::vector<FTrackFrame> Frames(Grid.size());
+	std::vector<ETrackStatus> States(Grid.size());
+	if (A.EvaluateTrackFrames(Grid, {}, Frames, States) != ETrackStatus::Ok ||
+		std::any_of(States.begin(), States.end(), [](auto State) { return State != ETrackStatus::Ok; }))
+		return Fail(ERenderIssueCode::TrackStatus, "Frames", Chunk->S0.Value);
+	for (auto &F : Frames)
+	{
+		if (F.Station.Value <= 0 || F.Station.Value >= A.GetHorizontalLength())
+			continue;
+		const auto PrevFrame = A.EvaluateTrackFrame(F.Station, ETrackSide::Before);
+		if (!PrevFrame.IsOk())
+			return Fail(ERenderIssueCode::TrackStatus, "Before", F.Station.Value);
+		const auto &Prev = PrevFrame.Value.Basis;
+		auto &B = F.Basis;
+		if (Length(B.T - Prev.T) > 1e-6 || Length(B.U - Prev.U) > 1e-6)
+		{
+			auto Bisect = [](FTrackVec3 X, FTrackVec3 Y) { return (X + Y) * (1. / (1. + Dot(X, Y))); };
+			B.U = Bisect(B.U, Prev.U);
+			B.R = Bisect(B.R, Prev.R);
+			B.T = Normalize(B.T + Prev.T);
+		}
+	}
+
+	if (ProfileRails)
+	{
+		const auto &Profile = Visual.Rail->Lods.front();
+		const auto &Ring = Profile.Ring;
+		const auto &Strips = Profile.Strips;
 		const size_t Count = 2 * (Grid.size() * Ring.size() + (Chunk->bFirst + Chunk->bLast) * Strips.size());
 		if (Count > Settings.Chunks.MaxVerticesPerChunk)
 			return Fail(ERenderIssueCode::VertexBudgetExceeded, "Rail", Chunk->S0.Value, double(Count),
 						Settings.Chunks.MaxVerticesPerChunk);
 
-		std::vector<FTrackFrame> Frames(Grid.size());
-		std::vector<ETrackStatus> States(Grid.size());
-		if (A.EvaluateTrackFrames(Grid, {}, Frames, States) != ETrackStatus::Ok ||
-			std::any_of(States.begin(), States.end(), [](auto State) { return State != ETrackStatus::Ok; }))
-			return Fail(ERenderIssueCode::TrackStatus, "Frames", Chunk->S0.Value);
-		for (auto &F : Frames)
-		{
-			if (F.Station.Value <= 0 || F.Station.Value >= A.GetHorizontalLength())
-				continue;
-			const auto PrevFrame = A.EvaluateTrackFrame(F.Station, ETrackSide::Before);
-			if (!PrevFrame.IsOk())
-				return Fail(ERenderIssueCode::TrackStatus, "Before", F.Station.Value);
-			const auto &Prev = PrevFrame.Value.Basis;
-			auto &B = F.Basis;
-			if (Length(B.T - Prev.T) > 1e-6 || Length(B.U - Prev.U) > 1e-6)
-			{
-				auto Bisect = [](FTrackVec3 X, FTrackVec3 Y) { return (X + Y) * (1. / (1. + Dot(X, Y))); };
-				B.U = Bisect(B.U, Prev.U);
-				B.R = Bisect(B.R, Prev.R);
-				B.T = Normalize(B.T + Prev.T);
-			}
-		}
-
-		FRenderMeshBuffers Buffer;
-		Buffer.Origin = Chunk->Origin;
 		Buffer.Positions.reserve(Count * 3);
 		Buffer.Normals.reserve(Count * 3);
 		Buffer.Tangents.reserve(Count * 3);
@@ -224,113 +369,85 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 									   static_cast<std::uint32_t>(Indices.size()), Slot});
 			Buffer.Indices.insert(Buffer.Indices.end(), Indices.begin(), Indices.end());
 		}
-		Out = std::move(Buffer);
-		return ERenderStatus::Ok;
 	}
-	// SYNTH_RailBox. Position the inner faces at ±G/2. Centre the tops on
-	// the running references whenever e permits a positive box width.
-	const double Inner = Gauge.Gauge * .5;
-	const double Width = Gauge.CantReferenceWidth - Gauge.Gauge;
-	const double Outer = Inner + (Width > Epsilon ? Width : .065);
-	const double Depth = std::max(.15, Gauge.MeasurementDepth);
-	std::array<FCrossSectionPoint, 8> Q{};
-	for (int Side = 0; Side < 2; ++Side)
+	if (Bed)
 	{
-		const double Sign = Side ? -1. : 1.;
-		Q[4 * Side] = {Sign * Inner, -Depth, EAnchor::Track};
-		Q[4 * Side + 1] = {Sign * Outer, -Depth, EAnchor::Track};
-		Q[4 * Side + 2] = {Sign * Outer, 0, EAnchor::Track};
-		Q[4 * Side + 3] = {Sign * Inner, 0, EAnchor::Track};
-	}
-	std::vector<FCrossSectionPoint> Samples(Q.begin(), Q.end());
-	std::vector<FStation> Stations;
-	auto Status = SampleWithBudget(A, Chunk->S0, Chunk->S1, Samples, Settings.Lods.front(), Stations, Stats, Report,
-								   std::min(Settings.MaxStationsPerChunk, Settings.Chunks.MaxVerticesPerChunk / 16u));
-	if (Status != ERenderStatus::Ok)
-		return Status;
-	if (Stations.size() * 16 > Settings.Chunks.MaxVerticesPerChunk)
-		return Fail(ERenderIssueCode::VertexBudgetExceeded, "MeshBudget", Chunk->S0.Value, double(Stations.size() * 16),
-					Settings.Chunks.MaxVerticesPerChunk);
-
-	FRenderMeshBuffers Mesh;
-	Mesh.Origin = Chunk->Origin;
-	auto Read = [&](std::uint32_t I) -> FTrackVec3 {
-		return {Mesh.Positions[3 * I], Mesh.Positions[3 * I + 1], Mesh.Positions[3 * I + 2]};
-	};
-	auto Triangle = [&](std::uint32_t I, std::uint32_t J, std::uint32_t K, FTrackVec3 Normal) {
-		// Check for collapse/inversion after the final float conversion.
-		const auto Area = Dot(Cross(Read(K) - Read(I), Read(J) - Read(I)), Normal);
-		if (!std::isfinite(Area) || Area <= 0)
-			return false;
-		Mesh.Indices.insert(Mesh.Indices.end(), {I, J, K});
-		return true;
-	};
-	for (auto S : Stations)
-	{
-		if (Cancel && Cancel->load())
-			return ERenderStatus::Cancelled;
-		const auto Frame = A.EvaluateTrackFrame(S);
-		if (!Frame.IsOk())
-			return Fail(ERenderIssueCode::TrackStatus, "Frame", S.Value, double(Frame.Status));
-		auto F = Frame.Value;
-		auto& B = F.Basis;
-		if (S.Value > 0 && S.Value < A.GetHorizontalLength())
+		const auto Step = static_cast<std::uint32_t>(Bed->Ring.size());
+		const auto Count = Buffer.VertexCount() + Frames.size() * Step;
+		if (Count > Settings.Chunks.MaxVerticesPerChunk)
+			return Fail(ERenderIssueCode::VertexBudgetExceeded, "Trackbed", Chunk->S0.Value, double(Count),
+						Settings.Chunks.MaxVerticesPerChunk);
+		std::array<std::vector<std::uint32_t>, 256> Groups;
+		const double Offset = std::floor(Frames.front().Distance.Value / Bed->TileAlong);
+		std::vector<FTrackVec3> Positions(Step), Normals(Step);
+		for (const auto &F : Frames)
 		{
-			const auto Before = A.EvaluateTrackFrame(S, ETrackSide::Before);
-			if (!Before.IsOk())
-				return Fail(ERenderIssueCode::TrackStatus, "Before", S.Value, double(Before.Status));
-			const auto &Prev = Before.Value.Basis;
-			if (Length(B.T - Prev.T) > 1e-6 || Length(B.U - Prev.U) > 1e-6)
+			if (Cancel && Cancel->load()) return ERenderStatus::Cancelled;
+			const auto Base = Buffer.VertexCount();
+			const auto Level = MakeTrackBasis(F.Heading, F.Pitch, 0);
+			const auto T = F.Basis.T;
+			for (size_t I = 0; I < Step; ++I)
 			{
-				// Mitre axes at a grade break, with secant correction.
-				auto Bisect = [](FTrackVec3 X, FTrackVec3 Y) { return (X + Y) * (1. / (1. + Dot(X, Y))); };
-				B.U = Bisect(B.U, Prev.U);
-				B.R = Bisect(B.R, Prev.R);
-				B.T = Normalize(B.T + Prev.T);
+				const auto &P = Bed->Ring[I];
+				const bool Flat = P.Anchor == EAnchor::Level;
+				const auto &Axes = Flat ? Level : F.Basis;
+				Positions[I] = ((Flat ? F.ReferencePoint : F.Origin) - Buffer.Origin) + Axes.R * P.W + Axes.U * P.Z;
+				Normals[I] = {};
+			}
+			// A soft corner shares an index, so it accumulates both placed edge normals.
+			for (auto Strip : Bed->Strips)
+			{
+				const auto N = Cross(T, Positions[Strip.In] - Positions[Strip.Out]);
+				if (!(Length(N) > 1e-12))
+					return Fail(ERenderIssueCode::DegenerateEdge, "Trackbed.Edge", F.Station.Value);
+				for (auto Id : {Strip.Out, Strip.In}) Normals[Id] = Normals[Id] + Normalize(N);
+			}
+			for (size_t I = 0; I < Step; ++I)
+			{
+				const auto &P = Bed->Ring[I];
+				const auto X = Positions[I] * Settings.PositionScale;
+				const double U = F.Distance.Value / Bed->TileAlong - Offset, V = P.Perimeter / Bed->TileAcross;
+				if (!(Length(X) + std::abs(U) + std::abs(V) <= std::numeric_limits<float>::max()) ||
+					!(Length(Normals[I]) > 1e-12))
+					return Fail(ERenderIssueCode::NonFinite, "Trackbed.Vertex", F.Station.Value);
+				WriteVector(Buffer.Positions, X);
+				WriteVector(Buffer.Normals, Normalize(Normals[I]));
+				WriteVector(Buffer.Tangents, T);
+				Buffer.BinormalSigns.push_back(1.f);
+				Buffer.UV0.insert(Buffer.UV0.end(), {float(U), float(V)});
+				Buffer.UV1.insert(Buffer.UV1.end(), {float(P.Region), float(P.Perimeter / Bed->Perimeter)});
+			}
+			if (&F == &Frames.front()) continue;
+			for (auto Strip : Bed->Strips)
+			{
+				const auto D = Base + Strip.Out, C = Base + Strip.In;
+				auto Position = [&](size_t Index) -> FTrackVec3 {
+					const auto *P = Buffer.Positions.data() + 3 * Index;
+					return {P[0], P[1], P[2]};
+				};
+				const auto Origin = Position(D-Step);
+				const auto Diagonal = Position(C) - Origin;
+				const double MinArea = 2e-12 * Settings.PositionScale * Settings.PositionScale;
+				if (!(Length(Cross(Diagonal, Position(C-Step)-Origin)) >= MinArea &&
+					  Length(Cross(Position(D)-Origin, Diagonal)) >= MinArea))
+					return Fail(ERenderIssueCode::DegenerateEdge, "Trackbed.Strip", F.Station.Value);
+				auto &Group = Groups[Strip.Region];
+				Group.insert(Group.end(), {D-Step, C-Step, C, D-Step, C, D});
 			}
 		}
-		F.Origin = F.Origin - Mesh.Origin;
-		const bool Connect = Mesh.VertexCount() != 0;
-		for (int Edge = 0; Edge < 8; ++Edge)
+		if (!Buffer.UV3.empty()) Buffer.UV3.resize(2 * Count, 0.f);
+		if (!Buffer.Colors.empty()) Buffer.Colors.resize(4 * Count, 255);
+		for (std::uint16_t Slot = 0; Slot < Groups.size(); ++Slot)
 		{
-			const auto P = Q[Edge];
-			const auto Next = Q[(Edge / 4) * 4 + (Edge + 1) % 4];
-			const double Sign = Edge < 4 ? 1. : -1.;
-			const auto Normal = Normalize((B.R * (Next.Z - P.Z) - B.U * (Next.W - P.W)) * Sign);
-			auto I = Mesh.VertexCount();
-			for (auto V : {P, Next})
-			{
-				const auto Local = RailBoxPosition(F, V.W, V.Z) * Settings.PositionScale;
-				if (!(Length(Local) <= std::numeric_limits<float>::max()))
-					return Fail(ERenderIssueCode::NonFinite, "Position", S.Value);
-				WriteVector(Mesh.Positions, Local);
-				WriteVector(Mesh.Normals, Normal);
-				WriteVector(Mesh.Tangents, B.T);
-				Mesh.BinormalSigns.push_back(float(-Sign));
-				Mesh.UV0.insert(Mesh.UV0.end(), {float(F.Distance.Value), float(V.Z)});
-				Mesh.UV1.insert(Mesh.UV1.end(), {0, 0});
-			}
-			if (Connect)
-			{
-				auto J = I + 1;
-				if (Edge >= 4)
-					std::swap(I, J);
-				if (!Triangle(I - 16, I, J, Normal) || !Triangle(I - 16, J, J - 16, Normal))
-					return Fail(ERenderIssueCode::DegenerateEdge, "RailBox", S.Value);
-			}
+			const auto &Group = Groups[Slot];
+			if (Group.empty()) continue;
+			Buffer.Sections.push_back({static_cast<std::uint32_t>(Buffer.Indices.size()),
+									   static_cast<std::uint32_t>(Group.size()),
+									   static_cast<std::uint16_t>(Visual.TrackbedMaterialBase + Slot)});
+			Buffer.Indices.insert(Buffer.Indices.end(), Group.begin(), Group.end());
 		}
 	}
-	const double OffsetError = std::abs(Inner + Outer - Gauge.CantReferenceWidth);
-	const double ErrorLimit = Settings.RailWidthError > 0 ? Settings.RailWidthError : std::max(.010, .01 * Gauge.CantReferenceWidth);
-	if (OffsetError > Settings.RailWidthWarn || OffsetError > ErrorLimit)
-	{
-		const bool Severe = OffsetError > ErrorLimit;
-		Report.Issues.push_back({Severe ? ERenderIssueSeverity::Error : ERenderIssueSeverity::Warning,
-			ERenderIssueCode::RailWidthMismatch, Chunk->S0.Value, OffsetError,
-			Severe ? ErrorLimit : Settings.RailWidthWarn, "SYNTH_RailBox"});
-	}
-	Mesh.Sections.push_back({0, static_cast<std::uint32_t>(Mesh.Indices.size()), 0});
-	Out = std::move(Mesh);
+	Out = std::move(Buffer);
 	return ERenderStatus::Ok;
 }
 } // namespace Railway::Rendering

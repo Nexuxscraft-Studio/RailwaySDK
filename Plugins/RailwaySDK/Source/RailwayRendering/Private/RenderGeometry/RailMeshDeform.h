@@ -24,5 +24,6 @@ inline std::optional<ERenderIssueCode> CheckStretch(double Mu, double Minimum)
 }
 ERenderStatus DeformRailMeshChunk(const Track::FTrackAlignment &, const FCompiledTrackVisual &, const FChunkRange &,
 								  const FGaugeParams &, FRenderMeshBuffers &, FSamplingStats &, FRenderReport &,
-								  const std::atomic<bool> *, std::vector<FStation>*);
+								  const std::atomic<bool> *, std::vector<FStation>*,
+                                  std::vector<FStation>& Grid, std::vector<FCrossSectionPoint> Samples);
 }

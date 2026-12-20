@@ -141,8 +141,11 @@ ERenderStatus SampleWithBudget(const FTrackAlignment &A, FStation S0, FStation S
 				for (size_t I = 0; I < (Points.size() / 2) * 2 && !Split; ++I)
 				{
 					const auto P = Points[I], Q = Points[I ^ 1];
+					// Mixed shoulders and toes must interpolate the placed edge, not its authoring coordinates.
 					const FCrossSectionPoint X{std::lerp(P.W, Q.W, T), std::lerp(P.Z, Q.Z, T), P.Anchor};
-					Split = Length(PointAt(F, X) - (PointAt(L, P) * (1 - T) + PointAt(R, Q) * T)) > Tol.ChordError;
+					const auto Surface = P.Anchor == Q.Anchor ? PointAt(F, X) :
+						PointAt(F, P) * (1 - T) + PointAt(F, Q) * T;
+					Split = Length(Surface - (PointAt(L, P) * (1 - T) + PointAt(R, Q) * T)) > Tol.ChordError;
 				}
 			}
 		}

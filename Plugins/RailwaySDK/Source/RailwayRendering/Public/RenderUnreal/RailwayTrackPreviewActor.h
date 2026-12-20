@@ -42,6 +42,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") FRailwayPreviewSampling Sampling;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowRails = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowTrackbed = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowSleepers = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowFasteners = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bUseHISM = false;
