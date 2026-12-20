@@ -234,7 +234,8 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 	Camera->RegisterComponentWithWorld(A->GetWorld());
 	const FString Output = FPaths::ProjectSavedDir() / TEXT("RailwayGPU");
 	IFileManager::Get().MakeDirectory(*Output, true);
-	auto Capture = [&](EPreset Preset, double Station, const TCHAR* Name, bool bOverlay = false, bool bClose = false, bool bComparison = false)
+	enum class EBedView { Default, RailHeight, Section, Overview, Gauges };
+	auto Capture = [&](EPreset Preset, double Station, const TCHAR* Name, bool bOverlay = false, bool bClose = false, bool bComparison = false, EBedView View = EBedView::Default)
 	{
 		A->Preset = Preset;
 		A->Regenerate();
@@ -242,9 +243,35 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		auto Track = A->Render->GetAlignment();
 		const auto Frame = Track->EvaluateTrackFrame(FStation(Station)).Value;
 		const auto Right = Unreal::ToUnrealDirection(Frame.Basis.R);
-		const FVector Focus = Unreal::ToUnrealPosition(Frame.Origin) + Right*(bClose ? 52.5 : bComparison ? 105. : 0.) - FVector(0,0,bClose ? 7. : 0.);
-		const FVector Eye = Focus - Unreal::ToUnrealDirection(Frame.Basis.T)*(bClose ? 23. : bComparison ? 510. : 950.)
+		FVector Focus = Unreal::ToUnrealPosition(Frame.Origin) + Right*(bClose ? 52.5 : bComparison ? 250. : 0.) - FVector(0,0,bClose ? 7. : 0.);
+		FVector Eye = Focus - Unreal::ToUnrealDirection(Frame.Basis.T)*(bClose ? 23. : bComparison ? 820. : 950.)
 			+ Right*(bClose ? 24. : bComparison ? 0. : 185.) + FVector(0,0,bClose ? 14. : bComparison ? 240. : 180.);
+		Camera->ProjectionType = ECameraProjectionMode::Perspective;
+		const FVector Forward = Unreal::ToUnrealDirection(Frame.Basis.T);
+		switch (View)
+		{
+		case EBedView::RailHeight:
+			Focus += Right*55. - FVector(0,0,15);
+			Eye = Focus - Forward*105. + Right*75. + FVector(0,0,20);
+			break;
+		case EBedView::Section:
+			// Open surface. A shallow downward angle makes the end contour visible.
+			Camera->ProjectionType = ECameraProjectionMode::Orthographic;
+			Camera->OrthoWidth = 520.f;
+			Focus.Z -= 22.;
+			Eye = Focus - Forward*600. + FVector(0,0,41);
+			break;
+		case EBedView::Overview:
+			TestTrue(TEXT("Several rendered chunks"), A->Render->GetChunks().Num() > 1);
+			Eye = Focus - Forward*9400. + Right*3000. + FVector(0,0,3900);
+			break;
+		case EBedView::Gauges:
+			Focus += Right*250.;
+			Eye = Focus - Forward*550. + FVector(0,0,650);
+			break;
+		default:
+			break;
+		}
 		Camera->SetWorldLocationAndRotation(Eye, (Focus-Eye).Rotation());
 		if (bOverlay)
 		{
@@ -311,6 +338,22 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			Capture(EPreset::SynthR60, 85, TEXT("SYNTH_ProceduralCurve.png"));
 			if (FParse::Param(FCommandLine::Get(), TEXT("RailwayInstances")))
 			{
+				TestNotNull(TEXT("Synthetic ballast"), Procedural->Trackbed.LoadSynchronous());
+				Capture(EPreset::Straight100m, 15, TEXT("BED-RailHeight.png"), false, false, false, EBedView::RailHeight);
+				Capture(EPreset::Straight100m, 0, TEXT("BED-Section.png"), false, false, false, EBedView::Section);
+				Capture(EPreset::SynthR60, 85, TEXT("BED-Curve.png"));
+				Capture(EPreset::SynthR60, 112, TEXT("BED-MultiChunk.png"), false, false, false, EBedView::Overview);
+				Capture(EPreset::GradeAndCant, 58, TEXT("BED-CantPositive.png"));
+				Capture(EPreset::GradeAndCant, 235, TEXT("BED-CantNegative.png"));
+				auto* Standard = A->GetWorld()->SpawnActor<FPreview>();
+				Standard->SetActorLocation(FVector(0,500,0));
+				Standard->Visual = Procedural;
+				Standard->Preset = EPreset::GaugeVariants;
+				Standard->GaugeVariant = ERailwaySyntheticGauge::Standard;
+				Standard->Regenerate();
+				if (TestNotNull(Standard->Status, FirstChunkMesh(Standard)))
+					Capture(EPreset::GaugeVariants, 15, TEXT("BED-MetreLeft-StandardRight.png"), false, false, false, EBedView::Gauges);
+				Standard->Destroy();
 				Capture(EPreset::Straight100m, 15, TEXT("RR-VIS-03-Foot.png"), false, true);
 				TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(A);
 				int32 Ties = 0, Clips = 0;
@@ -359,7 +402,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			Capture(EPreset::Straight100m, Boundary, TEXT("SYNTH_ImportedSegmentSeam.png"), false, true);
 			Capture(EPreset::Curve1km, 200, TEXT("SYNTH_ImportedChunkSeam.png"), false, true);
 			auto* Other = A->GetWorld()->SpawnActor<FPreview>();
-			Other->SetActorLocation(FVector(0,210,0));
+			Other->SetActorLocation(FVector(0,500,0));
 			Other->Preset = EPreset::Straight100m;
 			Other->Visual = Procedural;
 			Other->Regenerate();

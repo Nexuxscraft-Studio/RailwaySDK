@@ -31,3 +31,10 @@ $Passed = @($Results.tests | Where-Object state -eq Success)
 foreach ($Case in $Cases) {
     if ($Case -notin $Passed.fullTestPath) { throw "Missing or failed test $Case. See $Report" }
 }
+if ($Instances -and !$ImportInstances) {
+    foreach ($View in 'RailHeight','Section','Curve','MultiChunk','CantPositive','CantNegative','MetreLeft-StandardRight') {
+        $Capture = Get-Item -LiteralPath "$Root/Saved/RailwayGPU/BED-$View.png"
+        if ($Capture.Length -eq 0) { throw "Empty trackbed capture $View" }
+        Copy-Item -LiteralPath $Capture.FullName -Destination $Report
+    }
+}

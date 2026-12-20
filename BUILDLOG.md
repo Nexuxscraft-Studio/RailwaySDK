@@ -398,3 +398,7 @@ Spring toe fit correction — Closed a measured 0.61–0.79 mm gap on SYNTH_Rail
 ### Build 004.5 follow-up — profile-dependent cant reference width
 
 Branch fix/build004-05-profile-cant-width from master 27c83b6 after merged PR #23. GaugeVariants and manual override now resolve the installed rail centres before building the preview alignment. Explicit inline widths and all existing tolerances remain unchanged. UE 5.9 Editor and Shipping builds, MSVC RenderCore, 62 automation tests, 16 GPU fixture combinations and PIE passed. Shipping runtime NOT RUN. See [measurements](Docs/RailwayRendering/BUILD004_05_VALIDATION.md).
+
+### Build 004.6 — Trackbed generation
+
+Branch feature/build004-06-trackbed from d52f056 including merged PR #24. Ready for owner review. Existing open profiles now generate alongside either rail source with shared stations, mixed anchors, region materials, sleeper clearance diagnostics and independent preview visibility. Five synthetic configurations are available through the fixture generator. MSVC standalone and both Python references passed. UE 5.9 Editor and Shipping compiled, 63 automation tests, import, GPU and PIE passed after a full rendering rebuild. Packaged runtime not run. Performance debt from 004.4 and 004.5 remains. See [validation and GPU evidence inventory](Docs/RailwayRendering/BUILD004_06_VALIDATION.md).

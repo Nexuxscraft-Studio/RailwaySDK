@@ -21,6 +21,51 @@ void CheckProductionMesh(const FTrackAlignment& A, bool Parallel)
 
 	std::vector<FChunkRange> C;
 	REQUIRE(PartitionAlignment(A,{},C,Report)==Status::Ok && !C.empty());
+	// RR-S-BED-01..03. Synthetic open surface; compare canonical endpoints
+	// with independently recovered yaw and slope axes in route space.
+	auto WithBed = V;
+	auto Bed = SyntheticBedA();
+	Bed.RegionCount = 2;
+	Bed.TopSurface[0].Region = 1;
+	Bed.TopSurface[2].Edge = EProfileEdge::Soft;
+	Bed.TileAlong = 2.7;
+	WithBed.TrackbedMaterialBase = 2;
+	REQUIRE(CompileTrackbed(Bed,V.Rail->SeatDepth,.15,WithBed.Trackbed.emplace(),Report)==Status::Ok);
+	const auto& BedRing = WithBed.Trackbed->Ring;
+	for (const auto& Chunk : C)
+	{
+		FRenderMeshBuffers M, Repeat, Combined;
+		FSamplingStats Stats;
+		REQUIRE(BuildChunkMesh(A,WithBed,{&Chunk,0,false,true},M,Stats,Report)==Status::Ok);
+		REQUIRE(BuildChunkMesh(A,WithBed,{&Chunk,0,false,true},Repeat,Stats,Report)==Status::Ok);
+		REQUIRE(M.Positions==Repeat.Positions && M.Normals==Repeat.Normals && M.Indices==Repeat.Indices);
+		REQUIRE(M.Sections.size()==2 && M.Sections.back().MaterialSlot==3);
+		REQUIRE(BuildChunkMesh(A,WithBed,{&Chunk,0,true,true},Combined,Stats,Report)==Status::Ok);
+		REQUIRE(Combined.Sections.back().MaterialSlot==3 && Combined.VertexCount()>M.VertexCount());
+		for (auto S : {Chunk.S0,Chunk.S1})
+		{
+			const auto F=A.EvaluateTrackFrame(S).Value;
+			const auto Level=MakeTrackBasis(F.Heading,F.Pitch,0);
+			const auto Right=Normalize(Cross({0,0,1},F.Basis.T));
+			const auto Up=Cross(F.Basis.T,Right);
+			REQUIRE(Length(Level.R-Right)<1e-15 && Length(Level.U-Up)<1e-15);
+			const size_t Start=S==Chunk.S0?0:M.VertexCount()-BedRing.size();
+			for (size_t J=0;J<BedRing.size();++J)
+			{
+				const auto& Q=BedRing[J];
+				const auto X=Q.Anchor==EAnchor::Level ? F.ReferencePoint+Right*Q.W+Up*Q.Z :
+					F.Origin+F.Basis.R*Q.W+F.Basis.U*Q.Z;
+				const auto K=3*(Start+J);
+				const FTrackVec3 Actual{M.Positions[K],M.Positions[K+1],M.Positions[K+2]};
+				REQUIRE(Length(Actual-(X-M.Origin))<1e-5);
+				const FTrackVec3 N{M.Normals[K],M.Normals[K+1],M.Normals[K+2]};
+				REQUIRE(std::abs(Length(N)-1)<1e-6 && Dot(N,Up)>0);
+				const double Phase=F.Distance.Value/Bed.TileAlong-M.UV0[2*(Start+J)];
+				REQUIRE(std::abs(Phase-std::round(Phase))<1e-5);
+			}
+		}
+	}
+	std::puts("RR-S-BED-01..03 synthetic level, shoulders, axes and shared chunks passed");
 	auto Build=[&](size_t I){
 		FRenderMeshBuffers M;
 		FSamplingStats Stats;
@@ -158,6 +203,26 @@ void TestProductionRails()
 	auto A=FTrackAlignmentBuilder::Build(D,{},R);
 	REQUIRE(A);
 	CheckProductionMesh(*A,true);
+	// RR-S-BED-04: synthetic formation clears at zero cant and clips at peak cant.
+	for (auto Pivot : {ECantPivot::Centerline, ECantPivot::LowRail})
+	{
+		auto Route = FTrackAlignmentBuilder::Build(Synth(1,0,Pivot),{},R);
+		REQUIRE(Route);
+		FCompiledTrackVisual V;
+		FRenderReport Diagnostics;
+		REQUIRE(CompileRailProfile(SyntheticRailA(),{}, {1,.014,1.05},
+			{.001,.004},V.Rail.emplace(),Diagnostics)==Status::Ok);
+		V.Sleepers.emplace().Length=2;
+		V.Sleepers->Height=.15;
+		FTrackbedSectionDesc Bed;
+		Bed.bSleeperBottomDatum=true;
+		Bed.TopSurface={{-2,-.01,EAnchor::Level},{-1.3,.075},{1.3,.075},{2,-.01,EAnchor::Level}};
+		REQUIRE(CompileTrackbed(Bed,V.Rail->SeatDepth,.15,V.Trackbed.emplace(),Diagnostics)==Status::Ok);
+		std::vector<FChunkRange> Ranges;
+		REQUIRE(PartitionVisualAlignment(*Route,V,Ranges,Diagnostics)==Status::Ok);
+		REQUIRE(!Diagnostics.Issues.empty() && Diagnostics.Issues.back().Code==ERenderIssueCode::TrackbedClearance);
+		REQUIRE(Diagnostics.Issues.back().Station==70);
+	}
 	std::vector<FStation> S;
 	REQUIRE(A->SampleStations(FStation(0),FStation(290),1e300,1e300,S)==ETrackStatus::Ok);
 	const double Expected[]={0,40,70,80,120,150,160,170,195,235,260,290};

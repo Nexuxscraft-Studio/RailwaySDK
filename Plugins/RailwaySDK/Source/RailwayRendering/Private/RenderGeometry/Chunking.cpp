@@ -21,6 +21,63 @@ void FindChunks(std::span<const FChunkRange> Ranges, FStation S0, FStation S1, s
 			Out.push_back(C.Index);
 }
 
+// Check the nominal sleeper envelope at alignment breaks, including cant extrema.
+// Project level vertices into the actual pivot-adjusted sleeper frame.
+static void CheckSupport(const FCompiledTrackVisual &V, const Track::FTrackFrame &F, FRenderReport &Report)
+{
+	const auto &Bed = *V.Trackbed;
+	const double Seat = V.Rail ? V.Rail->SeatDepth : V.RailMesh->SeatDepth;
+	const double Foot = V.Rail ? V.Rail->FootCentreLateral : V.RailMesh->FootCentreLateral;
+	const double Bottom = -Seat - V.Sleepers->Height;
+	const auto Level = Track::MakeTrackBasis(F.Heading, F.Pitch, 0);
+	auto Project = [&](const FRingEntry &P)
+	{
+		if (P.Anchor == EAnchor::Track) return std::pair{P.W, P.Z};
+		const auto D = (F.ReferencePoint - F.Origin) + Level.R * P.W + Level.U * P.Z;
+		return std::pair{Track::Dot(D, F.Basis.R), Track::Dot(D, F.Basis.U)};
+	};
+	for (double Side : {-1., 1.})
+	{
+		const double X = Side * Foot;
+		bool Covered = false;
+		for (const auto &Strip : Bed.Strips)
+		{
+			if (Strip.Out >= Bed.Ring.size() || Strip.In >= Bed.Ring.size()) return;
+			const auto [L, Z0] = Project(Bed.Ring[Strip.Out]);
+			const auto [R, Z1] = Project(Bed.Ring[Strip.In]);
+			if (X < L || X > R || R <= L) continue;
+			Covered = true;
+			const double Z = std::lerp(Z0, Z1, (X - L) / (R - L));
+			if (Z < Bottom - 1e-12 || Z >= -Seat)
+				Report.Issues.push_back({ERenderIssueSeverity::Warning, ERenderIssueCode::TrackbedClearance,
+					F.Station.Value, Z, Bottom, Z < Bottom ? "Trackbed below sleeper at rail seat" : "Trackbed covers sleeper at rail seat"});
+			break;
+		}
+
+		if (!Covered)
+			Report.Issues.push_back({ERenderIssueSeverity::Warning, ERenderIssueCode::TrackbedClearance,
+				F.Station.Value, X, 0, "Trackbed does not extend to rail seat"});
+
+		// Interpolate the formation between consecutive level control points.
+		const auto Corner = F.Origin - F.ReferencePoint + F.Basis.R * (Side * V.Sleepers->Length / 2) + F.Basis.U * Bottom;
+		const double W = Track::Dot(Corner, Level.R), H = Track::Dot(Corner, Level.U);
+		const FRingEntry *Prev = nullptr;
+		for (const auto &P : Bed.Ring)
+		{
+			if (P.Anchor != EAnchor::Level) continue;
+			if (Prev && Prev->W <= W && W <= P.W && Prev->W < P.W)
+			{
+				const double Formation = std::lerp(Prev->Z, P.Z, (W - Prev->W) / (P.W - Prev->W));
+				if (H <= Formation)
+					Report.Issues.push_back({ERenderIssueSeverity::Warning, ERenderIssueCode::TrackbedClearance,
+						F.Station.Value, H, Formation, "Trackbed formation reaches sleeper bottom"});
+				break;
+			}
+			Prev = &P;
+		}
+	}
+}
+
 static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChunkSettings &Settings,
 									 const FCompiledTrackVisual *Visual, std::vector<FChunkRange> &Out,
 									 FRenderReport &Report)
@@ -40,6 +97,16 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 	std::vector<FStation> Breaks;
 	if (A.SampleStations(FStation(0), FStation(L), 1e300, 1e300, Breaks) != Track::ETrackStatus::Ok)
 		return Fail(ERenderStatus::TrackQueryFailed, ERenderIssueCode::TrackStatus, 0, L, 0);
+	if (Visual && Visual->Trackbed && Visual->Sleepers && Visual->Sleepers->Length > 0 && (Visual->Rail || Visual->RailMesh))
+	{
+		const auto Initial = Report.Issues.size();
+		for (const auto S : Breaks)
+		{
+			const auto Frame = A.EvaluateTrackFrame(S);
+			if (Frame.IsOk()) CheckSupport(*Visual, Frame.Value, Report);
+			if (Report.Issues.size() != Initial) break;
+		}
+	}
 	auto Boundary = [&](double S)
 	{
 		auto It = std::lower_bound(Breaks.begin(), Breaks.end(), S,
@@ -69,6 +136,16 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 					Points.push_back({Sign * Entry.W, Entry.Z, Entry.Anchor});
 				}
 	}
+	const auto *Bed = Visual && Visual->Trackbed ? &*Visual->Trackbed : nullptr;
+	if (Bed)
+		for (const auto &Strip : Bed->Strips)
+			for (auto Id : {Strip.Out, Strip.In})
+			{
+				if (Id >= Bed->Ring.size())
+					return Fail(ERenderStatus::InvalidInput, ERenderIssueCode::InvalidSettings, 0, Id, 0);
+				const auto &P = Bed->Ring[Id];
+				Points.push_back({P.W, P.Z, P.Anchor});
+			}
 	const auto Tol = Visual && !Visual->Settings.Lods.empty() ? Visual->Settings.Lods.front() : FLodTolerance{};
 	const auto *Mesh = Visual && Visual->RailMesh ? &*Visual->RailMesh : nullptr;
 	FRailMeshRepeatPlan Plan;
@@ -84,6 +161,7 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 			for (double Z : {Mesh->InclinedBoxMin[1], Mesh->InclinedBoxMax[1]})
 				Radius = std::max(Radius, std::hypot(Mesh->OriginLateral + Y, Z));
 
+		if (Bed) Radius = std::max(Radius, Bed->MaxRadius);
 		// Count unique edges extending along the segment, including quad diagonals.
 		const auto &Source = Mesh->Mesh.Lods.front();
 		std::set<std::pair<std::uint32_t, std::uint32_t>> Edges;
@@ -151,6 +229,7 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 									- std::floor((StartD.Value.Value - Plan.Anchor + 1e-9) / Plan.EffectiveLength);
 			const auto Vertices = static_cast<double>(Mesh->Mesh.Lods.front().Positions.size());
 			Count = std::ceil(2 * Segments * (Vertices + EdgeCount * Plan.EffectiveLength / Step));
+			if (Bed) Count += (std::ceil((Hi - Lo) / Step) + Stations.size()) * Bed->Ring.size();
 		}
 		else
 		{
@@ -165,6 +244,7 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 			}
 			Count = static_cast<double>(2 * (Stations.size() * Ring + (C.bFirst + C.bLast) * Cap));
 		}
+		if (Bed && !Mesh) Count += static_cast<double>(Stations.size() * Bed->Ring.size());
 		if (Count > Settings.MaxVerticesPerChunk)
 		{
 			if (Depth >= 4 || Hi - Lo <= 25)

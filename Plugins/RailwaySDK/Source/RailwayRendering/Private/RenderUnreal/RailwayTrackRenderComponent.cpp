@@ -197,7 +197,9 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 				Range.S0.Value, 0, 0, TCHAR_TO_UTF8(*Reason)});
 		};
 		FRenderReport Local;
-		FChunkMeshRequest Request{&Range, 0, true, false};
+		// Retain a hidden rail mesh when both are off so instance batches keep their chunk.
+		const bool bDrawBed = bShowTrackbed && Visual.Trackbed.has_value();
+		FChunkMeshRequest Request{&Range, 0, bShowRails || !bDrawBed, bDrawBed};
 #if !UE_BUILD_SHIPPING
 		std::vector<Railway::Track::FStation> Cuts;
 		if (bCollectSamplerCuts) Request.DebugSamplerCuts = &Cuts;
@@ -258,7 +260,7 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 		Part->SetGenerateOverlapEvents(false);
 		Part->SetRelativeLocation(Railway::Track::Unreal::ToUnrealPosition(Buffers.Origin));
 		Part->SetStaticMesh(Mesh);
-		Part->SetVisibility(bShowRails);
+		Part->SetVisibility(bShowRails || bDrawBed);
 		Part->RegisterComponent();
 		if (!Part->IsRegistered())
 		{

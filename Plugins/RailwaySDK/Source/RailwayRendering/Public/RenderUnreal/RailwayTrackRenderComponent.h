@@ -62,6 +62,7 @@ public:
 	bool bUseSettingsOverride = false;
 	UPROPERTY(EditAnywhere, Category="Railway|Rendering")
 	bool bShowRails = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowTrackbed = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowSleepers = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowFasteners = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bUseHISM = false;

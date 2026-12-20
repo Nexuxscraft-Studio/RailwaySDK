@@ -78,6 +78,21 @@ std::uint64_t HashChunk(const FChunkRange &C, const FCompiledTrackVisual &V, std
 		if (M.Repeat == ERailMeshRepeat::StretchToFit)
 			H.Add(C.AlignmentDistance);
 	}
+	if (V.Trackbed)
+	{
+		H.Word(V.TrackbedMaterialBase);
+		H.Add(V.Trackbed->TileAlong); H.Add(V.Trackbed->TileAcross);
+		H.Word(V.Trackbed->Ring.size());
+		for (const auto &P : V.Trackbed->Ring)
+		{
+			H.Add(P.W); H.Add(P.Z); H.Word(static_cast<std::uint8_t>(P.Anchor));
+			H.Word(P.Region); H.Add(P.Perimeter);
+		}
+		for (const auto &S : V.Trackbed->Strips)
+		{
+			H.Word(S.Out); H.Word(S.In); H.Word(S.Region);
+		}
+	}
 	H.Add(V.Gauge); H.Add(V.RailTileAlong); H.Add(V.RailTileAcross);
 	H.Add(V.Settings.PositionScale); H.Word(V.Settings.MaxStationsPerChunk);
 	if (Lod >= 0 && static_cast<std::size_t>(Lod) < V.Settings.Lods.size())

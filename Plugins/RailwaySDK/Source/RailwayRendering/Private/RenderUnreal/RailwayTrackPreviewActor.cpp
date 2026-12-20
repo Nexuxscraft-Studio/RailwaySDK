@@ -213,6 +213,7 @@ void ARailwayTrackPreviewActor::Regenerate()
 	Render->SettingsOverride = Sampling;
 	Render->bUseSettingsOverride = true;
 	Render->bShowRails = bShowRails;
+	Render->bShowTrackbed = bShowTrackbed;
 	Render->bShowSleepers = bShowSleepers;
 	Render->bShowFasteners = bShowFasteners;
 	Render->bUseHISM = bUseHISM;
@@ -224,6 +225,8 @@ void ARailwayTrackPreviewActor::Regenerate()
 	if (Compiled)
 	{
 		Status += FString::Printf(TEXT(" | compiled %s"), *Selected.GetAssetName());
+		if (Compiled->Trackbed)
+			Status += bShowTrackbed ? TEXT(" | trackbed visible") : TEXT(" | trackbed hidden");
 		for (const auto& Issue : Diagnostics.Issues)
 			if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Warning)
 				Status += FString::Printf(TEXT(" | Warning: %s (%g, limit %g)"),
@@ -231,7 +234,9 @@ void ARailwayTrackPreviewActor::Regenerate()
 	}
 	for (const auto& Issue : Render->GetLastReport().Issues)
 	{
-		if (Issue.Code == Railway::Rendering::ERenderIssueCode::ToleranceNotMet)
+		if (Issue.Code == Railway::Rendering::ERenderIssueCode::TrackbedClearance)
+			Status += FString::Printf(TEXT(" | Warning: %s at %.3f m"), UTF8_TO_TCHAR(Issue.Field.c_str()), Issue.Station);
+		else if (Issue.Code == Railway::Rendering::ERenderIssueCode::ToleranceNotMet)
 		{
 			Status += FString::Printf(TEXT(" | Warning: sampling tolerance not met at %.3f m (target %g m)"),
 				Issue.Station, Issue.Limit);

@@ -72,7 +72,8 @@ static std::vector<Cut> Slab(const FRailMeshLodDesc &D, const Id *Tri, double Lo
 
 ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrackVisual &Visual, const FChunkRange &Chunk,
 								  const FGaugeParams &Gauge, FRenderMeshBuffers &Out, FSamplingStats &Stats,
-								  FRenderReport &Report, const std::atomic<bool> *Cancel, std::vector<FStation>* DebugCuts)
+								  FRenderReport &Report, const std::atomic<bool> *Cancel, std::vector<FStation>* DebugCuts,
+                                  std::vector<FStation>& Grid, std::vector<FCrossSectionPoint> Samples)
 {
 	using namespace RailDeform;
 	const auto &Rail = *Visual.RailMesh;
@@ -103,10 +104,13 @@ ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrack
 		for (double Y : {Rail.InclinedBoxMin[0], Rail.InclinedBoxMax[0]})
 			for (double Z : {Rail.InclinedBoxMin[1], Rail.InclinedBoxMax[1]})
 				Corners.push_back({Side * (Rail.OriginLateral + Y), Z, EAnchor::Track});
-	std::vector<FStation> Grid;
+	const bool WithBed = !Samples.empty();
+	// Only the bed has real strips. Duplicate each mesh bound as a zero-width pair.
+	for (const auto &Corner : Corners)
+		Samples.insert(Samples.end(), WithBed ? 2 : 1, Corner);
 	auto Tol = Settings.Lods.front();
 	Tol.ChordError *= .9;
-	Result = SampleWithBudget(A, Chunk.S0, Chunk.S1, Corners, Tol, Grid, Stats, Report, Settings.MaxStationsPerChunk);
+	Result = SampleWithBudget(A, Chunk.S0, Chunk.S1, Samples, Tol, Grid, Stats, Report, Settings.MaxStationsPerChunk, WithBed);
 	if (Result != ERenderStatus::Ok)
 		return Result;
 	std::map<double, double> Stations;

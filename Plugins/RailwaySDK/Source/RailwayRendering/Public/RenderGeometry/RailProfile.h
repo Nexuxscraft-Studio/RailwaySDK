@@ -63,6 +63,7 @@ struct FCompiledSection
     std::vector<FRingStrip> Strips;
     std::vector<std::array<std::uint16_t, 3>> CapTriangles;
     bool bClosed = true;
+    double TileAlong = 1, TileAcross = 1;
     double Perimeter = 0, MaxRadius = 0, Area = 0;
 };
 struct FCompiledRail

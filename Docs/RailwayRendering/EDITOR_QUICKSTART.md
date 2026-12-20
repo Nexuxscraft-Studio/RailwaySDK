@@ -62,3 +62,12 @@ Die Bezeichnungen orientieren sich an den englischen Property-Namen. Unreal kann
 Dieser Ablauf beschreibt die manuelle Prüfung. Der jeweilige Teststand steht im [Buildlog](../../BUILDLOG.md).
 
 Bei aktivierter Debuganzeige zeigt **Rail Mesh Cut Planes** die Abtastschnitte in Magenta, Segmentgrenzen in Orange und Chunk-Grenzen in Cyan. **Gauge Anchors** verbindet den Profilursprung mit dem Spurweitenmesspunkt. **Rail Mesh Source Frame** zeigt die drei Modellachsen am Anfang. **Rail Mesh Stretch Warnings** markiert gemeldete Stationen in Rot. Bei großen Strecken diese Anzeigen gezielt einschalten.
+
+## 004.6 – Bettung einrichten
+
+1. Im Content Browser eine RailwayTrackbedDefinition anlegen. Unter TopSurface die offene Oberkante von links nach rechts in Metern eintragen. X wächst streng, Y ist die Höhe. Die Breite ergibt sich aus den X-Werten. Ein Plateau mit zwei weiteren äußeren, tieferen Punkten bildet Schotterschultern und Böschungen. Links und rechts dürfen unterschiedliche Breiten und Neigungen haben.
+2. Für die Auflage auf Schwellen Datum = SleeperBottom wählen. Y = 0 liegt an der Schwellenunterkante. Ein positiver Wert kleiner als die Schwellenhöhe bettet die Schwelle teilweise ein. Bei RunningSurface liegt Y = 0 an der Fahrfläche. Der vertikale Abstand zur Schwellenunterkante beträgt dann Auflagertiefe inklusive Zwischenlage plus Schwellenhöhe.
+3. Für das Plateau Track wählen, für überhöhungsfreie Böschungsfüße Level. Beide folgen der Längsneigung. Für eine flache feste Fahrbahn genügen zwei Track-Punkte. MaterialRegion bestimmt den Slot für das jeweils nach rechts anschließende Segment. Die UV-Kachellängen in Metern einstellen.
+4. Das Asset in RailwayTrackVisualDefinition unter Trackbed zuweisen. Ein leeres Feld deaktiviert die Bettung. Am RailwayTrackPreviewActor Visual zuweisen, Show Trackbed setzen und Regenerate drücken. Schienen, Schwellen und Befestigungen lassen sich einzeln einblenden. Bei Warnungen Auflage, Nennmaße und Bezugspunkte prüfen.
+
+[Beispiele und Prüfergebnisse](BUILD004_06_VALIDATION.md)

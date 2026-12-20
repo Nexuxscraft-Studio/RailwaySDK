@@ -125,13 +125,48 @@ bool FRailwayImportFixture::RunTest(const FString&)
 		if (Assembly->GetBoundingBox().GetSize().X > 20) Clip->AssetToTrackRotation.Yaw = 90;
 		Clip->SeatOffsetsMeters = {FVector2D(0, 0)};
 		if (!Save(Tie) || !Save(Clip)) return false;
+		// Synthetic dimensions only. Height is measured from the installed sleeper bottom.
+		auto MakeBed = [](const TCHAR* Name, double Embed, double Left, double Right, double Drop)
+		{
+			auto* Bed = NewAsset<URailwayTrackbedDefinition>(Name);
+			if (!Bed) return Bed;
+			Bed->Datum = ERailwayTrackbedDatum::SleeperBottom;
+			Bed->MaterialRegionNames = {TEXT("Top")};
+			if (Drop > 0) Bed->MaterialRegionNames.Add(TEXT("Slope"));
+			using EAnchor = ERailwayCrossSectionAnchor;
+			auto Point = [Bed](double W, double Z, EAnchor Anchor, uint8 Region)
+			{
+				auto& Vertex = Bed->TopSurface.AddDefaulted_GetRef();
+				Vertex.PositionMeters = FVector2D(W, Z);
+				Vertex.Anchor = Anchor;
+				Vertex.Edge = ERailwayProfileEdge::Hard;
+				Vertex.MaterialRegion = Region;
+			};
+			if (Drop > 0) Point(-Left - 1.6 * Drop, Embed - Drop, EAnchor::Level, 1);
+			Point(-Left, Embed, EAnchor::Track, 0);
+			Point(Right, Embed, EAnchor::Track, Drop > 0 ? 1 : 0);
+			if (Drop > 0) Point(Right + 1.6 * Drop, Embed - Drop, EAnchor::Level, 1);
+			return Save(Bed) ? Bed : nullptr;
+		};
+		auto* Classic = MakeBed(TEXT("SYNTH_Ballast"), .075, 1.5, 1.5, .5);
+		if (!Classic || !MakeBed(TEXT("SYNTH_Flat"), .035, 1.35, 1.35, .22)
+			|| !MakeBed(TEXT("SYNTH_Slab"), 0, 1.3, 1.3, 0)
+			|| !MakeBed(TEXT("SYNTH_Asymmetric"), .06, 1.25, 1.8, .45)) return false;
 		for (auto* V : {Visual, Procedural})
 		{
+			V->Trackbed = Classic;
 			V->Sleeper = Tie;
 			V->SleeperSpacingMeters = .625;
 			V->Fasteners.Emplace(Clip);
 		}
 	}
+	auto* Bare = NewAsset<URailwayTrackVisualDefinition>(TEXT("SYNTH_NoBed"));
+	if (!Bare) return false;
+	Bare->RailProfile = Profile;
+	Bare->Sleeper = Procedural->Sleeper;
+	Bare->SleeperSpacingMeters = Procedural->SleeperSpacingMeters;
+	Bare->Fasteners = Procedural->Fasteners;
+	if (!Save(Bare)) return false;
 	if (!Save(Rail) || !Save(Profile) || !Save(Visual) || !Save(Procedural)) return false;
 	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
 	auto* Actor = World->SpawnActor<ARailwayTrackPreviewActor>();
