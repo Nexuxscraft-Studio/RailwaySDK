@@ -104,8 +104,8 @@ Executed evidence for the reviews:
 | P-M2 | Med | Large rail-width mismatch gives no hard signal. | Fixed: error threshold max(10 mm, 1 % e) (MATHEMATICS §2.4); RR-S-PLACE-04 |
 | P-M3 | Med | Rail joints have no owner. | Recorded: RR-O11 (RailwayTrack-owned data on d); reserved field noted in DATA_DEFINITIONS §1 |
 | P-M4 | Med | Walkable strip could interfere with vehicles. | Fixed: `RailwayTrackbedWalkable` profile, height and rail-head exclusion (backend §7); RR-UE-COLL-01 |
-| P-L1 | Low | Vehicle visuals must not trace track meshes. | Fixed: backend §7 |
+| P-L1 | Low | Vehicle visuals must not trace track meshes. | Fixed: backend §7, RR-D10, ARCHITECTURE §8 |
 | P-L2 | Low | "Height error" is really lateral. | Fixed: MATHEMATICS §2.4 |
 | P-L3 | Low | Visual profile is not the physical contact profile. | Fixed: backend §7. Recorded: RR-O14 |
-| P-L4 | Low | Sleeper query for audio, not for physics. | Fixed: backend §7 |
+| P-L4 | Low | Sleeper query for audio, not for physics. | Fixed: backend §7, RR-D06 |
 | P-L5 | Low | Single route-to-world source. | Fixed: backend §7 |

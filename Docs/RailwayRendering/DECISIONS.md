@@ -85,7 +85,7 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 - **Alternatives.** horizontal station grid; 3D reference distance grid; per-rail length grid; per-chunk local grid.
 - **Pros/cons.** Station: drifts from physical spacing on grades (45.9 mm over 290 m on the fixture). Distance: physical along the reference line, global and cheap (≈ 45 ns inverse). Per-rail: rails differ in curves, sleepers must be shared. Per-chunk: seam artefacts.
 - **Recommendation.** Global distance grid, anchored per visual range, half-open ownership (MATHEMATICS §8).
-- **Impact.** TrackRules ranges restart grids at range starts; turnouts claim ranges and place their own sleepers.
+- **Impact.** TrackRules ranges restart grids at range starts; turnouts claim ranges and place their own sleepers. Audio may use the engine-free sleeper query for rhythmic effects (presentation); physics must not depend on it.
 - **Timing.** 004.5.
 
 ### RR-D07 Rail lateral anchoring
@@ -114,7 +114,7 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 ### RR-D10 Collision
 
 - **Recommendation.** NoCollision on rails/sleepers/fasteners; optional simplified walkable trackbed strip per chunk; RailwayPhysics uses RailwayTrack only.
-- **Impact.** RailwayPhysics/Vehicle never depend on RailwayRendering. Pedestrian navigation (later) uses the walkable strip or navmesh modifiers.
+- **Impact.** RailwayPhysics/Vehicle never depend on RailwayRendering. Pedestrian navigation (later) uses the walkable strip or navmesh modifiers. The walkable strip uses collision profile `RailwayTrackbedWalkable` (blocks Pawn, ignores vehicle and physics-body channels) and stays below the ballast/sleeper top and outside the rail-head region. Vehicle and wheel visuals use RailwayTrack frames and rail reference points, never traces against track meshes or the strip.
 - **Timing.** 004.8.
 
 ### RR-D11 Module structure

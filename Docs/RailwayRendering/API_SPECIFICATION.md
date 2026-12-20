@@ -355,7 +355,7 @@ Until asynchronous generation (004.8), Interactive rebuilds are limited to dirty
 
 **Serialization and undo.** Only authored properties are saved and transacted. Generated objects follow §4.3 (transient flags, created outside transactions, reconciled after undo); they are never part of a transaction record. Rebuild failure keeps state `Error`, clears generated geometry, keeps debug drawing if the alignment built, and writes `Status` plus `LogRailwayRendering` messages with field paths.
 
-**Inline data.** In `PostEditChangeChainProperty` the actor assigns fresh GUIDs to new inline elements and fills valid defaults (non-zero length, finite values). `CopyPresetToInline` calls `Modify()`, writes the preset into `Alignment`, sets `Source = Inline` and applies the gauge override.
+**Inline data.** In `PostEditChangeChainProperty` (ArrayAdd, Duplicate, Paste) the actor assigns fresh GUIDs to new inline elements and fills valid defaults (non-zero length, finite values, valid `SegmentId` and gauge). The chain event's array index selects the affected element so only its station range is invalidated (`InvalidateStationRange`). `CopyPresetToInline` calls `Modify()`, writes the preset into `Alignment`, sets `Source = Inline` and applies the gauge override.
 
 **Gauge override.** With `bOverrideGauge`, the actor rewrites a copy of `FRailwayAlignmentData` before the alignment is built: gauge G = `GaugeMeters`, cant reference width e = G + 0.065 m (synthetic rail-head width), gauge measurement depth d_G = 0.014 m. All three values are synthetic placeholders, logged as such; no RailwayTrack data is changed after the build.
 

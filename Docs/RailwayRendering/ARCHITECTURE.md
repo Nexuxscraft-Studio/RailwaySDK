@@ -75,7 +75,7 @@ FRailwayAlignmentData ─────┤ (game thread)
 
 - **Caches kept:** compiled visual snapshot (by content hash), chunk partition, per-chunk `FChunkKey` (geometry + visual hash) and its components. No cache of frames or meshes outside resident chunks; RailwayTrack keeps its own immutable caches independent of mesh lifetime (003.10 review).
 - **Invalidation:** alignment data edit → new alignment → re-partition → hash compare → regenerate changed chunks only (CHUNKING_AND_STREAMING §5). Visual/settings edit → new snapshot → all chunks' visual hash changes. Explicit `InvalidateStationRange` for editor tools.
-- **Triggers:** `OnConstruction`, `PostEditChangeProperty` (interactive coalescing), `PostEditUndo`, `PostLoad`, `BeginPlay`, explicit `Regenerate` (API_SPECIFICATION §5).
+- **Triggers:** `OnConstruction` is the single input entry point (input hash excluding the actor transform; `PostEditChangeProperty` only records the change type so drags coalesce as Interactive). Undo, load and duplicate request a full rebuild; `BeginPlay` and explicit `Regenerate` complete the list (API_SPECIFICATION §5). Generated objects are created and destroyed outside transactions and reconciled after undo (API_SPECIFICATION §4.3).
 
 ## 5. Threading boundaries
 
@@ -83,21 +83,22 @@ Core functions are pure and reentrant; they run on any thread with caller-owned 
 
 ## 6. Error handling
 
-Status codes and reports, no exceptions (RailwayTrack D-11 style). Errors stop the affected output (alignment → everything; profile → rails; single chunk → that chunk); warnings (tolerance not met, rail width mismatch, synthetic data) never stop output. All diagnostics carry station, value, limit and field path; the preview actor shows the first error in its Status field and logs all (MESH_GENERATION §9).
+Status codes and reports, no exceptions (RailwayTrack D-11 style). Errors stop the affected output (alignment → everything; profile → rails; single chunk → that chunk, including any non-Ok RailwayTrack query status); warnings (tolerance not met, rail width mismatch below the error threshold, synthetic data) never stop output. A rail width mismatch above the error threshold is the one error that still emits geometry, so the author can see it, but sets the render state to `Error` (MATHEMATICS §2.4). All diagnostics carry station, value, limit and field path; the preview actor shows the first error in its Status field and logs all (MESH_GENERATION §9).
 
 ## 7. Editor and runtime behaviour
 
 | Aspect | Editor | Runtime (PIE, Shipping) |
 |---|---|---|
-| Generation trigger | construction/property/undo events, coalesced | BeginPlay (preview), streaming (004.8) |
+| Generation trigger | `OnConstruction` input-hash change (interactive drags coalesced), undo/load/duplicate full rebuild | BeginPlay (preview), streaming (004.8) |
 | Debug overlay | `DrawTrackDebug` (non-Shipping) | non-Shipping only |
 | Saved data | authored properties only | same |
-| Generated meshes | transient, rebuilt on load | transient, built at BeginPlay/streaming |
+| Generated meshes | transient, non-transactional, not exported on copy/paste, rebuilt on load | transient, built at BeginPlay/streaming |
+| Commandlets (cook, resave, WP builders) | no generation | — |
 | Baked assets | Build 005+ tooling | loaded like any static mesh |
 
 ## 8. Collision and physics separation
 
-Visual meshes have no collision by default. An optional simplified walkable trackbed strip serves players and pedestrians. Wheel–rail geometry and vehicle dynamics use RailwayTrack mathematics, so physics results are independent of tessellation, LOD and chunking.
+Visual meshes have no collision by default. An optional simplified walkable trackbed strip serves players and pedestrians. Wheel–rail geometry and vehicle dynamics use RailwayTrack mathematics, so physics results are independent of tessellation, LOD and chunking. Physics and vehicle visuals use RailwayTrack's running-surface points `L_rs`/`R_rs`, never the rendered rail, and never trace track meshes. Rules for the walkable strip, joints, the contact profile and the shared route-to-world transform: UNREAL_RENDERING_BACKEND §7.
 
 ## 9. Preparation for RailwayEditor and turnouts
 
