@@ -11,14 +11,14 @@ Decision IDs (D-xx) are shared with [ARCHITECTURE.md](ARCHITECTURE.md). Formulas
 | Track frame **K(s)** | T (longitudinal), R (right), U (up) at station s | m, double | RailwayTrack core | Evaluation results, wheel/rail positions |
 | Travel frame **K_dir(s)** | K(s) re-oriented to a direction of travel | m | RailwayTrack core | Vehicles, bogies, cameras |
 | Unreal world **W** | X forward, Y right, Z up | cm, double (LWC) | Unreal adapter | Rendering, debug drawing, actors |
-| Geographic (ENU / projected CRS) | right-handed East-North-Up | m | RailwayGeo (Build 008) | Imports; out of scope here |
+| Geographic (ENU / projected CRS) | right-handed East-North-Up | m | RailwayGeo (Build 005, [Docs/RailwayGeo/COORDINATE_SYSTEMS.md](../RailwayGeo/COORDINATE_SYSTEMS.md)) | Imports; out of scope here |
 
 ## 2. Route-local frame (authoritative) — D-01
 
 Build 002 already fixed this frame in `URailwayGeoDefinition`: *heading is clockwise in radians from true north to route +X, with +Y right and +Z up*. RailwayTrack uses this frame unchanged for all geometry.
 
 - Origin: the route's geographic origin (GeoDefinition). Track coordinates are positions relative to it, in metres.
-- +X: route forward (the GeoDefinition heading). +Y: to the right of +X seen from above. +Z: up (opposite to gravity; deflection of the vertical and earth curvature are ignored in the route-local frame — this is a planar, 1:1 local frame).
+- +X: route forward (the GeoDefinition heading). +Y: to the right of +X seen from above. +Z: up (opposite to gravity; deflection of the vertical and earth curvature are ignored in the route-local frame — this is a planar, 1:1 local frame). "1:1" means one route-frame metre is one Unreal metre; how route metres relate to geographic ground distances (projection scale, ppm level) is defined by RailwayGeo GEO-D01/D02 and does not change any formula here.
 - Seen from above with Z towards the viewer, X → Y is a **clockwise** quarter turn. This is the axis layout of Unreal Engine; it is left-handed under the right-hand rule. RailwayTrack never relies on a "right-hand rule" interpretation. All vector algebra is defined by components:
   `Cross(a, b) = (a.y b.z − a.z b.y, a.z b.x − a.x b.z, a.x b.y − a.y b.x)`, the same formula as `FVector::CrossProduct`. With it, `Cross(X, Y) = Z`.
 
@@ -184,17 +184,17 @@ Required test (VALIDATION_AND_TESTS T-UE-2): `Q.RotateVector(FVector::ForwardVec
 
 `USplineComponent` instances may be generated **from** sampled track frames for previews or editor handles. They are never read back as geometry. Spline tangent units (cm per unit input key) and parameterization differ from station. Any editor interaction that moves a spline must be translated into an edit of the mathematical element parameters, which then regenerate the spline.
 
-### 9.4 Geographic frames (reference for Build 008; not implemented in Build 003)
+### 9.4 Geographic frames (reference; specified by RailwayGeo GEO-D01, not implemented in Build 003)
 
-For a projected/ENU system (E, N, Up) and GeoDefinition heading H (clockwise from north to route +X), positions relative to the route origin map as:
+For route Transverse Mercator coordinates (e, n) of the local projection centred at the geographic origin ([RailwayGeo COORDINATE_SYSTEMS §4](../RailwayGeo/COORDINATE_SYSTEMS.md)) and GeoDefinition heading H (clockwise from true north to route +X), positions map as:
 
 ```
-x =  N·cos H + E·sin H
-y = −N·sin H + E·cos H
-z =  Up (after vertical-datum handling)
+x =  n·cos H + e·sin H
+y = −n·sin H + e·cos H
+z =  H_phys − H0   (physical height in the route vertical CRS minus the origin height)
 ```
 
-Check: H = 0 gives x = N, y = E (east is right of north). H = π/2 gives x = E, y = −N. Grid convergence, scale factor and datum transformations belong to RailwayGeo and must be applied before this rotation.
+Check: H = 0 gives x = n, y = e (east is right of north). H = π/2 gives x = e, y = −n. ENU, UTM or other projected coordinates are never used directly as (e, n); datum, geoid, convergence and scale handling belong to RailwayGeo and happen before this rotation. Doc-only clarification; no formula in RailwayTrack changes.
 
 ## 10. Summary of sign conventions
 

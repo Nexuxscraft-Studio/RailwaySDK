@@ -424,3 +424,35 @@ Branch feature/build004-08-streaming-async from 3ba4543, draft PR #28. NO-GO. Op
 ### Build 004.8 — follow-up on draft PR #28
 
 Branch feature/build004-08-streaming-async. GO-WITH-CONDITIONS for owner review. Worker-owned MeshDescriptions, staged game-thread LODs, distance-correct highlight overlay and per-instance data. PT-06 passed in 1133.956 ms with 60 Hz pacing. PT-07 passed with a 1.342 ms peak actor tick, 1.178 ms PIE pump and 70.297 ms to on-screen observation. Standalone suites, 25 network runs, both references, Editor/Shipping builds, 70 automation tests, DataValidation and bounded D3D12/NullRHI Shipping probes passed. No change to precision thresholds. See [measurements, review limits and reproduction](Docs/RailwayRendering/BUILD004_08_VALIDATION.md).
+
+## Build 005.1 — RailwayGeo architecture & specification (2026-12-20)
+
+Branch `feature/build005-01-geo-architecture` from origin/master 1fb7e67 (includes the Build 004.8 merge, PR #28), draft PR pending. Status: **GO-WITH-CONDITIONS** for owner architecture review. Specification only, pending owner approval; blocked on owner decisions GEO-O01 (GeoDefinition schema 2 and migration), GEO-O02 (new asset types) and GEO-O17 (route placement contract with route anchor). Nothing implemented in C++. No library installed or integrated. No geodata downloaded.
+
+- Added Docs/RailwayGeo/ (19 documents plus Reference/ and REVIEWS/):
+  - module split: RailwayGeo runtime (engine-free GeoCore + GeoUnreal), RailwayGeoImport UncookedOnly, RailwayGeoEditor, optional separate RailwayGeoCesium plugin;
+  - route frame from geography as a local TM at the origin rotated by the heading, Z = H − H0 in an explicit vertical CRS (GEO-D01), with a stored, locked scale factor (GEO-D02);
+  - vertical datums, importers, terrain tiles (1020 m × 4^L), Landscape strategy, streaming, editor workflows, data definitions (schema 2, two new definitions, one cooked data container);
+  - decisions GEO-D01…D24 and open questions GEO-O01…O17; Selketalbahn/Gernrode test-area proposal with official sources and unconfirmed licences.
+- Changed outside RailwayGeo (doc-only): root ARCHITECTURE.md (RailwayGeo pointer), ROADMAP.md (005 Geo, 006 Map, renumbered entries pending GEO-O14), Docs/RailwayTrack/COORDINATE_SYSTEM.md §1/§2/§9.4 and Docs/RailwayTrack/ARCHITECTURE.md build numbers. No RailwayTrack or RailwayRendering code or mathematics changed.
+- Added Scripts/GeoProjProbe.cpp and Scripts/Test-GeoReference.ps1. They validate against PROJ only and are not SDK code.
+- Evidence:
+  - `python -I -B Docs/RailwayGeo/Reference/geo_reference.py`, CPython 3.11.0 (MSC v.1933, AMD64), Windows x64: **47 checks, 47 PASS**, exit 0. 40 own checks plus 7 against the archived PROJ table. By evidence class: 34 independent, 9 self-consistency, 4 contract illustration. Determinism hash 96e38600557e9866 (interpreter-specific).
+  - Live PROJ oracle: `Scripts/Test-GeoReference.ps1 -WorkDir <build workspace task folder> -EngineDir <UE 5.9>/Engine` from an MSVC 19.44.35230 x64 environment. It links UE 5.9.0 (CL 61469031) GeoReferencing PROJ 9.1.1 (proj.db EPSG v10.076, PROJ_DATA 1.12). Result 47/47. The regenerated table was byte-identical to `Docs/RailwayGeo/Reference/proj_oracle.txt`. Maximum differences: ECEF 1.0e-9 m, UTM 2.2e-9 m, route TM 2.5e-9 m, ENU 1.1e-9 m, EPSG registry path 10/10 at 2.3e-9 m.
+  - Unreal facts UE-G01…G12 were checked by reading the installed UE 5.9.0 engine sources only.
+- Reviews, all read-only: RailwayCore, RailwayGeo, RailwayTrack, RailwayDefinitions, RailwayRendering, RailwayEditor, RailwayDocs, RailwayQA. Findings: 1 Critical, 26 High, 70 Medium, 63 Low (160 total). 153 fixed in the specification, 7 accepted, deferred or partly fixed. No Critical or High finding is open in the documents. The contracts behind them await GEO-O01/O02/O17. Register: [Docs/RailwayGeo/REVIEWS/BUILD005_01_REVIEW.md](Docs/RailwayGeo/REVIEWS/BUILD005_01_REVIEW.md).
+- NOT RUN:
+  - C++ GeoCore and the standalone GEO-S tests;
+  - any UE build, editor run, automation, cook or Shipping run;
+  - real DGM/LAS data, GCG2016 and Landscape generation;
+  - a second compiler or platform;
+  - all GEO-PB benchmarks;
+  - Cesium (no UE 5.9 support found).
+  Engine behaviour for unknown custom versions is specified, not verified (GEO-T-DEF-05, 005.2).
+- Follow-ups:
+  - Stale "Build 005/006/008" references in Docs/RailwayRendering (ARCHITECTURE, API_SPECIFICATION, DECISIONS RR-D02/RR-O07, CHUNKING_AND_STREAMING 4.3, UNREAL_RENDERING_BACKEND, CUSTOM_RAIL_MESH_AUTHORING §5.3). Owner: RailwayDocs. Trigger: GEO-O14 confirmation.
+  - Order of Network vs Turnouts (GEO-O14).
+  - Root ARCHITECTURE "nine types" sentence (005.2).
+  - Cross-reference anchors (005.2).
+  - IOGP revision and ETRS89 drift citation (005.3).
+- The untracked root `Content/` folder (test map, external actors) and Python `__pycache__` are not part of this build and are not committed.
