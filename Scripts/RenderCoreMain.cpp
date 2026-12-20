@@ -155,8 +155,12 @@ void Mesh(const FTrackAlignment& A, double G, double X)
 }
 }
 
+#include "ProfileImportTests.h"
+#include "RailProfileTests.h"
 int main()
 {
+	TestProfileImport();
+	TestRailProfile();
 	FTrackBuildReport R;
 	for (double G : {.75,1.,1.435,1.668})
 		for (double X : {0.,9.9e6})

@@ -1,4 +1,4 @@
-# RailwaySDK 004.2 im Unreal Editor ausprobieren
+# RailwaySDK 004.3 im Unreal Editor ausprobieren
 
 ## Projekt beziehen und kompilieren
 
@@ -6,8 +6,8 @@ Den Editor schließen und PowerShell im vorhandenen Repository mit sauberem Arbe
 
 ```powershell
 git fetch origin
-git switch feature/build004-02-rendering-foundation
-git pull --ff-only origin feature/build004-02-rendering-foundation
+git switch feature/build004-03-visual-definitions
+git pull --ff-only origin feature/build004-03-visual-definitions
 ```
 
 Nach dem Merge erhältst du die Funktion über den aktuellen master.
@@ -40,3 +40,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Editor-Build fehlgeschlagen' }
 8. Das Testlevel unter eigenem Namen speichern, erneut öffnen und die Schienen prüfen. **Play** im Editor starten und die Vorschau aus der Nähe ansehen. Die beiden synthetischen Rechteckschienen haben keine Kollision. Für einen spielbaren Test einen separaten Boden verwenden. **Esc** beendet PIE.
 
 Die Bezeichnungen orientieren sich an den englischen Property-Namen. Unreal kann je nach Sprache und Anzeigeeinstellung Leerzeichen und Übersetzungen verwenden. Das Level speichert die Eingaben. Die Meshes entstehen beim Laden erneut.
+
+## Eigene Profile testen
+
+1. Im Content Browser unter `/Game/Railway` über **Miscellaneous → Data Asset** eine `RailwayRailProfileDefinition` anlegen. Eine eindeutige `DefinitionId` und einen `DisplayName` setzen.
+2. Das Asset speichern und über **Import Rail Profile (CSV/JSON)** die [synthetische CSV](Reference/SYNTH_RailA.csv) auswählen. Sie enthält nur LOD0. Weitere Regeln stehen in der [Importanleitung](PROFILE_IMPORT.md). Bei realen Daten in `Provenance` die synthetische Kennzeichnung entfernen und Quelle und Lizenz eintragen.
+3. Für manuelle Eingabe zuerst `MaterialRegionNames` anlegen. Unter `Lods[0].Outline` die rechte Schiene gegen den Uhrzeigersinn in Metern eingeben. X zeigt nach außen, Y nach oben. Der Ursprung liegt auf der Lauffläche. Punkt 0 ist hart und wird am Ende nicht wiederholt. `MaterialRegion` indiziert das Material der ausgehenden Kante. Für LOD0 gilt `MaxDeviationMeters = 0`.
+4. Im Kontextmenü **Validate Assets** ausführen. Für einen Negativtest zwei aufeinanderfolgende Punkte identisch setzen, erneut validieren und die Änderung rückgängig machen.
+5. Eine `RailwayTrackVisualDefinition` mit eigener ID und Anzeigename anlegen und das Profil unter `RailProfile` auswählen. Zum synthetischen Test passen `RailInclinationRadians = 0.02499479361892016` und `SeatPadThicknessMeters = 0.005`. Optionale Assets sind `RailwaySleeperDefinition` mit Meshvarianten und positiven Nennmaßen, `RailwayFastenerDefinition` mit Mesh und Sitzversatz sowie `RailwayTrackbedDefinition` mit streng zunehmendem X in `TopSurface` und frei wählbarer Höhe. Bei Schwellen `SleeperSpacingMeters` setzen, im synthetischen Test 0.65.
+6. In einer neuen Testkarte am Preview-Actor `SynthR60` wählen. Unter **Visual** die kombinierte Definition zuweisen und **Regenerate** drücken. Nach Änderungen an referenzierten Assets erneut regenerieren. **Status** zeigt das kompilierte Asset oder den Fehlerpfad. Die Vorschau berücksichtigt das Profil bei der Abtastung und zeichnet weiterhin die Platzhalterkästen. Die Profilextrusion folgt in 004.4.
+7. Assets und Testkarte speichern, schließen, neu öffnen und Referenzen prüfen. Ein leeres `Visual` verwendet bei Inline-Daten gegebenenfalls `Alignment.Track.VisualDefinition`, sonst die bisherige Vorschau. Die Editorprüfung ohne Alignment verwendet synthetisch G = 1 m, e = 1.05 m und Messtiefe 0.014 m. Die Vorschau prüft mit den tatsächlichen Alignment-Werten.

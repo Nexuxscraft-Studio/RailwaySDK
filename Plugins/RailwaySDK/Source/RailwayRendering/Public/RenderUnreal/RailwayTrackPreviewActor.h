@@ -5,6 +5,8 @@
 #include "TrackUnreal/RailwayTrackData.h"
 #include "RailwayTrackPreviewActor.generated.h"
 
+class URailwayTrackVisualDefinition;
+
 UENUM()
 enum class ERailwayPreviewSource : uint8 { Preset, Inline };
 
@@ -37,7 +39,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Railway|Alignment") bool bOverrideGauge = false;
 	UPROPERTY(EditAnywhere, Category="Railway|Alignment", meta=(EditCondition="bOverrideGauge"))
 	double GaugeMeters = 1.0;
-	UPROPERTY(EditAnywhere, Category="Railway|Visual") FRailwayTrackRenderSettings Sampling;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") FRailwayPreviewSampling Sampling;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowRails = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawDebugGeometry = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDebugOnlyWhenSelected = true;

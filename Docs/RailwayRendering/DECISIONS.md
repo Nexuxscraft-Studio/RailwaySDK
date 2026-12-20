@@ -172,14 +172,18 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 - **Recommendation.** `IFrameSource` (batch evaluation with explicit `ETrackSide`) and `IRailwayTrackRenderContributor` with claims keyed by alignment id (API_SPECIFICATION §7); claim boundaries are mandatory stations and chunk cuts; caps, sleeper anchor and UV phase are explicit extrusion inputs. Build 004 implements only the alignment frame source internally; the public contributor interface may be revised in Build 007 before it is exposed.
 - **Impact.** Build 007 turnouts add contributors (blades, frogs, check rails, long sleepers, moving parts as separate components) without changing sampling/extrusion/chunking.
 
+## Owner approvals for Build 004.3 (2026-12-20)
+
+- RR-O02 approved. The optional TrackDefinition.VisualDefinition is overridden by the preview actor's Visual.
+- RR-O03 approved. The host scans all five visual types under /Game/Railway.
+- RR-O04 approved. SYNTH_TrackVisualA uses atan(1/40) radians and 0.005 m pad thickness. Unassigned previews keep the legacy boxes.
+- DataValidation approved exclusively for editor validation in RailwayRenderingEditor.
+
 ## Open questions
 
 | ID | Question | Default until decided | Owner of decision | Needed by |
 |---|---|---|---|---|
 | RR-O01 | Licensed source for real rail profiles, sleepers and fasteners for the HSB reference (1,000 mm) | synthetic assets only | owner / data | before HSB content, not Build 004 |
-| RR-O02 | Add `VisualDefinition` soft reference to existing `URailwayTrackDefinition` | preview actor uses its own visual property | owner | 004.3 |
-| RR-O03 | Register five new primary asset types in `Config/DefaultGame.ini` | not registered; assets loaded by direct reference | owner | 004.3 |
-| RR-O04 | Default rail inclination and seat pad for synthetic presets | `SYNTH_RailA` visual: β = atan(1/40), t_pad = 5 mm (matches Python reference); other presets β = 0 | owner | 004.3 |
 | RR-O05 | Nanite boundary preservation of separately baked chunks | baked mode uses classic LODs | spike | 004.9 |
 | RR-O06 | Walkable trackbed collision required in Build 004? | off by default, implemented as option in 004.8 | owner | 004.8 |
 | RR-O07 | Track geometry asset (RailwayTrack O-01) for baked chunks | deferred to Build 005 | owner | Build 005 |

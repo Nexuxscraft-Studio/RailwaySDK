@@ -9,6 +9,10 @@
 		{ "Name": "RailwayCore", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RailwayDefinitions", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RailwayTrack", "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "RailwayRendering", "Type": "Runtime", "LoadingPhase": "Default" }
+		{ "Name": "RailwayRendering", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "RailwayRenderingEditor", "Type": "Editor", "LoadingPhase": "Default" }
+	],
+	"Plugins": [
+		{ "Name": "DataValidation", "Enabled": true, "TargetAllowList": ["Editor"] }
 	]
 }

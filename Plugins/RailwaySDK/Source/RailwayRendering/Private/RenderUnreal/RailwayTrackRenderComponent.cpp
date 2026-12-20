@@ -93,7 +93,8 @@ void URailwayTrackRenderComponent::SetInputError(const FString& Message)
 	Fail(Message);
 }
 
-void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode)
+void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
+	const Railway::Rendering::FCompiledTrackVisual* Compiled, const Railway::Rendering::FRenderReport* Diagnostics)
 {
 	using namespace Railway::Rendering;
 	check(IsInGameThread());
@@ -102,14 +103,14 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode)
 	TGuardValue<ITransaction*> Guard(GUndo, nullptr);
 #endif
 	Reconcile(false);
-	const FRailwayTrackRenderSettings Settings = bUseSettingsOverride ? SettingsOverride : FRailwayTrackRenderSettings{};
+	const FRailwayPreviewSampling Settings = bUseSettingsOverride ? SettingsOverride : FRailwayPreviewSampling{};
 	if (!Input || !GetOwner() || !IsRegistered() || !Railway::Track::Unreal::IsValidRouteToWorld(GetComponentTransform()))
 	{
 		Report.Issues.clear();
 		Fail(TEXT("Rails require an alignment and a registered component with unit scale."));
 		return;
 	}
-	if (RenderState == ERailwayRenderState::Ready && BuiltSettings == Settings &&
+	if (RenderState == ERailwayRenderState::Ready && !Compiled && !bBuiltWithVisual && BuiltSettings == Settings &&
 		ChunkMeshComponents.Num() == 1 && IsValid(ChunkMeshComponents[0]) &&
 		ChunkMeshComponents[0]->GetAttachParent() == this && ChunkMeshComponents[0]->IsRegistered() &&
 		IsValid(ChunkMeshComponents[0]->GetStaticMesh()))
@@ -121,7 +122,9 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode)
 	RenderState = ERailwayRenderState::Building;
 	Report.Issues.clear();
 	LastError.Reset();
+	// Preserve the single chunk and sampling controls until production extrusion.
 	FCompiledTrackVisual Visual;
+	if (Compiled) Visual.Rail = Compiled->Rail;
 	if (Source)
 	{
 		Visual.Gauge = {Source->GaugeMeters, Source->GaugeMeasurementDepthMeters, Source->CantReferenceWidthMeters};
@@ -186,8 +189,11 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode)
 		Fail(TEXT("Failed to register generated rail mesh component."));
 		return;
 	}
+	if (Diagnostics)
+		Report.Issues.insert(Report.Issues.end(), Diagnostics->Issues.begin(), Diagnostics->Issues.end());
+	bBuiltWithVisual = Compiled != nullptr;
 	BuiltSettings = Settings;
 	RenderState = Report.HasErrors() ? ERailwayRenderState::Error : ERailwayRenderState::Ready;
 	if (Report.HasErrors())
-		LastError = TEXT("RailWidthMismatch: synthetic rail centres differ from cant reference width. Check e and gauge.");
+		LastError = TEXT("RailWidthMismatch: rail centres differ from cant reference width. Check e and gauge.");
 }

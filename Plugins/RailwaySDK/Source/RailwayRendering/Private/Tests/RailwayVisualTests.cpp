@@ -1,0 +1,124 @@
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "RailwayVisualCompiler.h"
+#include "RailwayVisualDefinitions.h"
+#include "RenderUnreal/RailwayTrackPreviewActor.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Misc/AutomationTest.h"
+#include "Serialization/ObjectReader.h"
+#include "Serialization/ObjectWriter.h"
+#include "Tests/AutomationEditorCommon.h"
+
+namespace RailwayVisualTests
+{
+template<class T>
+T* Fixture(const TCHAR* Name)
+{
+	T* Asset = NewObject<T>();
+	Asset->DefinitionId = FName(Name);
+	Asset->DisplayName = FText::FromString(Name);
+	Asset->Provenance.bSynthetic = true;
+	return Asset;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayVisualTest, "Railway.Rendering.RR-UE-DEF-01",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayVisualTest::RunTest(const FString&)
+{
+	using namespace Railway::Rendering;
+	using namespace RailwayVisualTests;
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	auto* Actor = World->SpawnActor<ARailwayTrackPreviewActor>();
+	auto* Rail = Fixture<URailwayRailProfileDefinition>(TEXT("SYNTH_RailA"));
+	const auto Profile = SyntheticRailA();
+	Rail->MaterialRegionNames = {TEXT("RunningBand"), TEXT("Steel")};
+	for (size_t Index = 0; Index < Profile.Lods.size(); ++Index)
+	{
+		auto& Lod = Rail->Lods.AddDefaulted_GetRef();
+		Lod.MaxDeviationMeters = Profile.LodMaxDeviation.at(Index);
+		for (const auto& P : Profile.Lods[Index])
+		{
+			auto& V = Lod.Outline.AddDefaulted_GetRef();
+			V.PositionMeters = FVector2D(P.U, P.V);
+			V.Edge = static_cast<ERailwayProfileEdge>(P.Edge);
+			V.MaterialRegion = P.Region;
+		}
+	}
+	auto* Bed = Fixture<URailwayTrackbedDefinition>(TEXT("SYNTH_BedA"));
+	Bed->MaterialRegionNames = {TEXT("Ballast"), TEXT("Shoulder")};
+	const auto Section = SyntheticBedA();
+	for (const auto& P : Section.TopSurface)
+	{
+		auto& V = Bed->TopSurface.AddDefaulted_GetRef();
+		V.PositionMeters = FVector2D(P.W, P.Z);
+		V.Anchor = static_cast<ERailwayCrossSectionAnchor>(P.Anchor);
+		V.Edge = static_cast<ERailwayProfileEdge>(P.Edge);
+		V.MaterialRegion = P.Region;
+	}
+	const TSoftObjectPtr<UStaticMesh> Cube(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+	auto* Sleeper = Fixture<URailwaySleeperDefinition>(TEXT("SYNTH_SleeperA"));
+	Sleeper->Meshes.Add(Cube);
+	Sleeper->NominalLengthMeters = 2;
+	Sleeper->NominalWidthMeters = .22;
+	Sleeper->NominalHeightMeters = .15;
+	auto* Clip = Fixture<URailwayFastenerDefinition>(TEXT("SYNTH_FastenerA"));
+	Clip->Mesh = Cube;
+	Clip->SeatOffsetsMeters.Emplace(.06, 0);
+	auto* Visual = Fixture<URailwayTrackVisualDefinition>(TEXT("SYNTH_TrackVisualA"));
+	Visual->RailProfile = Rail;
+	Visual->Trackbed = Bed;
+	Visual->Sleeper = Sleeper;
+	Visual->Fasteners.Emplace(Clip);
+	Visual->RailInclinationRadians = FMath::Atan(.025);
+	Visual->SeatPadThicknessMeters = .005;
+	Visual->SleeperSpacingMeters = .65;
+
+	URailwayDefinition* Assets[] = {Rail, Sleeper, Clip, Bed, Visual};
+	for (auto* Asset : Assets)
+	{
+		TArray<FText> Errors;
+		const FPrimaryAssetId Id = Asset->GetPrimaryAssetId();
+		TestTrue(TEXT("Stable ID"), Id.IsValid() && Id.PrimaryAssetName == Asset->DefinitionId);
+		FPrimaryAssetTypeInfo Info;
+		TestTrue(Id.ToString(), UAssetManager::Get().GetPrimaryAssetTypeInfo(Id.PrimaryAssetType, Info)
+			&& Info.AssetBaseClassLoaded == Asset->GetClass());
+		TArray<uint8> Bytes;
+		FObjectWriter Writer(Asset, Bytes);
+		auto* Copy = NewObject<URailwayDefinition>(GetTransientPackage(), Asset->GetClass());
+		FObjectReader Reader(Copy, Bytes);
+		TestTrue(TEXT("Archive round trip"), !Writer.IsError() && !Reader.IsError()
+			&& Copy->GetPrimaryAssetId() == Id && Copy->Validate(Errors));
+		for (const FText& Error : Errors) AddError(Error.ToString());
+		for (TFieldIterator<FProperty> Field(Asset->GetClass()); Field; ++Field)
+			if (Field->HasAnyPropertyFlags(CPF_Edit))
+				TestTrue(Field->GetName(), Field->Identical_InContainer(Asset, Copy));
+		Copy->DefinitionId = NAME_None;
+		TestFalse(TEXT("Reject empty ID"), Copy->Validate(Errors));
+	}
+	FRenderReport Report;
+	FRailwayResolvedVisualAssets Resolved;
+	const auto Result = CompileTrackVisual(Visual, {1, .014, 1.05}, Report, Resolved);
+	for (const auto& Issue : Report.Issues)
+		if (Issue.Severity == ERenderIssueSeverity::Error) AddError(UTF8_TO_TCHAR(Issue.Field.c_str()));
+	if (!TestTrue(TEXT("Complete snapshot"), Result && Result->Rail && Result->Trackbed &&
+		Result->Sleepers && Result->Fasteners.size() == 1)) return false;
+	TestTrue(TEXT("Python gauge anchor"), FMath::Abs(Result->Rail->OriginLateral - .5246578112796781) < 1e-12);
+	Actor->Visual = Visual;
+	Actor->Regenerate();
+	TestTrue(Actor->Status, Actor->Render->GetState() == ERailwayRenderState::Ready && Actor->Status.Contains(TEXT("compiled")));
+	Actor->Preset = ERailwayPreviewPreset::GaugeVariants;
+	Actor->Regenerate();
+	TestTrue(TEXT("Width mismatch retains geometry"), Actor->Render->GetState() == ERailwayRenderState::Error &&
+		Actor->Render->GetLastError().Contains(TEXT("RailWidthMismatch")) && !Actor->Render->GetChunks().IsEmpty());
+	Visual->RailProfile.Reset();
+	Actor->Regenerate();
+	TestTrue(Actor->Status, Actor->Render->GetState() == ERailwayRenderState::Error && Actor->Status.Contains(TEXT("RailProfile")));
+	Actor->Visual.Reset();
+	Actor->Regenerate();
+	TestTrue(TEXT("Legacy preview restored"), Actor->Render->GetState() == ERailwayRenderState::Ready);
+	return true;
+}
+#endif

@@ -1,6 +1,6 @@
 # RailwayRendering — data definitions
 
-Status: Build 004.1 specification (proposed, pending owner approval). Class names are proposals that the implementation in 004.3 should use unless the owner renames them. No class described here exists yet. Existing classes are marked **existing**.
+Build 004.3 implements the five classes below. See [owner approvals](DECISIONS.md) and [editor instructions](EDITOR_QUICKSTART.md).
 
 ## 1. Placement and layering (RR-D12)
 
@@ -11,7 +11,7 @@ Status: Build 004.1 specification (proposed, pending owner approval). Class name
 | Compiled immutable snapshot (generation input) | **RailwayRendering** `RenderGeometry/` | `FCompiledTrackVisual` |
 | Geometric validation (polygon simplicity, gauge face, LOD deviation) | **RailwayRendering** compiler; editor validator in **RailwayRenderingEditor** | diagnostics with field paths |
 
-RailwayDefinitions must not depend on RailwayRendering (no cycle). Its `ValidateFields` performs load-free field checks only (finite values, counts, ranges, non-empty references). Geometry-dependent checks run in the RailwayRendering profile compiler at generation time and in an editor data validator (`UEditorValidatorBase` subclass in RailwayRenderingEditor, 004.3), both reported by the editor's asset validation (`UEditorValidatorSubsystem`: Validate Assets, on save). The validator requires the DataValidation plugin as a dependency in `RailwaySDK.uplugin` (project-format change, owner approval in 004.3). Visual definitions also reserve a field in `FTrackVisualRange` for future joint/weld data consumed from RailwayTrack (RR-O11).
+RailwayDefinitions must not depend on RailwayRendering (no cycle). Its `ValidateFields` performs load-free field checks only (finite values, counts, ranges, non-empty references). Geometry-dependent checks run in the RailwayRendering profile compiler at generation time and in an editor data validator (`UEditorValidatorBase` subclass in RailwayRenderingEditor, 004.3), both reported by the editor's asset validation (`UEditorValidatorSubsystem`: Validate Assets, on save). The validator requires the DataValidation plugin as a dependency in `RailwaySDK.uplugin` (project-format change, approved in 004.3). Visual definitions also reserve a field in `FTrackVisualRange` for future joint/weld data consumed from RailwayTrack (RR-O11).
 
 Reflected fields follow the Build 002 contract: SI units in field names, metres, radians, `double`, `FText` for display names. Every non-synthetic dataset carries provenance.
 
@@ -155,7 +155,7 @@ Supported concepts: ballast bed with shoulders and slopes (track-attached should
 
 ### 7.1 Link from the existing track definition (owner decision RR-O02)
 
-**Existing** `URailwayTrackDefinition` holds `FName TrackType, RailProfile, SleeperType, Superstructure` (metadata). Proposed additive field (no schema break, existing assets load with a null reference):
+**Existing** `URailwayTrackDefinition` holds `FName TrackType, RailProfile, SleeperType, Superstructure` (metadata). Additive field (no schema break, existing assets load with a null reference):
 
 ```cpp
 UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Track")
@@ -166,7 +166,7 @@ TSoftObjectPtr<URailwayTrackVisualDefinition> VisualDefinition;
 
 ### 7.2 Registration
 
-Add five primary asset types to the development host's `Config/DefaultGame.ini` under `/Game/Railway`, as Build 002 did for its nine types. This is a project-format change and needs owner approval in 004.3 (RR-O03).
+Add five primary asset types to the development host's `Config/DefaultGame.ini` under `/Game/Railway`, as Build 002 did for its nine types. This is a project-format change and was approved in 004.3 (RR-O03).
 
 ## 8. Determinism of variants and future visual ranges
 
@@ -196,4 +196,4 @@ The adapter fills these from the UE assets on the game thread (meters stay meter
 
 `ERailwayPreviewPreset` generates `FRailwayAlignmentData` in C++, all values synthetic and labelled as such: `Straight100m`, `Curve1km` (straight–clothoid–arc–clothoid–straight), `SynthR60` (the Python reference fixture SYNTH-R60: 290 m, R = 60/120 m arcs, 2.5 %/−1.5 % grades, 55 mm cant; this is **not** RailwayTrack's J1 fixture, which is 370 m with R = 200 m), `Mixed10km`, `Long50km`, `Long100km` (benchmark scenes), `GradeAndCant` (crest/sag with cant ramps both signs), `Gauge` variants (synthetic 0.75/1.0/1.435/1.668 m nominal gauges with synthetic e and d_G for visual comparison only). The synthetic rail profile `SYNTH_RailA` and trackbed `SYNTH_BedA` reproduce the Python reference so C++ and Python fixtures agree.
 
-**Where synthetic meshes come from.** The RailwaySDK plugin has `CanContainContent: false`, so it ships no `.uasset` files. Synthetic sleepers and fasteners are built in C++ at startup as transient `UStaticMesh` objects from `FMeshDescription` (boxes and simple prisms with `SYNTH_` names), using the same fast-build path as rail chunks. Tests may alternatively use engine BasicShapes (`/Engine/BasicShapes/Cube`). Adding plugin content would be a project-format change requiring owner approval.
+**Synthetic test assets.** The plugin keeps `CanContainContent: false`. RR-UE-DEF-01 constructs five transient definitions and uses the Engine BasicShapes Cube for the sleeper and fastener. The synthetic sleeper measures 2 × 0.22 × 0.15 m with 0.65 m spacing. The clip offset of 0.06 m is a test choice. See [import](PROFILE_IMPORT.md) for a profile example. No dimensions represent a real railway.

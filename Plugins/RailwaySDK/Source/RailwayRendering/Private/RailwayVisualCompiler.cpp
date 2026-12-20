@@ -1,0 +1,249 @@
+#include "RailwayVisualCompiler.h"
+
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+#include <bit>
+
+Railway::Rendering::FRailProfileDesc DescribeRailProfile(const URailwayRailProfileDefinition& Profile)
+{
+	Railway::Rendering::FRailProfileDesc Result;
+	Result.Id = TCHAR_TO_UTF8(*Profile.DefinitionId.ToString());
+	Result.RegionCount = static_cast<uint16>(Profile.MaterialRegionNames.Num());
+	for (FName Name : Profile.MaterialRegionNames)
+		Result.Regions.emplace_back(TCHAR_TO_UTF8(*Name.ToString()));
+	Result.bSynthetic = Profile.Provenance.bSynthetic;
+	Result.Source = TCHAR_TO_UTF8(*Profile.Provenance.Source);
+	Result.License = TCHAR_TO_UTF8(*Profile.Provenance.License);
+	Result.Validity = TCHAR_TO_UTF8(*Profile.Provenance.ValidityRange);
+	Result.Notes = TCHAR_TO_UTF8(*Profile.Provenance.Notes);
+	for (const auto& Lod : Profile.Lods)
+	{
+		auto& Outline = Result.Lods.emplace_back();
+		Result.LodMaxDeviation.push_back(Lod.MaxDeviationMeters);
+		for (const auto& Point : Lod.Outline)
+			Outline.push_back({Point.PositionMeters.X, Point.PositionMeters.Y,
+				static_cast<Railway::Rendering::EProfileEdge>(Point.Edge), Point.MaterialRegion});
+	}
+	return Result;
+}
+
+Railway::Rendering::FTrackbedSectionDesc DescribeTrackbed(const URailwayTrackbedDefinition& Bed)
+{
+	Railway::Rendering::FTrackbedSectionDesc Result;
+	Result.bSleeperBottomDatum = Bed.Datum == ERailwayTrackbedDatum::SleeperBottom;
+	Result.TileAlong = Bed.TileLengthAlongMeters;
+	Result.TileAcross = Bed.TileLengthAcrossMeters;
+	Result.RegionCount = static_cast<uint16>(Bed.MaterialRegionNames.Num());
+	for (const auto& Point : Bed.TopSurface)
+		Result.TopSurface.push_back({Point.PositionMeters.X, Point.PositionMeters.Y,
+			static_cast<Railway::Rendering::EAnchor>(Point.Anchor), static_cast<Railway::Rendering::EProfileEdge>(Point.Edge), Point.MaterialRegion});
+	return Result;
+}
+
+namespace
+{
+// Hash scalar values individually so padding and allocation addresses never participate.
+struct FVisualHash
+{
+	uint64 Value = 14695981039346656037ull;
+
+	template<class... T>
+	void Add(T... Values)
+	{
+		auto Scalar = [this](auto X)
+		{
+			for (auto Byte : std::bit_cast<std::array<uint8, sizeof(X)>>(X))
+				Value = (Value ^ Byte) * 1099511628211ull;
+		};
+		(Scalar(Values), ...);
+	}
+
+	void Section(const Railway::Rendering::FCompiledSection& S)
+	{
+		Add(S.bClosed, S.Perimeter, S.MaxRadius, S.Area, S.Ring.size());
+		for (const auto& P : S.Ring)
+			Add(P.ProfileVertex, P.W, P.Z, P.NU, P.NV, P.DU, P.DV, P.Perimeter, P.Region, P.Anchor);
+		Add(S.Strips.size());
+		for (const auto& E : S.Strips)
+			Add(E.Out, E.In, E.Region);
+		Add(S.CapTriangles.size());
+		for (const auto& T : S.CapTriangles)
+			Add(T[0], T[1], T[2]);
+	}
+
+	void Instance(const Railway::Rendering::FInstanceAssetDesc& I)
+	{
+		Add(I.AssetSlot);
+		for (double X : I.AnchorOffset) Add(X);
+		for (double X : I.AssetToTrack) Add(X);
+	}
+
+	uint64 Compute(const Railway::Rendering::FCompiledTrackVisual& V)
+	{
+		const auto& S = V.Settings;
+		Add(V.Gauge.Gauge, V.Gauge.MeasurementDepth, V.Gauge.CantReferenceWidth,
+			S.PositionScale, S.MaxStationsPerChunk, S.RailWidthWarn, S.RailWidthError,
+			S.Chunks.TargetLength, S.Chunks.SnapDistance, S.Chunks.OriginGrid, S.Chunks.MaxVerticesPerChunk, S.Lods.size());
+		for (const auto& L : S.Lods)
+			Add(L.ChordError, L.FrameAngle, L.MaxSpacing, L.MinSpacing, L.MaxDepth);
+		Add(V.Rail->OriginLateral, V.Rail->SeatDepth, V.Rail->FootCentreLateral, V.Rail->Lods.size());
+		for (const auto& L : V.Rail->Lods) Section(L);
+		Add(V.Trackbed.has_value(), V.Sleepers.has_value());
+		if (V.Trackbed) Section(*V.Trackbed);
+		if (V.Sleepers)
+		{
+			Add(V.Sleepers->Spacing, V.Sleepers->GridOffset, V.Sleepers->Height, V.Sleepers->Seed, V.Sleepers->Variants.size());
+			for (const auto& I : V.Sleepers->Variants) Instance(I);
+		}
+		Add(V.Fasteners.size());
+		for (const auto& F : V.Fasteners)
+		{
+			Instance(F.Asset);
+			Add(F.bMirrorLeft, F.SeatOffsets.size());
+			for (const auto& P : F.SeatOffsets) Add(P[0], P[1]);
+		}
+		return Value;
+	}
+};
+
+struct FVisualResolver
+{
+	Railway::Rendering::FRenderReport& Report;
+	FRailwayResolvedVisualAssets Assets;
+
+	void Error(const FString& Field)
+	{
+		Report.Issues.push_back({Railway::Rendering::ERenderIssueSeverity::Error, Railway::Rendering::ERenderIssueCode::InvalidSettings, 0, 0, 0, TCHAR_TO_UTF8(*Field)});
+	}
+
+	template<class T>
+	bool Validate(const T* Definition, const FString& Path)
+	{
+		if (!IsValid(Definition))
+		{
+			Error(Path + TEXT(" missing or unresolved"));
+			return false;
+		}
+		TArray<FText> Errors;
+		Definition->Validate(Errors);
+		for (const auto& Message : Errors)
+			Error(Path + TEXT(".") + Message.ToString());
+		if (Definition->Provenance.bSynthetic)
+		{
+			static TSet<FName> Logged;
+			if (!Logged.Contains(Definition->DefinitionId))
+			{
+				Logged.Add(Definition->DefinitionId);
+				UE_LOG(LogTemp, Display, TEXT("RailwayRendering synthetic definition %s"), *Definition->DefinitionId.ToString());
+			}
+		}
+		return Errors.IsEmpty();
+	}
+
+	void Material(const TSoftObjectPtr<UMaterialInterface>& Ref, const FString& Field)
+	{
+		auto* Loaded = Ref.LoadSynchronous();
+		if (!Ref.IsNull() && !Loaded) Error(Field + TEXT(" unresolved"));
+		Assets.Materials.Add(Loaded);
+	}
+
+	Railway::Rendering::FInstanceAssetDesc Instance(const TSoftObjectPtr<UStaticMesh>& Ref, FVector Anchor, FRotator Rotation, const FString& Field)
+	{
+		auto* Mesh = Ref.LoadSynchronous();
+		if (!Mesh) Error(Field + TEXT(" unresolved"));
+		const auto Q = Rotation.Quaternion();
+		return {static_cast<uint32>(Assets.Meshes.Add(Mesh)), {Anchor.X, Anchor.Y, Anchor.Z}, {Q.X, Q.Y, Q.Z, Q.W}};
+	}
+};
+}
+
+Railway::Rendering::FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTrackVisualDefinition* Visual, const Railway::Rendering::FGaugeParams& Gauge,
+	Railway::Rendering::FRenderReport& OutReport, FRailwayResolvedVisualAssets& OutAssets)
+{
+	check(IsInGameThread());
+	OutAssets = {};
+	OutReport = {};
+	FVisualResolver Resolver{OutReport, {}};
+	if (!Resolver.Validate(Visual, TEXT("Visual"))) return {};
+	const auto* Profile = Visual->RailProfile.LoadSynchronous();
+	if (!Resolver.Validate(Profile, TEXT("RailProfile"))) return {};
+	auto Result = std::make_shared<Railway::Rendering::FCompiledTrackVisual>();
+	Result->Gauge = Gauge;
+	const auto& Input = Visual->RenderSettings;
+	auto& Settings = Result->Settings;
+	Settings.Chunks = {Input.ChunkTargetLength, Input.ChunkSnapDistance, Input.ChunkOriginGrid,
+		static_cast<uint32>(Input.MaxVerticesPerChunk)};
+	Settings.MaxStationsPerChunk = Input.MaxStationsPerChunk;
+	Settings.PositionScale = 100;
+	Settings.RailWidthWarn = Visual->MaxRailWidthMismatchMeters;
+	Settings.RailWidthError = Visual->MaxRailWidthErrorMeters;
+	Settings.Lods.clear();
+	std::vector<double> Tolerances;
+	for (const auto& L : Input.Lods)
+	{
+		Tolerances.push_back(L.ChordErrorMeters);
+		Settings.Lods.push_back({L.ChordErrorMeters, FMath::DegreesToRadians(L.FrameAngleDegrees),
+			L.MaxSpacingMeters, L.MinSpacingMeters, L.MaxDepth});
+	}
+	const Railway::Rendering::FRailInstallDesc Install{Visual->RailInclinationRadians, Visual->SeatPadThicknessMeters,
+		Settings.RailWidthWarn, Settings.RailWidthError};
+	if (Railway::Rendering::CompileRailProfile(DescribeRailProfile(*Profile), Install, Gauge, Tolerances, Result->Rail.emplace(), OutReport)
+		!= Railway::Rendering::ERenderStatus::Ok) return {};
+
+	for (const auto& Pair : Visual->RailMaterials)
+		if (!Profile->MaterialRegionNames.Contains(Pair.Key) || Pair.Value.IsNull())
+			Resolver.Error(TEXT("RailMaterials invalid region or reference ") + Pair.Key.ToString());
+	for (FName Name : Profile->MaterialRegionNames)
+		Resolver.Material(Visual->RailMaterials.FindRef(Name), TEXT("RailMaterials.") + Name.ToString());
+
+	const auto* Sleeper = Visual->Sleeper.LoadSynchronous();
+	if (!Visual->Sleeper.IsNull())
+	{
+		if (!Resolver.Validate(Sleeper, TEXT("Sleeper"))) return {};
+		auto& Layout = Result->Sleepers.emplace();
+		Layout.Height = Sleeper->NominalHeightMeters;
+		Layout.Spacing = Visual->SleeperSpacingMeters;
+		Layout.GridOffset = Visual->SleeperGridOffsetMeters;
+		for (int32 I = 0; I < Sleeper->Meshes.Num(); ++I)
+			Layout.Variants.push_back(Resolver.Instance(Sleeper->Meshes[I], Sleeper->AnchorOffsetMeters,
+				Sleeper->AssetToTrackRotation, FString::Printf(TEXT("Sleeper.Meshes[%d]"), I)));
+		for (int32 I = 0; I < Visual->Fasteners.Num(); ++I)
+		{
+			const auto* Clip = Visual->Fasteners[I].LoadSynchronous();
+			const FString Path = FString::Printf(TEXT("Fasteners[%d]"), I);
+			if (!Resolver.Validate(Clip, Path)) return {};
+			const auto Instance = Resolver.Instance(Clip->Mesh, Clip->AnchorOffsetMeters, Clip->AssetToTrackRotation, Path + TEXT(".Mesh"));
+			if (Sleeper->bIncludesFasteners) continue;
+			auto& Fastener = Result->Fasteners.emplace_back();
+			Fastener.Asset = Instance;
+			Fastener.bMirrorLeft = Clip->bMirrorForLeftRail;
+			for (const auto& P : Clip->SeatOffsetsMeters)
+				Fastener.SeatOffsets.push_back({P.X, P.Y});
+		}
+	}
+	if (!Visual->Trackbed.IsNull())
+	{
+		const auto* Bed = Visual->Trackbed.LoadSynchronous();
+		if (!Resolver.Validate(Bed, TEXT("Trackbed"))) return {};
+		if (!Sleeper && Bed->Datum == ERailwayTrackbedDatum::SleeperBottom)
+		{
+			Resolver.Error(TEXT("Trackbed.Datum SleeperBottom requires Sleeper"));
+			return {};
+		}
+		if (Railway::Rendering::CompileTrackbed(DescribeTrackbed(*Bed), Result->Rail->SeatDepth, Sleeper ? Sleeper->NominalHeightMeters : 0,
+			Result->Trackbed.emplace(), OutReport) != Railway::Rendering::ERenderStatus::Ok) return {};
+		for (int32 I = 0; I < Bed->MaterialRegionNames.Num(); ++I)
+		{
+			if (Bed->Materials.IsEmpty()) Resolver.Assets.Materials.Add(nullptr);
+			else Resolver.Material(Bed->Materials[I], FString::Printf(TEXT("Trackbed.Materials[%d]"), I));
+		}
+	}
+	if (Sleeper) Resolver.Material(Sleeper->MaterialOverride, TEXT("Sleeper.MaterialOverride"));
+	// RR-D07 retains usable geometry for a width error. Consumers must inspect the report.
+	for (const auto& Issue : OutReport.Issues)
+		if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Error && Issue.Code != Railway::Rendering::ERenderIssueCode::RailWidthMismatch)
+			return {};
+	Result->ContentHash = FVisualHash{}.Compute(*Result);
+	OutAssets = MoveTemp(Resolver.Assets);
+	return Result;
+}

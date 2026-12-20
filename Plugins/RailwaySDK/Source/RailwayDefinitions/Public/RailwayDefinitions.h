@@ -5,6 +5,7 @@
 #include "RailwayDefinitions.generated.h"
 
 class UStaticMesh;
+class URailwayTrackVisualDefinition;
 
 /** Shared identity and schema for reusable railway assets. */
 UCLASS(Abstract, BlueprintType)
@@ -89,6 +90,9 @@ class RAILWAYDEFINITIONS_API URailwayTrackDefinition : public URailwayDefinition
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Track")
 	FName TrackType;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Track")
+	TSoftObjectPtr<URailwayTrackVisualDefinition> VisualDefinition;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Track")
 	FName RailProfile;

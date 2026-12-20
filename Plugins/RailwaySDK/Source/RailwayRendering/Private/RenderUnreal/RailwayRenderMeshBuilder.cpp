@@ -96,7 +96,7 @@ bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArr
 }
 
 UStaticMesh* BuildTransientStaticMesh(UObject* Outer, TConstArrayView<const FMeshDescription*> Lods,
-	TConstArrayView<UMaterialInterface*> Materials, const FRailwayTrackRenderSettings&, TArray<FText>& OutErrors)
+	TConstArrayView<UMaterialInterface*> Materials, const FRailwayPreviewSampling&, TArray<FText>& OutErrors)
 {
 	check(IsInGameThread());
 	if (!Outer || Lods.Num() != 1 || !Lods[0] || !Lods[0]->Triangles().Num() || Materials.Num() != 1 || !Materials[0])
