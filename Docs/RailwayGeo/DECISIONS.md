@@ -1,0 +1,58 @@
+# RailwayGeo — decision register
+
+Status legend (same as RailwayRendering): **Proposed binding** — implemented as written once the owner approves Build 005.1; changing it later needs an architecture review. **Recommendation** — default; may change by a measured spike in the named sub-build, recorded in BUILDLOG. **Open** — owner/data decision needed by the stated time. No entry is approved yet.
+
+## Decisions
+
+| ID | Topic | Status | Decision | Needed by |
+|---|---|---|---|---|
+| GEO-D01 | Route frame from geography | Proposed binding | Local TM at the geographic origin (grid north = true north at origin) rotated by heading; Z = H − H0 in the route vertical CRS; no ENU/UTM/UE equivalence | 005.3 |
+| GEO-D02 | Route projection scale | Proposed binding (default open: GEO-O07) | `RouteProjectionScaleMode` {Ellipsoid, GroundAtOrigin}; K0 = 1 + h0_ell/R_G (R_G = √(M0·N0)) computed once, stored in `RouteProjectionScaleFactor`, locked with the origin group, never recomputed on load; refused without geoid model unless user accepts a recorded approximation; migrated routes = Ellipsoid | 005.2 |
+| GEO-D03 | Module structure | Proposed binding | `RailwayGeo` (Runtime: GeoCore + GeoUnreal), `RailwayGeoImport` (UncookedOnly), `RailwayGeoEditor` (Editor), Cesium as separate plugin; suggested sub-areas are folders, not modules | 005.2 |
+| GEO-D04 | Independence | Proposed binding | RailwayTrack/Rendering/Physics never depend on RailwayGeo; no cycles | 005.2 |
+| GEO-D05 | Vertical model | Proposed binding | separate horizontal/vertical CRS, `EHeightKind`, one route vertical CRS, conversions recorded | 005.2 |
+| GEO-D06 | No silent assumptions | Proposed binding | unknown CRS/vertical CRS refused or user-assigned; null transforms only by registry or explicit acceptance with accuracy | 005.3 |
+| GEO-D07 | Runtime math | Proposed binding | own validated GeoCore at runtime; PROJ only uncooked | 005.2 |
+| GEO-D08 | Readers | Recommendation | own readers for KML/GeoJSON/GPX/CSV/ASC/XYZ/LAS; library for GeoTIFF (GEO-O04) and LAZ (GEO-O05) | 005.4–005.6 |
+| GEO-D09 | Origin rebasing | Proposed binding | no world origin rebasing; LWC + the RailwayTrack `RouteToWorld` translation | 005.2 |
+| GEO-D10 | Height access for tools | Recommendation (interface location: GEO-O06) | engine-free `IHeightField` in route frame with immutable snapshots (`SnapshotId`); terrain never writes track data | 005.5 |
+| GEO-D11 | Geodata authority | Proposed binding | KML/DGM/LiDAR are references; never auto-converted into or overriding RailwayTrack geometry/gradient | all |
+| GEO-D12 | Asset set | Proposed binding, owner approval (GEO-O01/O02) | GeoDefinition schema 2 (custom version, Legacy* text, exact-EPSG-only migration) + editor-only `URailwayGeoSourceDefinition` + cooked `URailwayTerrainDefinition` (→ Geo, one-way); CRS, tiles, point clouds, import settings as structs | 005.2 |
+| GEO-D13 | Provenance | Proposed binding | mandatory provenance/licence per source; data files outside Content with hash manifest; no geodata committed | 005.4 |
+| GEO-D14 | Cesium | Proposed binding | optional separate plugin; never required; background only | 005.9 |
+| GEO-D15 | Epic GeoReferencing | Recommendation | optional interop and possible PROJ supplier for uncooked code; never authority | 005.3 |
+| GEO-D16 | Web Mercator | Proposed binding | display/map tiles only; never metric authority | 006 |
+| GEO-D17 | Terrain tiling | Proposed binding | route-frame grids, integer sample indices, half-open ownership + shared border, nested levels ×4, content hashes; data tiles separate from ≤ 129² render sections whose quad count divides the tile edge (102 quads for 1020-quad tiles) | 005.5 |
+| GEO-D18 | Landscape | Recommendation | 4081² blocks (8161² only after GEO-PB-07), Location = centre, one Location.Z/Scale.Z per seam group, LOD0-identical borders (normals/LOD not shared), NoData refused by default, generated + conformance edit layers; editor-only creation | 005.7 |
+| GEO-D19 | Sample convention | Proposed binding | explicit PixelIsArea/PixelIsPoint handling, logged; misread is a test failure | 005.5 |
+| GEO-D20 | Determinism | Proposed binding | fixed-order reductions, no time-dependent ordering; same-platform reproducible; cross-platform tolerances per quantity (≤ 1e-7 m geographic/ECEF, ≤ 1e-8 m route XY); no bitwise promise | all |
+| GEO-D21 | Route placement | Proposed binding | one rigid `RouteToWorld` per route shared by RailwayTrack, RailwayRendering and RailwayGeo; validator in RailwayGeoEditor; no offset in GeoDefinition | 005.2 |
+| GEO-D22 | Tile edge | Proposed binding | 1020 m × 4^L (L0 = 4 × 255 quads at 1 m), aligned with Landscape components and WP proxies | 005.5 |
+| GEO-D23 | Track corridor conformance | Recommendation | generated conformance edit layer under the trackbed footprint; no RailwayRendering change | 005.7 |
+| GEO-D24 | Seam identity | Proposed binding | border samples written once (data-level identity); queries use one owning tile | 005.5 |
+
+Details (specifying sections): D01/D02 → [COORDINATE_SYSTEMS §4](COORDINATE_SYSTEMS.md), [MATHEMATICS §5](MATHEMATICS.md) · D03/D04 → [ARCHITECTURE §3](ARCHITECTURE.md) · D05/D06 → [VERTICAL_DATUMS](VERTICAL_DATUMS.md) · D07/D08 → [THIRD_PARTY_DEPENDENCIES §2](THIRD_PARTY_DEPENDENCIES.md) · D09/D21 → [COORDINATE_SYSTEMS §5](COORDINATE_SYSTEMS.md), [EDITOR_INTEGRATION §1](EDITOR_INTEGRATION.md) · D10 → [API_SPECIFICATION §4, §9](API_SPECIFICATION.md) · D11 → [GEO_DATA_IMPORT](GEO_DATA_IMPORT.md) · D12/D13 → [DATA_DEFINITIONS](DATA_DEFINITIONS.md) · D14 → [CESIUM_INTEGRATION](CESIUM_INTEGRATION.md) · D15 → [UNREAL_INTEGRATION](UNREAL_INTEGRATION.md) · D16 → [MATHEMATICS §11](MATHEMATICS.md) · D17/D22/D24 → [TERRAIN_STREAMING §2, §4](TERRAIN_STREAMING.md), [MATHEMATICS §8](MATHEMATICS.md) · D18/D23 → [TERRAIN_GENERATION §6, §6a](TERRAIN_GENERATION.md), [EDITOR_INTEGRATION §5](EDITOR_INTEGRATION.md) · D19 → [MATHEMATICS §7](MATHEMATICS.md) · D20 → [MATHEMATICS §12](MATHEMATICS.md).
+
+## Open owner questions
+
+| ID | Question | Default if unanswered | Blocking |
+|---|---|---|---|
+| GEO-O01 | Approve `URailwayGeoDefinition` schema 2 and migration (DATA_DEFINITIONS §3)? | none — blocks 005.2 | **yes** |
+| GEO-O02 | Approve two new primary asset types (`RailwayGeoSourceDefinition` editor-only, `RailwayTerrainDefinition`), the cooked data container `URailwayTerrainDataAsset`, their DefaultGame.ini scan rules and the optional `Terrain` field on `URailwayRouteDefinition`? | none — blocks 005.2 | **yes** |
+| GEO-O03 | PROJ supply for the uncooked module: A) engine GeoReferencing's PROJ 9.1.1, B) own pinned PROJ via vcpkg | A for 005.3 prototype, revisit before 005.10 | blocks 005.3 |
+| GEO-O04 | GeoTIFF: A) libtiff (engine) + libgeotiff, B) GDAL CLI external converter only | A | blocks 005.5 |
+| GEO-O05 | LAZ: laz-perf (Apache-2.0) vs LASzip (Apache-2.0) | laz-perf | blocks 005.6 |
+| GEO-O06 | Put `IRailwayHeightField` into RailwayCore (public interface change)? | keep in RailwayGeo (RailwayCore owner recommends "no") | no |
+| GEO-O07 | Default projection scale for new routes: GroundAtOrigin or Ellipsoid | GroundAtOrigin | no |
+| GEO-O08 | Accept documented route TM scale error for long east-west routes (123 ppm at 100 km) or require origin placement rules | documented + wizard warning above 50 ppm | no |
+| GEO-O09 | Who owns the per-frame game-thread streaming budget shared by track and terrain (shared RailwayCore scheduler contract vs host configuration)? Code sharing optional. | decide before 005.8 | blocks 005.8 |
+| GEO-O10 | Where may licensed geodata live for tests (never in this public repo)? e.g. owner-local data root, private LFS repo | owner-local data root | blocks 005.10 |
+| GEO-O11 | Licence review of third-party notices for editor distribution of the SDK | before first integration | blocks 005.3 integration |
+| GEO-O12 | Start 005.9 Cesium when Cesium supports UE 5.9? | defer | no |
+| GEO-O13 | Clarify LVermGeo point-cloud licence/fee before use | do not use | blocks real data in 005.6/005.10 |
+| GEO-O14 | Confirm renumbering: Build 005 = RailwayGeo, 006 = RailwayMap; track editor moves later | as assigned in the 005.1 brief | no |
+| GEO-O15 | Confirm terrain band defaults (TERRAIN_STREAMING §1) for the HSB project | defaults | no |
+| GEO-O16 | When do RailwayRendering's baked World Partition track chunks (RR-O07) land relative to 005.8? Long routes need both. | before 005.8 | no |
+| GEO-O17 | Approve the route placement contract GEO-D21 (no independent moving/rotating of a georeferenced track host) with `ARailwayRouteAnchor` as the owner of `RouteToWorld` ([EDITOR_INTEGRATION §1](EDITOR_INTEGRATION.md)); the association of track hosts with an anchor is a later, separate change request to RailwayTrack/RailwayRendering | approve | **yes** (integration contract) |
+
+Critical/High review findings were fixed in the documents; the contracts they depend on still need owner approval and are blocking owner decisions: GEO-O01/O02 (definition contract, incl. DEF-REV-1…7, CORE-REV-2, QA-REV-3), GEO-O17 (placement contract, incl. TRK-REV-1, REN-REV-1, EDT-REV-1). See [REVIEWS/BUILD005_01_REVIEW.md](REVIEWS/BUILD005_01_REVIEW.md).
