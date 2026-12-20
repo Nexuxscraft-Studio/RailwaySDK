@@ -100,7 +100,7 @@ bool FRailwayImportFixture::RunTest(const FString&)
 			Box->bAutomated = true;
 			Box->bSave = true;
 			TArray<UAssetImportTask*> Batch{Box};
-			FAssetToolsModule::Get().ImportAssetTasks(Batch);
+			FAssetToolsModule::GetModule().Get().ImportAssetTasks(Batch);
 			for (auto* Item : Box->GetObjects())
 				if (auto* Result = Cast<UStaticMesh>(Item)) return Result;
 			return nullptr;

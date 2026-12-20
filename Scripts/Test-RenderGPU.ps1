@@ -21,7 +21,7 @@ if ($Instances -or $ImportInstances) {
         $Cases = @($Filter)
     }
 }
-& $Editor @Extra "$Root/RailwaySDK.uproject" /Engine/Maps/Entry -unattended -nop4 -nosound -NoSplash -windowed -ResX=1280 -ResY=720 `
+& $Editor "$Root/RailwaySDK.uproject" /Engine/Maps/Entry @Extra -unattended -nop4 -nosound -NoSplash -windowed -ResX=1280 -ResY=720 `
     -culture=en "-ModelContextProtocolPort=$Port" '-LogCmds=LogAutomationTest Log' `
     "-ExecCmds=Automation RunTests $Filter;Quit" '-TestExit=Automation Test Queue Empty' `
     "-ReportExportPath=$Report" "-abslog=$Report/Editor.log" -stdout

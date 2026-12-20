@@ -21,3 +21,21 @@ python -B Scripts/GenerateSyntheticRail.py . --instances
 ```
 
 The import creates test packages under /Game/Railway/Test. Use an empty test directory. Inspect Saved/RailwayGPU and the RailwayInstances records in Report/RailwayGPU-*/Editor.log. PT-02 measures placement. PT-03 covers mesh finalization, component construction and instance upload submission, excluding placement. Component resource size is an engine estimate, excluding shared assets. A valid Nanite resource alone does not establish that the GPU rendered its clusters.
+
+## Validation on 2026-12-20
+
+- Both Python references passed. MSVC C++20 TrackCore reported zero failures and RenderCore passed. RR-S-SLEEPER-01..03 covered 1,000 seed-4001 partitions on metre gauge with random, grid and round-trip cuts. Each yielded the same ordered 447 placements. Frame and seat checks used 0.750, 1.000, 1.435 and 1.668 m gauge. The standalone source switch uses a seat snapshot. The editor test uses a real glTF conversion.
+- UE 5.9 Win64 Development Editor and Shipping builds passed. Automation with -culture=en passed 62/62 (Core 5, Definitions 10, Track 38, Rendering 9). RR-UE-ISM-01 compared both component classes against core transforms at 0.001 cm. Separate import, GPU capture and PIE passed. The first import launch put options before the project path and found no tests. The corrected runner passes the project first.
+- RR-GPU-03 and RR-VIS-03 run inside RR-GPU-01 with -Instances. Imported synthetic blocks represent the sleeper and fastener. The 100 m straight had 161 sleepers and 644 fasteners at 0.625 m including both ends. The Nanite Triangles image shows the sleeper surfaces. Close views of both rail sources show blocks on the sleeper top adjacent to the foot. The imported rail shows a shading change at the chunk seam. No visible displacement of the seats or gross floating at the crest and sag. Captures also cover arc, clothoid, grade, cant and the 200 m boundary. This is a visual check with synthetic geometry.
+- RailwayQA found no Critical or High defects in its static review. Follow-up changes used batch frame evaluation, retained other chunks on batch failure, applied the override across material slots and added crest/sag views. Resolved mesh grouping remains in the adapter. The preview uses a single visual range.
+
+### Timing and memory
+
+Standalone PT-02 averaged 0.2197 ms over 100 calls for 308 sleepers and 1,232 fasteners (184,800 bytes of instance payload). Editor GPU run below uses the procedural 1 km curve at 0.700 m with five 200 m chunks, 1,429 sleepers, 5,716 fasteners and ten instance components per run. Values are one synchronous rebuild per class, with resource estimates summed over chunks.
+
+| Class | Placement ms per chunk | Finalization ms per chunk in route order | Component bytes |
+|---|---|---|---|
+| ISM | 0.184–0.233 | 3.575, 17.266, 23.240, 17.456, 3.298 | 926,240 |
+| HISM | 0.188–0.221 | 4.828, 17.982, 23.369, 17.827, 3.781 | 1,002,280 |
+
+PT-02 met 0.5 ms on this route. PT-03 missed the editor 4 ms target. Retain ISM by default. Shipping runtime timings and packaged validation **NOT RUN**. GO WITH CONDITIONS for feature review. Defer performance closure to 004.10.
