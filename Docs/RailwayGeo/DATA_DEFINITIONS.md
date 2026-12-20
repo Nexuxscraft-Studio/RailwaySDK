@@ -1,6 +1,6 @@
 # RailwayGeo — data definitions
 
-Status: Build 005.1 specification (proposed, revised after the RailwayDefinitions review DEF-REV-1…27). Changes to RailwayDefinitions need owner approval (GEO-O01, GEO-O02). Conventions follow the Build 002 contract ([ARCHITECTURE.md](../../ARCHITECTURE.md) "Build 002 data contract"): primary asset ID = first class below `URailwayDefinition` + `DefinitionId`; reflected doubles carry SI units in their names (no centimetres in definitions); `Validate` is load-free; `IsDataValid` only resolves soft references. UE serialization behaviours cited here (delta serialization against the CDO, custom versions, `_DEPRECATED` properties) are engine conventions that 005.2 must confirm with load/resave automation tests (GEO-T-DEF-*).
+Status: Build 005.1 specification (proposed, revised after the RailwayDefinitions review DEF-REV-1…27). The owner approved GEO-O01 and GEO-O02 for 005.2. See [migration steps](EDITOR_QUICKSTART.md). Conventions follow the Build 002 contract ([ARCHITECTURE.md](../../ARCHITECTURE.md) "Build 002 data contract"): primary asset ID = first class below `URailwayDefinition` + `DefinitionId`; reflected doubles carry SI units in their names (no centimetres in definitions); `Validate` is load-free; `IsDataValid` only resolves soft references. UE serialization behaviours cited here (delta serialization against the CDO, custom versions, `_DEPRECATED` properties) are engine conventions that 005.2 must confirm with load/resave automation tests (GEO-T-DEF-*).
 
 ## 1. Asset matrix — GEO-D12
 
@@ -39,7 +39,7 @@ USTRUCT(BlueprintType) struct FRailwayCrsReference {
     FString CachedName;             // display only, never parsed
 };
 
-USTRUCT(BlueprintType) struct FRailwayDataProvenance {
+USTRUCT(BlueprintType) struct FRailwayGeoDataProvenance {
     FString Provider, ProductName, SourceUrl;      // SourceUrl must not contain tokens/credentials (validated: no '?token=', no userinfo)
     ERailwayLicenseIdScheme LicenseIdScheme;       // SPDX | Official | Proprietary
     FString LicenseId, LicenseUrl;                 // "CC-BY-4.0" (SPDX), "dl-de/by-2-0" (Official)
@@ -85,7 +85,7 @@ Origin group (all fields that define the route-frame ↔ geography mapping, prot
 
 - A registered custom version `FRailwayDefinitionsCustomVersion` (`FCustomVersionRegistration`, `Ar.UsingCustomVersion` in `URailwayGeoDefinition::Serialize`) identifies the on-disk schema. `PostLoad` reads `GetLinkerCustomVersion`; packages saved before the version exists are schema 1. `SchemaVersion` stays a visible field, but its CDO default is not used for detection (delta serialization would make old assets look new).
 - **Frozen origin-group defaults** (QA-REV-9): delta serialization does not store values equal to the CDO default, so the C++ defaults of every origin-group field and of `bHasGeographicReference`, `bOriginLocked`, `OriginHeightSource` never change after 005.2 ships (`RouteProjectionScaleMode = Ellipsoid`, `RouteProjectionScaleFactor = 1.0`, `bOriginLocked = false`). The wizard sets the GEO-O07 default for new routes explicitly. Changing a default requires a new custom version with an explicit PostLoad fixup. `PostLoad` sets `SchemaVersion = 2` after the in-memory migration. Test GEO-T-DEF-10.
-- Older builds that do not know the newer custom version refuse to load the package instead of loading it half-way and stripping fields on resave. Rule recorded in BUILDLOG when 005.2 lands: no older build may resave route content after schema 2.
+- UE 5.9 rejects a newer version of a registered GUID. An unknown GUID has different behavior. The 005.1 Asset Registry skipped the package, but direct loading produced a warning and returned the object. For persistent uncooked editor saves, GeoDefinition now disables delta serialization for its own Serialize call so even a value equal to the CDO stores SchemaVersion 2. A 005.1 direct validator then rejects the incompatible schema. A registry-wide scan alone cannot enforce this. **Never resave schema-2 route content with an older build.**
 - Base validation gets `virtual int32 GetCurrentSchemaVersion() const` (default 1; GeoDefinition returns 2); `Validate` checks `SchemaVersion == GetCurrentSchemaVersion()`. Other 14 types are unchanged; the existing test that rejects 2 for them keeps passing.
 - Deprecated properties: `CRS` → `CRS_DEPRECATED`, `VerticalDatum` → `VerticalDatum_DEPRECATED` with `UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "..."))`; class names unchanged, so no redirector. `PostLoad` copies them verbatim into `LegacyCrsText`/`LegacyVerticalDatumText` (which are saved) and performs the token mapping in memory.
 - Token mapping in runtime code is limited to exact `EPSG:<int>` strings. Country-specific names (`DHHN2016`, `NHN`, …) are **not** mapped in code: "m ü. NHN" is used for DHHN92 and DHHN2016 alike. An editor-only migration tool in RailwayGeoEditor may offer data-table-driven suggestions; the user confirms (`AssignedByUser`).
@@ -111,7 +111,7 @@ The Build 002 rule "a route requires a geographic origin" becomes "a route requi
 |---|---|---|
 | `Kind` | enum {TerrainRaster, SurfaceRaster, PointCloud, VectorReference, Orthophoto, GeoidGrid} | DGM = TerrainRaster, DOM = SurfaceRaster |
 | `HorizontalCrs`, `VerticalCrs` | `FRailwayCrsReference` | From file, official metadata or user (`AssignedByUser`) |
-| `Provenance` | `FRailwayDataProvenance` | Required |
+| `Provenance` | `FRailwayGeoDataProvenance` | Required |
 | `DataRoot` | FName | Key into per-user editor config (`EditorPerProjectUserSettings`), mapping to a local folder; never cooked, never absolute in the asset |
 | `Files` | `TArray<FRailwayGeoFileEntry>` | Manifest with hashes; files outside `Content/`, not committed |
 | `Settings` | `FInstancedStruct` (Raster/PointCloud/Vector settings by `Kind`) | Only the matching struct type is accepted |
@@ -130,7 +130,7 @@ Primary asset id `RailwayGeoSourceDefinition:<DefinitionId>`. Scan rule (host De
 |---|---|---|---|
 | `Geo` | `TSoftObjectPtr<URailwayGeoDefinition>` | — | Required; the only Geo↔Terrain link |
 | `Sources` | ordered `TArray<FRailwayTerrainSourceUse>`, inside `WITH_EDITORONLY_DATA` | — | `TSoftObjectPtr<URailwayGeoSourceDefinition>` + priority + allowed levels + clip polygon; never cooked (EDITOR_INTEGRATION §12) |
-| `Attributions` | `TArray<FRailwayDataProvenance>` | — | Snapshot written by the generator; cooked; used for credits/map |
+| `Attributions` | `TArray<FRailwayGeoDataProvenance>` | — | Snapshot written by the generator; cooked; used for credits/map |
 | `Corridor` | `FRailwayCorridorSpec` | m | centreline source (reference-line or alignment polyline export), half-widths per band |
 | `Levels` | `TArray<FRailwayTerrainLevel>` | m | cell size, tile samples, band outer distance (`bHas` flags, no zero sentinels) |
 | `TileOriginRouteMeters` | FVector2D (double) | m | grid anchor in route frame |

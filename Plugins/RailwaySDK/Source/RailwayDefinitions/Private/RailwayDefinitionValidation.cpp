@@ -87,7 +87,7 @@ bool URailwayDefinition::Validate(TArray<FText>& Errors) const
 	const FDefinitionChecks Check{Errors};
 	Check.Name(TEXT("DefinitionId"), DefinitionId);
 	Check.Require(!DisplayName.IsEmptyOrWhitespace(), TEXT("DisplayName is required."));
-	Check.Require(SchemaVersion == 1, TEXT("SchemaVersion must be 1."));
+	Check.Require(SchemaVersion == GetCurrentSchemaVersion(), TEXT("Unsupported SchemaVersion."));
 	ValidateFields(Errors);
 	return Errors.IsEmpty();
 }
@@ -110,9 +110,29 @@ EDataValidationResult URailwayDefinition::IsDataValid(FDataValidationContext& Co
 			Errors.Add(FText::FromString(FString::Printf(TEXT("%s cannot resolve %s."), Field, *Reference.ToString())));
 		}
 	};
+	if (const auto* Geo = Cast<URailwayGeoDefinition>(this))
+	{
+		if (Geo->OriginHeightSource == ERailwayOriginHeightSource::Unknown && Geo->ScaleFactorSource == TEXT("schema 1 migration"))
+			Context.AddWarning(FText::FromString(TEXT("Schema 1 migration: confirm CRS, document the origin height and resave explicitly.")));
+		if (Geo->ReferenceProjectedCrs.Resolution == ERailwayCrsResolution::MigratedFromToken)
+			Context.AddWarning(FText::FromString(TEXT("Verify the migrated projected CRS token before import.")));
+	}
 	if (const auto* RouteAsset = Cast<URailwayRouteDefinition>(this))
 	{
 		CheckTarget(RouteAsset->Geo, TEXT("Geo"));
+		CheckTarget(RouteAsset->Terrain, TEXT("Terrain"));
+		if (RouteAsset->Terrain.IsValid() && RouteAsset->Terrain->Geo != RouteAsset->Geo)
+			Errors.Add(FText::FromString(TEXT("Terrain.Geo differs from Route.Geo.")));
+	}
+	if (const auto* Terrain = Cast<URailwayTerrainDefinition>(this))
+	{
+		CheckTarget(Terrain->Geo, TEXT("Geo"));
+		CheckTarget(Terrain->RuntimeData, TEXT("RuntimeData"));
+		for (const auto& Use : Terrain->Sources)
+			CheckTarget(Use.Source, TEXT("Source"));
+		if (Terrain->Geo.IsValid() && Terrain->RuntimeData.IsValid() &&
+			(Terrain->RuntimeData->FormatVersion != 1 || Terrain->RuntimeData->OriginGroupHash != Terrain->Geo->ComputeOriginGroupHash()))
+			Errors.Add(FText::FromString(TEXT("Terrain out of date.")));
 	}
 	if (const auto* Network = Cast<URailwayTrackNetworkDefinition>(this))
 	{
@@ -134,17 +154,6 @@ void URailwayRouteDefinition::ValidateFields(TArray<FText>& Errors) const
 {
 	const FDefinitionChecks Check{Errors};
 	Check.Require(!Geo.IsNull(), TEXT("Geo is required."));
-}
-
-void URailwayGeoDefinition::ValidateFields(TArray<FText>& Errors) const
-{
-	const FDefinitionChecks Check{Errors};
-	Check.Require(FMath::IsFinite(LatitudeDegrees) && FMath::Abs(LatitudeDegrees) <= 90, TEXT("LatitudeDegrees must be in [-90, 90]."));
-	Check.Require(FMath::IsFinite(LongitudeDegrees) && FMath::Abs(LongitudeDegrees) <= 180, TEXT("LongitudeDegrees must be in [-180, 180]."));
-	Check.Require(FMath::IsFinite(ElevationMeters), TEXT("ElevationMeters must be finite."));
-	Check.Require(FMath::IsFinite(HeadingRadians), TEXT("HeadingRadians must be finite."));
-	Check.Require(!CRS.TrimStartAndEnd().IsEmpty(), TEXT("CRS is required."));
-	Check.Require(!VerticalDatum.TrimStartAndEnd().IsEmpty(), TEXT("VerticalDatum is required."));
 }
 
 void URailwayTrackDefinition::ValidateFields(TArray<FText>& Errors) const
