@@ -28,6 +28,8 @@ struct FRailProfileDesc
 struct FRailInstallDesc
 {
     double Inclination = 0, SeatPadThickness = 0, MaxWidthMismatch = .002, MaxWidthError = 0;
+    // Synthetic previews only. Authored alignments always supply their own width.
+    bool bDeriveCantWidth = false;
 };
 struct FSectionVertex
 {

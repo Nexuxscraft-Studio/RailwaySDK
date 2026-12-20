@@ -394,3 +394,7 @@ Branch `feature/build004-05-sleepers-fasteners` from master 43bef69 (004.4 merge
 
 004.5 detail revision — Paired spring fastening with guide plates, bent rods and hex heads replaces the block in the optional synthetic fixture. Editor rebuild, glTF import, GPU captures and PIE passed. One paired assembly per rail gives 322 instances for the 100 m fixture. Earlier performance numbers apply to the block geometry only.
 Spring toe fit correction — Closed a measured 0.61–0.79 mm gap on SYNTH_RailA with zero inclination and no pad. All four toes have contact faces. UE import, GPU and PIE passed. No runtime or seat offset changes.
+
+### Build 004.5 follow-up — profile-dependent cant reference width
+
+Branch fix/build004-05-profile-cant-width from master 27c83b6 after merged PR #23. GaugeVariants and manual override now resolve the installed rail centres before building the preview alignment. Explicit inline widths and all existing tolerances remain unchanged. UE 5.9 Editor and Shipping builds, MSVC RenderCore, 62 automation tests, 16 GPU fixture combinations and PIE passed. Shipping runtime NOT RUN. See [measurements](Docs/RailwayRendering/BUILD004_05_VALIDATION.md).

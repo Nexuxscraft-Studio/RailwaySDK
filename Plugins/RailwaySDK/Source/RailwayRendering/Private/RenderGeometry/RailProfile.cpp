@@ -323,9 +323,10 @@ ERenderStatus CompileRailProfile(const FRailProfileDesc &Rail, const FRailInstal
             Result.SeatDepth =
                 Install.SeatPadThickness - std::min_element(P.begin(), P.end(), [](V A, V B) { return A.Z < B.Z; })->Z;
         }
-        const double Mismatch = std::abs(2 * W0 - Gauge.CantReferenceWidth);
+        const double ReferenceWidth = Install.bDeriveCantWidth ? 2 * Result.OriginLateral : Gauge.CantReferenceWidth;
+        const double Mismatch = std::abs(2 * W0 - ReferenceWidth);
         const double Error =
-            Install.MaxWidthError > 0 ? Install.MaxWidthError : std::max(.010, .01 * Gauge.CantReferenceWidth);
+            Install.MaxWidthError > 0 ? Install.MaxWidthError : std::max(.010, .01 * ReferenceWidth);
         if (Mismatch > Error || Mismatch > Install.MaxWidthMismatch)
             R.Issues.push_back({Mismatch > Error ? ERenderIssueSeverity::Error : ERenderIssueSeverity::Warning,
                                 Code::RailWidthMismatch, 0, Mismatch,

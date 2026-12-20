@@ -173,8 +173,9 @@ ERenderStatus CompileRailMesh(const FRailMeshDesc &M, const FRailInstallDesc &In
 		return Fail(EMeshCode::NoGaugeFaceAtMeasurementDepth);
 	Result.OriginLateral = Gauge.Gauge / 2 - Face;
 	Result.SeatDepth = -Result.InclinedBoxMin[1] + Install.SeatPadThickness;
+	const double ReferenceWidth = Install.bDeriveCantWidth ? 2 * Result.OriginLateral : Gauge.CantReferenceWidth;
 	double Head = -Inf;
-	const double Target = Gauge.CantReferenceWidth / 2 - Result.OriginLateral;
+	const double Target = ReferenceWidth / 2 - Result.OriginLateral;
 	for (const auto &[P, Q] : Slice)
 	{
 		if (C * P.Z - S * P.Y <= Bottom + 1e-4)
@@ -192,8 +193,8 @@ ERenderStatus CompileRailMesh(const FRailMeshDesc &M, const FRailInstallDesc &In
 		Report.Issues.push_back({ERenderIssueSeverity::Warning, EMeshCode::RunningSurfaceMismatch, 0,
 								 Head, .001, "RailMesh"});
 	Result.FootCentreLateral = Result.OriginLateral + (Left + Right) / 2 * C - Bottom * S;
-	const double Delta = std::abs(2 * Result.OriginLateral - Gauge.CantReferenceWidth);
-	const double Limit = Install.MaxWidthError > 0 ? Install.MaxWidthError : std::max(.01, Gauge.CantReferenceWidth * .01);
+	const double Delta = std::abs(2 * Result.OriginLateral - ReferenceWidth);
+	const double Limit = Install.MaxWidthError > 0 ? Install.MaxWidthError : std::max(.01, ReferenceWidth * .01);
 	if (Delta > Limit)
 		return InvalidMesh(Report, EMeshCode::RailWidthMismatch, Delta, Limit);
 	if (Delta > Install.MaxWidthMismatch)
