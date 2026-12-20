@@ -1,6 +1,6 @@
 # RailwayGeo — data definitions
 
-Status: Build 005.1 specification (proposed, revised after the RailwayDefinitions review DEF-REV-1…27). Changes to RailwayDefinitions need owner approval (GEO-O01, GEO-O02). Conventions follow the Build 002 contract ([ARCHITECTURE.md](../../ARCHITECTURE.md) "Build 002 data contract"): primary asset ID = first class below `URailwayDefinition` + `DefinitionId`; reflected doubles carry SI units in their names (no centimetres in definitions); `Validate` is load-free; `IsDataValid` only resolves soft references. UE serialization behaviours cited here (delta serialization against the CDO, custom versions, `_DEPRECATED` properties) are engine conventions that 005.2 must confirm with load/resave automation tests (GEO-T-DEF-*).
+Status: Build 005.1 specification (proposed, revised after the RailwayDefinitions review DEF-REV-1…27). The owner approved GEO-O01 and GEO-O02 for 005.2. See [migration steps](EDITOR_QUICKSTART.md). Conventions follow the Build 002 contract ([ARCHITECTURE.md](../../ARCHITECTURE.md) "Build 002 data contract"): primary asset ID = first class below `URailwayDefinition` + `DefinitionId`; reflected doubles carry SI units in their names (no centimetres in definitions); `Validate` is load-free; `IsDataValid` only resolves soft references. UE serialization behaviours cited here (delta serialization against the CDO, custom versions, `_DEPRECATED` properties) are engine conventions that 005.2 must confirm with load/resave automation tests (GEO-T-DEF-*).
 
 ## 1. Asset matrix — GEO-D12
 
@@ -39,7 +39,7 @@ USTRUCT(BlueprintType) struct FRailwayCrsReference {
     FString CachedName;             // display only, never parsed
 };
 
-USTRUCT(BlueprintType) struct FRailwayDataProvenance {
+USTRUCT(BlueprintType) struct FRailwayGeoDataProvenance {
     FString Provider, ProductName, SourceUrl;      // SourceUrl must not contain tokens/credentials (validated: no '?token=', no userinfo)
     ERailwayLicenseIdScheme LicenseIdScheme;       // SPDX | Official | Proprietary
     FString LicenseId, LicenseUrl;                 // "CC-BY-4.0" (SPDX), "dl-de/by-2-0" (Official)
@@ -111,7 +111,7 @@ The Build 002 rule "a route requires a geographic origin" becomes "a route requi
 |---|---|---|
 | `Kind` | enum {TerrainRaster, SurfaceRaster, PointCloud, VectorReference, Orthophoto, GeoidGrid} | DGM = TerrainRaster, DOM = SurfaceRaster |
 | `HorizontalCrs`, `VerticalCrs` | `FRailwayCrsReference` | From file, official metadata or user (`AssignedByUser`) |
-| `Provenance` | `FRailwayDataProvenance` | Required |
+| `Provenance` | `FRailwayGeoDataProvenance` | Required |
 | `DataRoot` | FName | Key into per-user editor config (`EditorPerProjectUserSettings`), mapping to a local folder; never cooked, never absolute in the asset |
 | `Files` | `TArray<FRailwayGeoFileEntry>` | Manifest with hashes; files outside `Content/`, not committed |
 | `Settings` | `FInstancedStruct` (Raster/PointCloud/Vector settings by `Kind`) | Only the matching struct type is accepted |
@@ -130,7 +130,7 @@ Primary asset id `RailwayGeoSourceDefinition:<DefinitionId>`. Scan rule (host De
 |---|---|---|---|
 | `Geo` | `TSoftObjectPtr<URailwayGeoDefinition>` | — | Required; the only Geo↔Terrain link |
 | `Sources` | ordered `TArray<FRailwayTerrainSourceUse>`, inside `WITH_EDITORONLY_DATA` | — | `TSoftObjectPtr<URailwayGeoSourceDefinition>` + priority + allowed levels + clip polygon; never cooked (EDITOR_INTEGRATION §12) |
-| `Attributions` | `TArray<FRailwayDataProvenance>` | — | Snapshot written by the generator; cooked; used for credits/map |
+| `Attributions` | `TArray<FRailwayGeoDataProvenance>` | — | Snapshot written by the generator; cooked; used for credits/map |
 | `Corridor` | `FRailwayCorridorSpec` | m | centreline source (reference-line or alignment polyline export), half-widths per band |
 | `Levels` | `TArray<FRailwayTerrainLevel>` | m | cell size, tile samples, band outer distance (`bHas` flags, no zero sentinels) |
 | `TileOriginRouteMeters` | FVector2D (double) | m | grid anchor in route frame |

@@ -1,0 +1,10 @@
+using UnrealBuildTool;
+
+public class RailwayGeoTests : ModuleRules
+{
+    public RailwayGeoTests(ReadOnlyTargetRules Target) : base(Target)
+    {
+        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "RailwayDefinitions", "RailwayCore", "RailwayGeo", "RailwayGeoEditor", "RailwayTrack", "RailwayRendering", "UnrealEd", "LevelEditor" });
+    }
+}

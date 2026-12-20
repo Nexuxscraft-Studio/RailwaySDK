@@ -84,8 +84,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeoDefinitionTest, "Railway.Definitions
 bool FRailwayGeoDefinitionTest::RunTest(const FString&)
 {
 	auto* Asset = MakeDefinition<URailwayGeoDefinition>();
-	Asset->CRS = TEXT("Synthetic");
-	Asset->VerticalDatum = TEXT("Local");
+	Asset->GeographicCrs.Kind = ERailwayCrsKind::Geographic2D;
+	Asset->GeographicCrs.Authority = TEXT("TEST");
+	Asset->GeographicCrs.Code = TEXT("Synthetic");
+	Asset->GeographicCrs.Resolution = ERailwayCrsResolution::AssignedByUser;
+	Asset->VerticalCrs = Asset->GeographicCrs;
+	Asset->VerticalCrs.Kind = ERailwayCrsKind::Vertical;
+	Asset->VerticalCrs.HeightKind = ERailwayHeightKind::Normal;
+	Asset->OriginHeightSource = ERailwayOriginHeightSource::AssignedByUser;
 	Asset->LatitudeDegrees = -90.0;
 	Asset->LongitudeDegrees = 180.0;
 	Asset->ElevationMeters = -13.123456789;
@@ -243,6 +249,64 @@ bool FRailwayVehicleDefinitionTest::RunTest(const FString&)
 	Asset->DisplayName = FText::FromString(TEXT("Name"));
 	Asset->SchemaVersion = 2;
 	CheckRejected(*this, Asset, TEXT("SchemaVersion"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayOriginProtectionTest, "Railway.Definitions.OriginProtection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayOriginProtectionTest::RunTest(const FString&)
+{
+	const auto* Defaults = GetDefault<URailwayGeoDefinition>();
+	TestTrue(TEXT("Frozen defaults"), Defaults->SchemaVersion == 2 && !Defaults->bOriginLocked &&
+		Defaults->bHasGeographicReference && Defaults->RouteProjectionScaleFactor == 1.0 &&
+		Defaults->RouteProjectionScaleMode == ERailwayRouteProjectionScaleMode::Ellipsoid &&
+		Defaults->OriginHeightSource == ERailwayOriginHeightSource::Unknown &&
+		Defaults->LatitudeDegrees == 0 && Defaults->LongitudeDegrees == 0 &&
+		Defaults->ElevationMeters == 0 && Defaults->HeadingRadians == 0 &&
+		Defaults->GeographicCrs.Kind == ERailwayCrsKind::None && Defaults->VerticalCrs.Kind == ERailwayCrsKind::None);
+	auto* Local = MakeDefinition<URailwayGeoDefinition>();
+	Local->bHasGeographicReference = false;
+	Local->LatitudeDegrees = 100;
+	TestTrue(TEXT("Lock local route"), Local->LockOrigin());
+	CheckRoundTrip(*this, Local);
+	Local->HeadingRadians = 0.123;
+	CheckRejected(*this, Local, TEXT("OriginGroupHash"));
+	TestFalse(TEXT("Refuse to bless modified locked value"), Local->LockOrigin());
+
+	auto* Legacy = MakeDefinition<URailwayGeoDefinition>();
+	Legacy->CRS_DEPRECATED = TEXT("EPSG:1234");
+	Legacy->VerticalDatum_DEPRECATED = TEXT(" EPSG:5678");
+	Legacy->MigrateSchemaOne();
+	TestTrue(TEXT("Exact token only"), Legacy->bOriginLocked &&
+		Legacy->ReferenceProjectedCrs.Resolution == ERailwayCrsResolution::MigratedFromToken &&
+		Legacy->ReferenceProjectedCrs.Kind == ERailwayCrsKind::None &&
+		Legacy->VerticalCrs.Resolution == ERailwayCrsResolution::Unresolved &&
+		Legacy->LegacyVerticalDatumText == TEXT(" EPSG:5678"));
+	CheckRejected(*this, Legacy, TEXT("GeographicCrs"));
+	FRailwayCrsReference Horizontal;
+	Horizontal.Authority = TEXT("TEST");
+	Horizontal.Code = TEXT("Horizontal");
+	Horizontal.Kind = ERailwayCrsKind::Geographic2D;
+	Horizontal.Resolution = ERailwayCrsResolution::AssignedByUser;
+	auto Vertical = Horizontal;
+	Vertical.Code = TEXT("Vertical");
+	Vertical.Kind = ERailwayCrsKind::Vertical;
+	Vertical.HeightKind = ERailwayHeightKind::Normal;
+	const FString Hash = Legacy->OriginGroupHash;
+	TestTrue(TEXT("Resolve while locked"), Legacy->ResolveCrs(Horizontal, Vertical) && Hash != Legacy->OriginGroupHash);
+	TestFalse(TEXT("Prevent reassignment"), Legacy->ResolveCrs(Horizontal, Vertical));
+	CheckRoundTrip(*this, Legacy);
+#if WITH_EDITORONLY_DATA
+	auto* Source = MakeDefinition<URailwayGeoSourceDefinition>();
+	auto& File = Source->Files.AddDefaulted_GetRef();
+	File.Sha256 = FString::ChrN(64, '0');
+	for (const TCHAR* Path : { TEXT(""), TEXT("/absolute"), TEXT("x/../y"), TEXT("C:/x"), TEXT("x\\y"), TEXT("//host/x") })
+	{
+		File.RelativePath = Path;
+		CheckRejected(*this, Source, TEXT("RelativePath"));
+	}
+#endif
 	return true;
 }
 

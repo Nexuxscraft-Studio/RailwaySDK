@@ -456,3 +456,9 @@ Branch `feature/build005-01-geo-architecture` from origin/master 1fb7e67 (includ
   - Cross-reference anchors (005.2).
   - IOGP revision and ETRS89 drift citation (005.3).
 - The untracked root `Content/` folder (test map, external actors) and Python `__pycache__` are not part of this build and are not committed.
+
+## Build 005.2 — RailwayGeo foundation (2026-12-21)
+
+Branch `feature/build005-02-geo-foundation` from `23ae880` (PR #29). Draft for review. Owner approvals GEO-O01/O02/O17 recorded. Runtime GeoCore and GeoUnreal, import/editor boundaries, schema-2 migration, origin protection, terrain/source assets, route anchors, world registry and synthetic tests. Track and rendering hosts unchanged.
+
+UE 5.9 Development Editor and Win64 Shipping linked. 70/70 Railway automation tests passed with World Partition reload and PIE. Standalone GeoCore, TrackCore, RenderCore and Python regressions passed. DataValidation clean on valid assets, expected rejection on unresolved legacy inputs. Shipping link inspection only, no packaged run. See [validation and remaining coverage](Docs/RailwayGeo/BUILD005_02_VALIDATION.md), [reviews](Docs/RailwayGeo/REVIEWS/BUILD005_02_REVIEW.md) and [quickstart](Docs/RailwayGeo/EDITOR_QUICKSTART.md). GEO-O03 remains open.

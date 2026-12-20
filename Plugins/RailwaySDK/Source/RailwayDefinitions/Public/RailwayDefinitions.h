@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "RailwayGeoDefinitionTypes.h"
 #include "RailwayDefinitions.generated.h"
 
 class UStaticMesh;
@@ -25,6 +26,7 @@ public:
 	int32 SchemaVersion = 1;
 
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+	virtual int32 GetCurrentSchemaVersion() const { return 1; }
 	bool Validate(TArray<FText>& Errors) const;
 
 #if WITH_EDITOR
@@ -54,13 +56,214 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
 	double HeadingRadians = 0.0;
 
-	/** Projected coordinate reference system identifier. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
-	FString CRS;
+	bool bHasGeographicReference = true;
 
-	/** Height reference for the geographic origin. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
-	FString VerticalDatum;
+	FRailwayCrsReference GeographicCrs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FRailwayCrsReference VerticalCrs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FRailwayCrsReference ReferenceProjectedCrs;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString LegacyCrsText;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString LegacyVerticalDatumText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	ERailwayOriginHeightSource OriginHeightSource = ERailwayOriginHeightSource::Unknown;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString OriginHeightNote;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	ERailwayRouteProjectionScaleMode RouteProjectionScaleMode = ERailwayRouteProjectionScaleMode::Ellipsoid;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	double RouteProjectionScaleFactor = 1.0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString ScaleFactorSource;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	bool bOriginLocked = false;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString OriginGroupHash;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ReferenceProjectedCrs"))
+	FString CRS_DEPRECATED;
+
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use VerticalCrs"))
+	FString VerticalDatum_DEPRECATED;
+
+	URailwayGeoDefinition();
+	virtual int32 GetCurrentSchemaVersion() const override { return 2; }
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual bool CanEditChange(const FProperty* Property) const override;
+#endif
+	bool LockOrigin();
+	FString ComputeOriginGroupHash() const;
+	bool ResolveCrs(const FRailwayCrsReference& Horizontal, const FRailwayCrsReference& Vertical);
+	void MigrateSchemaOne();
+
+protected:
+	virtual void ValidateFields(TArray<FText>& Errors) const override;
+};
+
+UCLASS(BlueprintType)
+class RAILWAYDEFINITIONS_API URailwayGeoSourceDefinition : public URailwayDefinition
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	ERailwayGeoSourceKind Kind = ERailwayGeoSourceKind::TerrainRaster;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FRailwayCrsReference HorizontalCrs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FRailwayCrsReference VerticalCrs;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FRailwayGeoDataProvenance Provenance;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FName DataRoot;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	TArray<FRailwayGeoFileEntry> Files;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FInstancedStruct Settings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	double NominalResolutionMeters = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	double StatedVerticalAccuracyMeters = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	double StatedHorizontalAccuracyMeters = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	bool bHasNominalResolution = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	bool bHasStatedVerticalAccuracy = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	bool bHasStatedHorizontalAccuracy = false;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FBox2D BoundsInSourceCrs = FBox2D(ForceInit);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString ImportReportKey;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString SettingsHash;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	int32 ImporterVersion = 0;
+
+#endif
+
+	virtual bool IsEditorOnly() const override { return true; }
+
+protected:
+	virtual void ValidateFields(TArray<FText>& Errors) const override;
+};
+
+UCLASS(BlueprintType)
+class RAILWAYDEFINITIONS_API URailwayTerrainDataAsset : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString Format = TEXT("RailwayTerrainManifest");
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString HashAlgorithm = TEXT("SHA-256");
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString Units = TEXT("m");
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString OriginGroupHash;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	int32 FormatVersion = 1;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	int32 GeneratorVersion = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FRailwayCrsReference VerticalCrs;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FVector2D TileOriginRouteMeters = FVector2D::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	TArray<FRailwayTerrainLevel> Levels;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	TArray<FString> SourceSettingsHashes;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	TArray<FRailwayTerrainTileRecord> Records;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	TArray<uint8> TileData;
+};
+
+UCLASS(BlueprintType)
+class RAILWAYDEFINITIONS_API URailwayTerrainDefinition : public URailwayDefinition
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	TSoftObjectPtr<URailwayGeoDefinition> Geo;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	TArray<FRailwayGeoDataProvenance> Attributions;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FRailwayCorridorSpec Corridor;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	TArray<FRailwayTerrainLevel> Levels;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FVector2D TileOriginRouteMeters = FVector2D::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	FRailwayLandscapeSettings LandscapeSettings;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	TSoftObjectPtr<URailwayTerrainDataAsset> RuntimeData;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString ManifestHash;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo")
+	FString SettingsHash;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	TArray<FRailwayTerrainSourceUse> Sources;
+
+#endif
 
 protected:
 	virtual void ValidateFields(TArray<FText>& Errors) const override;
@@ -77,6 +280,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
 	TSoftObjectPtr<URailwayGeoDefinition> Geo;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
+	TSoftObjectPtr<URailwayTerrainDefinition> Terrain;
 
 protected:
 	virtual void ValidateFields(TArray<FText>& Errors) const override;
