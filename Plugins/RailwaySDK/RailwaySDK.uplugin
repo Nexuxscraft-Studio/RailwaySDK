@@ -8,6 +8,7 @@
 	"Modules": [
 		{ "Name": "RailwayCore", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RailwayDefinitions", "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "RailwayTrack", "Type": "Runtime", "LoadingPhase": "Default" }
+		{ "Name": "RailwayTrack", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "RailwayRendering", "Type": "Runtime", "LoadingPhase": "Default" }
 	]
 }

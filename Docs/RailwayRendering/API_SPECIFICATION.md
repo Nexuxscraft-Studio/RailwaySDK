@@ -1,6 +1,6 @@
 # RailwayRendering — C++ API specification
 
-Status: Build 004.1 specification (proposed, pending owner approval). Signatures are the intended public contract for Codex in 004.2–004.10. Small local adjustments (parameter order, helper names) are allowed and must be recorded in the sub-build's implementation notes. Anything that changes ownership, threading, units or module boundaries needs owner approval.
+Build 004.1 specification, merged in PR #18. See [004.2 implementation scope](BUILD004_02_VALIDATION.md). Signatures are the intended public contract for Codex in 004.2–004.10. Small local adjustments (parameter order, helper names) are allowed and must be recorded in the sub-build's implementation notes. Anything that changes ownership, threading, units or module boundaries needs owner approval.
 
 ## 1. Module and folders (RR-D11)
 
@@ -127,7 +127,7 @@ UE-side types (RailwayDefinitions / RailwayRendering, `Railway` prefix):
 | `ERailwayRebuildMode` | UENUM | `Immediate` (synchronous, dirty chunks only), `Deferred` (next tick, full LOD set), `Interactive` (coalesced, LOD1 tolerances) |
 | `ERailwayRenderState` | UENUM | `Empty`, `Building`, `Ready`, `Error` |
 | `FRailwayStationRange` | USTRUCT | `FName AlignmentId`, `double S0`, `double S1` (metres, station) |
-| `ERailwayPreviewPreset` | UENUM | `Straight100m`, `Curve1km`, `SynthR60`, `Mixed10km`, `Long50km`, `Long100km`, `GaugeVariants` (DATA_DEFINITIONS §10) |
+| `ERailwayPreviewPreset` | UENUM | `Straight100m`, `Curve1km`, `SynthR60`, `GradeAndCant`, `Mixed10km`, `Long50km`, `Long100km`, `GaugeVariants` (DATA_DEFINITIONS §10) |
 
 ### 3.3 Chunking (`Chunking.h`)
 

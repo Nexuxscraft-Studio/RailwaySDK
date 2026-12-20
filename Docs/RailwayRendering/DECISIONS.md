@@ -191,4 +191,4 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 | RR-O13 | RailwayTrack regression test pinning breakpoint-only `SampleStations(Sa,Sb,1e300,1e300)` behaviour | RailwayRendering mirrors it in RR-S-CHUNK-04 | owner / RailwayTrack | 004.2 |
 | RR-O14 | Separate physical wheel–rail contact profile for Build 009 | visual profile is visual-only | owner / RailwayPhysics | Build 009 |
 | RR-O15 | Turnout insertion: split alignments or claim a range of one alignment | contributor claims keyed by alignment id support both | owner / RailwayTrack | Build 006/007 |
-| RR-O16 | Owner acceptance of Build 003.10 (FINAL_VALIDATION says acceptance pending) | Build 004.1 is specification only; 004.2 starts after acceptance | owner | 004.2 |
+| RR-O16 | Closed during 004.2 preparation. Owner confirmed acceptance of 003.10 | Build 004.1 is specification only; 004.2 starts after acceptance | owner | 004.2 |
