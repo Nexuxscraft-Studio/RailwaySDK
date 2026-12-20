@@ -1,0 +1,221 @@
+#include "RenderUnreal/RailwayTrackPreviewActor.h"
+#include "RenderUnreal/RailwayRenderingModule.h"
+#include "TrackUnreal/RailwayTrackConversion.h"
+#include "TrackUnreal/RailwayTrackDebugDraw.h"
+#include "Engine/World.h"
+
+namespace
+{
+FRailwayAlignmentData SyntheticRoute(ERailwayPreviewPreset Preset, ERailwaySyntheticGauge Variant)
+{
+	FRailwayAlignmentData D;
+	D.SegmentId = TEXT("SYNTH_Preview");
+	D.GaugeMeters = 1;
+	D.GaugeMeasurementDepthMeters = .014;
+	D.CantReferenceWidthMeters = 1.05;
+	auto Plan = [&](double Length, double A = 0, double B = 0)
+	{
+		auto& E = D.HorizontalElements.AddDefaulted_GetRef();
+		E.ElementId = FGuid(0x53594E54, 0, uint32(Preset), D.HorizontalElements.Num());
+		E.LengthMeters = Length;
+		E.StartCurvaturePerMeter = A;
+		E.EndCurvaturePerMeter = B;
+		using T = ERailwayHorizontalElementType;
+		E.Type = A != B ? T::Clothoid : A != 0 ? T::Arc : T::Straight;
+	};
+	auto Height = [&](double S, double Z, double L = 0)
+	{
+		auto& P = D.ProfilePoints.AddDefaulted_GetRef();
+		P.StationMeters = S;
+		P.ElevationMeters = Z;
+		P.VerticalCurveLengthMeters = L;
+	};
+	auto Cant = [&](double S, double C)
+	{
+		auto& P = D.CantPoints.AddDefaulted_GetRef();
+		P.StationMeters = S;
+		P.CantMeters = C;
+	};
+	if (Preset == ERailwayPreviewPreset::SynthR60)
+	{
+		constexpr double K = 1. / 60;
+		Plan(40); Plan(30, 0, K); Plan(50, K, K); Plan(30, K, 0); Plan(20);
+		Plan(25, 0, -K/2); Plan(40, -K/2, -K/2); Plan(25, -K/2, 0); Plan(30);
+		Height(0, 10); Height(120, 13, 80); Height(290, 10.45);
+		Cant(0, 0); Cant(40, 0); Cant(70, .055); Cant(120, .055); Cant(150, 0);
+		Cant(170, 0); Cant(195, -.0275); Cant(235, -.0275); Cant(260, 0); Cant(290, 0);
+	}
+	else if (Preset == ERailwayPreviewPreset::GradeAndCant)
+	{
+		Plan(300);
+		Height(0, 0); Height(100, 3, 60); Height(200, 0, 60); Height(300, 3);
+		Cant(0, 0); Cant(50, .065); Cant(100, .065); Cant(200, -.065); Cant(250, -.065); Cant(300, 0);
+	}
+	else
+	{
+		const bool bCurve = Preset == ERailwayPreviewPreset::Curve1km;
+		if (bCurve)
+		{
+			constexpr double K = 1. / 400;
+			Plan(200); Plan(100, 0, K); Plan(400, K, K); Plan(100, K, 0); Plan(200);
+		}
+		else Plan(100);
+		Height(0, 0); Height(bCurve ? 1000 : 100, 0);
+		Cant(0, 0); Cant(bCurve ? 1000 : 100, 0);
+		if (Preset == ERailwayPreviewPreset::GaugeVariants)
+		{
+			constexpr double Gauges[] = {.75, 1., 1.435, 1.668};
+			D.GaugeMeters = Gauges[FMath::Min(int32(Variant), 3)];
+			D.CantReferenceWidthMeters = D.GaugeMeters + .065;
+		}
+	}
+	return D;
+}
+}
+
+ARailwayTrackPreviewActor::ARailwayTrackPreviewActor()
+{
+	Render = CreateDefaultSubobject<URailwayTrackRenderComponent>(TEXT("RailwayRender"));
+	SetRootComponent(Render);
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+	Alignment = SyntheticRoute(ERailwayPreviewPreset::Straight100m, GaugeVariant);
+}
+
+FRailwayAlignmentData ARailwayTrackPreviewActor::Inputs() const
+{
+	auto D = Source == ERailwayPreviewSource::Preset ? SyntheticRoute(Preset, GaugeVariant) : Alignment;
+	if (bOverrideGauge)
+	{
+		D.GaugeMeters = GaugeMeters;
+		D.CantReferenceWidthMeters = GaugeMeters + .065;
+		D.GaugeMeasurementDepthMeters = .014;
+	}
+	return D;
+}
+
+void ARailwayTrackPreviewActor::CopyPresetToInline()
+{
+	Modify();
+	Source = ERailwayPreviewSource::Preset;
+	Alignment = Inputs();
+	Source = ERailwayPreviewSource::Inline;
+	bPending |= bAutoRegenerate;
+}
+
+void ARailwayTrackPreviewActor::Regenerate()
+{
+	using namespace Railway::Track;
+#if WITH_EDITOR
+	if (GIsTransacting || GUndo)
+	{
+		bPending = true;
+		return;
+	}
+#endif
+	bPending = false;
+	LastBuildTime = FPlatformTime::Seconds();
+	auto Fail = [this](const FString& Reason)
+	{
+		Status = Reason;
+		Render->SetInputError(Reason);
+	};
+	bInvalidTransform = !Unreal::IsValidRouteToWorld(GetActorTransform());
+	if (bInvalidTransform) return Fail(TEXT("Transform.Scale must be (1, 1, 1) and transform finite."));
+	const auto D = Inputs();
+	if (!Render->GetAlignment() || !FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&D, &LastInputs, 0))
+	{
+		FTrackAlignmentDesc Desc;
+		TArray<FText> Errors;
+		if (!Unreal::ToDesc(D, Desc, Errors))
+			return Fail(Errors.IsEmpty() ? TEXT("Invalid Alignment") : Errors[0].ToString());
+		FTrackBuildReport Report;
+		auto Track = FTrackAlignmentBuilder::Build(Desc, {}, Report);
+		if (!Track)
+		{
+			for (const auto& Issue : Report.Issues)
+				if (Issue.Severity == ETrackIssueSeverity::Error)
+					return Fail(FString::Printf(TEXT("Alignment.%s at %.3f m: invalid value %g (limit %g, code %d)"),
+						UTF8_TO_TCHAR(Issue.Field.c_str()), Issue.Station, Issue.Value, Issue.Limit, int32(Issue.Code)));
+			return Fail(TEXT("Alignment build failed"));
+		}
+		LastInputs = D;
+		Render->SetAlignment(Track, &LastInputs);
+	}
+	Render->SettingsOverride = Sampling;
+	Render->bUseSettingsOverride = true;
+	Render->bShowRails = bShowRails;
+	Render->RequestRebuild(ERailwayRebuildMode::Immediate);
+	Status = Render->GetState() == ERailwayRenderState::Error ? Render->GetLastError() :
+		FString::Printf(TEXT("Ready | SYNTH_RailBox | gauge %.3f m | %s"), D.GaugeMeters,
+			bShowRails ? TEXT("visible") : TEXT("hidden"));
+	for (const auto& Issue : Render->GetLastReport().Issues)
+	{
+		if (Issue.Code == Railway::Rendering::ERenderIssueCode::ToleranceNotMet)
+		{
+			Status += FString::Printf(TEXT(" | Warning: sampling tolerance not met at %.3f m (target %g m)"),
+				Issue.Station, Issue.Limit);
+			break;
+		}
+	}
+	if (bOverrideGauge)
+		UE_LOG(LogRailwayRendering, Verbose, TEXT("Synthetic override G=%g e=%g d_G=0.014 m"), GaugeMeters, GaugeMeters+.065);
+}
+
+void ARailwayTrackPreviewActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	bPending |= bAutoRegenerate;
+}
+
+void ARailwayTrackPreviewActor::BeginPlay()
+{
+	Super::BeginPlay();
+	if (bPending || Render->GetState() == ERailwayRenderState::Empty) Regenerate();
+}
+
+void ARailwayTrackPreviewActor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const bool bValid = Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform());
+	if (bValid == bInvalidTransform || (bPending && (!bInteractive || FPlatformTime::Seconds() - LastBuildTime >= .1)))
+		Regenerate();
+#if !UE_BUILD_SHIPPING
+	if (bValid && bDrawDebugGeometry && (!bDebugOnlyWhenSelected || IsSelected()))
+		if (auto Track = Render->GetAlignment())
+			Railway::Track::Unreal::DrawTrackDebug(GetWorld(), *Track, GetActorTransform());
+#endif
+}
+
+#if WITH_EDITOR
+void ARailwayTrackPreviewActor::PostEditUndo()
+{
+	Super::PostEditUndo();
+	bPending = true;
+}
+
+void ARailwayTrackPreviewActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	bInteractive = (Event.ChangeType & EPropertyChangeType::Interactive) != 0;
+	Super::PostEditChangeProperty(Event);
+}
+
+void ARailwayTrackPreviewActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+{
+	if (Event.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet))
+	{
+		const int32 Index = Event.GetArrayIndex(TEXT("HorizontalElements"));
+		auto& Elements = Alignment.HorizontalElements;
+		if (Elements.IsValidIndex(Index))
+		{
+			auto& E = Elements[Index];
+			if (!E.ElementId.IsValid() || Elements.ContainsByPredicate([&](const auto& Other)
+				{ return &Other != &E && Other.ElementId == E.ElementId; }))
+				E.ElementId = FGuid::NewGuid();
+			if (Event.ChangeType & EPropertyChangeType::ArrayAdd)
+				E.LengthMeters = 10;
+		}
+	}
+	Super::PostEditChangeChainProperty(Event);
+}
+#endif

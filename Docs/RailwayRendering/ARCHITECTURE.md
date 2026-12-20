@@ -1,6 +1,6 @@
 # RailwayRendering — architecture (Build 004)
 
-Status: Build 004.1 architecture and technical specification, **proposed, pending owner approval**. No RailwayRendering C++ code exists yet. Implemented-and-tested items are limited to the Python reference prototype ([Reference/](Reference/README.md)). Everything else is a specification for Codex in Builds 004.2–004.10.
+Build 004.1 was merged in PR #18. See [004.2 implementation and evidence](BUILD004_02_VALIDATION.md) for the subset implemented so far.
 
 ## 1. Scope and principles
 
@@ -106,7 +106,7 @@ RailwayEditor drives `URailwayTrackRenderComponent` (live preview overrides, par
 
 ## 10. Dependency on Build 003.10
 
-Build 003.10 is merged into master (PR #16 `e896725`, followed by PR #17 documentation). FINAL_VALIDATION records that owner acceptance of 003.10 is still pending. Build 004.2 must not start before that acceptance and the approval of this 004.1 specification. The deferred RailwayTrack performance misses are accounted for in PERFORMANCE_STRATEGY §1; no RailwayTrack change is required by Build 004 (RR-D13 avoids a gauge accessor).
+Build 003.10 is merged into master (PR #16 `e896725`, followed by PR #17 documentation). The owner accepted 003.10 during 004.2 preparation and designated PR #18 as binding. The deferred RailwayTrack performance misses are accounted for in PERFORMANCE_STRATEGY §1; no RailwayTrack change is required by Build 004 (RR-D13 avoids a gauge accessor).
 
 ## 11. Document map
 

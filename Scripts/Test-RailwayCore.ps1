@@ -1,5 +1,6 @@
 # Run after building RailwaySDKEditor Win64 Development.
-param([string]$Editor = 'UnrealEditor-Cmd.exe', [switch]$IncludeDefinitions, [switch]$IncludeTrack)
+param([string]$Editor = 'UnrealEditor-Cmd.exe', [switch]$IncludeDefinitions, [switch]$IncludeTrack, [switch]$IncludeRendering)
+if ($IncludeRendering) { $IncludeTrack = $true }
 if ($IncludeTrack) { $IncludeDefinitions = $true }
 $Filter = if ($IncludeDefinitions) { 'Railway.' } else { 'Railway.Core' }
 
@@ -78,6 +79,11 @@ if ($IncludeTrack) {
     }
     foreach ($Case in 'Basis', 'Cant', 'Reverse', 'Quadrature', 'Invalid') {
         if ("Railway.Track.Foundation.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed track test $Case" }
+    }
+}
+if ($IncludeRendering) {
+    foreach ($Case in 'MODULE-01', 'ACTOR-01', 'ACTOR-02', 'ACTOR-03', 'MESH-01') {
+        if ("Railway.Rendering.RR-UE-$Case" -notin $Passed.fullTestPath) { throw "Missing or failed rendering test $Case" }
     }
 }
 if ($Passed.Count -ne $Results.tests.Count) { throw "Incomplete suite. See $Report" }

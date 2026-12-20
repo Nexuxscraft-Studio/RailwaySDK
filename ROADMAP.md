@@ -19,4 +19,4 @@ Priorities beyond the first playable prototype: realistic vehicle models (T1), o
 
 Build order can change with owner approval if integration reveals dependencies. No release date is promised.
 
-Build 003.10 is merged (PR #16); its owner acceptance is still recorded as pending in [FINAL_VALIDATION](Docs/RailwayTrack/FINAL_VALIDATION.md). Build 004.1 (RailwayRendering architecture and specification) is a draft for owner review. Implementation sub-builds 004.2–004.10 start only after both approvals.
+Build 003.10 was accepted by the owner (RR-O16). Build 004.1 was merged in PR #18. Build 004.2 implements the [synthetic preview](Docs/RailwayRendering/EDITOR_QUICKSTART.md).

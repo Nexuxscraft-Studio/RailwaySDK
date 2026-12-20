@@ -1,6 +1,6 @@
 # RailwayRendering — validation and tests
 
-Status: Build 004.1 test specification. Only the **RR-M** tests below have been executed (Python prototype, 2026-12-20, CPython 3.11.0, Windows x64, 33/33 pass). Every other test is a specification for 004.2–004.10 and is **NOT RUN**. No result below is predicted or invented.
+Historical 004.1 test plan. See [Build 004.2 results and commands](BUILD004_02_VALIDATION.md) for completed tests and remaining gaps.
 
 ## 1. Test classes
 

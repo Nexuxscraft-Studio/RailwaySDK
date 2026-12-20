@@ -329,3 +329,11 @@ Draft branch feature/build004-01-rendering-architecture from origin/master 72269
   - DataValidation and ProceduralMeshComponent are plugins; GeometryFramework is a runtime module.
 - Reviews, all read-only: RailwayQA, RailwayTrack, RailwayEditor, RailwayPhysics. 0 Critical, 8 High, 26 Medium, 34 Low findings. All High findings were fixed in the specification. All others were fixed or recorded with an open question or a planned test. No RailwayTrack API change required.
 - NOT RUN: any C++ compile, standalone RR-S tests, UE Editor or Shipping build, UE automation, GPU capture, visual checklist and performance benchmarks. The documents list these as planned tests with IDs; all performance targets PT-01…PT-10 are unmeasured proposals.
+
+## Build 004.2 — Rendering Foundation, Sampling & Preview Actor (2026-12-20)
+
+Draft feature/build004-02-rendering-foundation from master 7421900 (PR #18). Owner confirmed Build 003.10 acceptance (RR-O16). RailwayTrack and RailwayDefinitions source unchanged.
+
+- New runtime RailwayRendering, adaptive offset sampling, gauge recovery, single local chunk and synthetic rail boxes. Synchronous transient static mesh preview with presets, inline editing, debug and regeneration.
+- PASS MSVC RenderCore 5 groups, boundary scan, TrackCore, independent Python reference, UE 5.9 Win64 Development Editor and Shipping builds, 57/57 NullRHI automation, D3D12 GPU and PIE. Packaged Shipping runtime and manual Details-panel walkthrough NOT RUN.
+- [Evidence and limitations](Docs/RailwayRendering/BUILD004_02_VALIDATION.md), [reviews](Docs/RailwayRendering/REVIEWS/BUILD004_02_REVIEW.md), [Quickstart](Docs/RailwayRendering/EDITOR_QUICKSTART.md). GO WITH CONDITIONS for owner preview. Retain the single-chunk and placeholder restrictions until 004.3/004.4. No automatic merge.

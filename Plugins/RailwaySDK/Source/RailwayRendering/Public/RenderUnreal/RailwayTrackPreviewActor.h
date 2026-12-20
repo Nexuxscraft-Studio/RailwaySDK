@@ -1,0 +1,65 @@
+#pragma once
+
+#include "GameFramework/Actor.h"
+#include "RenderUnreal/RailwayTrackRenderComponent.h"
+#include "TrackUnreal/RailwayTrackData.h"
+#include "RailwayTrackPreviewActor.generated.h"
+
+UENUM()
+enum class ERailwayPreviewSource : uint8 { Preset, Inline };
+
+UENUM()
+enum class ERailwayPreviewPreset : uint8 { Straight100m, Curve1km, SynthR60, GradeAndCant, GaugeVariants };
+
+UENUM()
+enum class ERailwaySyntheticGauge : uint8
+{
+	Narrow UMETA(DisplayName="750 mm"),
+	Metre UMETA(DisplayName="1000 mm"),
+	Standard UMETA(DisplayName="1435 mm"),
+	Broad UMETA(DisplayName="1668 mm")
+};
+
+UCLASS(ClassGroup=Railway, hidecategories=(Rendering, Physics, Collision, Input, LOD, Cooking))
+class RAILWAYRENDERING_API ARailwayTrackPreviewActor : public AActor
+{
+	GENERATED_BODY()
+public:
+	ARailwayTrackPreviewActor();
+	UPROPERTY(VisibleAnywhere, Category="Railway") TObjectPtr<URailwayTrackRenderComponent> Render;
+	UPROPERTY(EditAnywhere, Category="Railway|Alignment") ERailwayPreviewSource Source = ERailwayPreviewSource::Preset;
+	UPROPERTY(EditAnywhere, Category="Railway|Alignment", meta=(EditCondition="Source == ERailwayPreviewSource::Preset"))
+	ERailwayPreviewPreset Preset = ERailwayPreviewPreset::SynthR60;
+	UPROPERTY(EditAnywhere, Category="Railway|Alignment", meta=(EditCondition="Preset == ERailwayPreviewPreset::GaugeVariants && Source == ERailwayPreviewSource::Preset"))
+	ERailwaySyntheticGauge GaugeVariant = ERailwaySyntheticGauge::Metre;
+	UPROPERTY(EditAnywhere, Category="Railway|Alignment", meta=(EditCondition="Source == ERailwayPreviewSource::Inline"))
+	FRailwayAlignmentData Alignment;
+	UPROPERTY(EditAnywhere, Category="Railway|Alignment") bool bOverrideGauge = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Alignment", meta=(EditCondition="bOverrideGauge"))
+	double GaugeMeters = 1.0;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") FRailwayTrackRenderSettings Sampling;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowRails = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawDebugGeometry = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDebugOnlyWhenSelected = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bAutoRegenerate = true;
+	UPROPERTY(VisibleAnywhere, Transient, DuplicateTransient, NonTransactional, Category="Railway|Status") FString Status;
+	UFUNCTION(CallInEditor, Category="Railway") void Regenerate();
+	UFUNCTION(CallInEditor, Category="Railway") void CopyPresetToInline();
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+#if WITH_EDITOR
+	virtual bool ShouldTickIfViewportsOnly() const override { return true; }
+	virtual void PostEditUndo() override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+#endif
+private:
+	FRailwayAlignmentData Inputs() const;
+	FRailwayAlignmentData LastInputs;
+	bool bPending = true; // Also schedules initial build after load and duplication.
+	bool bInteractive = false;
+	bool bInvalidTransform = false;
+	double LastBuildTime = 0;
+};
