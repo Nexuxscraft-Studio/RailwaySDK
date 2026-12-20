@@ -21,7 +21,8 @@ enum class ERenderStatus : std::uint8_t
 	TrackQueryFailed,
 	ProfileInvalid,
 	BudgetExceeded,
-	Cancelled
+	Cancelled,
+	RailMeshInvalid
 };
 enum class ERenderIssueSeverity : std::uint8_t
 {
@@ -48,7 +49,40 @@ enum class ERenderIssueCode : std::uint16_t
 	InvalidSettings,
 	SyntheticData,
 	UnsupportedFormatVersion,
-	ParseError
+	ParseError,
+	RailMeshMissing,
+	RailMeshNotConverted,
+	CompiledDataInvalid,
+	RailMeshOutOfDate,
+	SourceMeshUnavailable,
+	InvalidAxisMapping,
+	InvalidScale,
+	MaterialSlotInvalid,
+	RailMeshMaterialKeyUnknown,
+	LodSourceInvalid,
+	SegmentLengthInvalid,
+	SegmentLengthMismatch,
+	VertexOutsideSegment,
+	SeamPositionMismatch,
+	SeamNormalOrUvMismatch,
+	SeamUvSpanNotInteger,
+	SeamMaterialMismatch,
+	FaceInSeamPlane,
+	DegenerateTriangle,
+	WindingNormalMismatch,
+	SourceMeshTooDense,
+	ReferencePointNotOnSurface,
+	RunningSurfaceMismatch,
+	SegmentStretchExceeded,
+	InvertedDeformation,
+	DeformationNearSingular,
+	ExcessiveLongitudinalStretch,
+	CapUnavailable,
+	PossibleDiscreteFeatures,
+	TangentsComputed,
+	ExtraChannelsDropped,
+	HiResSourceIgnored,
+	SyntheticNameMismatch
 };
 struct FRenderIssue
 {

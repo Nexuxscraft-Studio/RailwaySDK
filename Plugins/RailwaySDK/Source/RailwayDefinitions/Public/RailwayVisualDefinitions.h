@@ -274,12 +274,223 @@ protected:
 	virtual void ValidateFields(TArray<FText>& Errors) const override;
 };
 
+UENUM()
+enum class ERailwayRailGeometryMode : uint8 { ProceduralProfile, CustomStaticMesh };
+
+UENUM()
+enum class ERailwaySignedAxis : uint8 { PosX, NegX, PosY, NegY, PosZ, NegZ };
+
+UENUM()
+enum class ERailwayRailMeshGaugeAnchor : uint8 { DeriveFromMesh, Explicit };
+
+UENUM()
+enum class ERailwayRailMeshRepeat : uint8 { ExactClip, StretchToFit };
+
+UENUM()
+enum class ERailwayRailMeshUv : uint8 { Imported, TrackDistance };
+
+UENUM()
+enum class ERailwayRailMeshNormals : uint8 { Jacobian, FrameRotation };
+
+USTRUCT()
+struct RAILWAYDEFINITIONS_API FRailwayRailMeshLodSource
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	TSoftObjectPtr<UStaticMesh> SourceMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	int32 SourceLodIndex = 0;
+};
+
+struct FRailwayRailMeshSection
+{
+	uint32 FirstIndex = 0, IndexCount = 0, SlotIndex = 0;
+	friend FArchive& operator<<(FArchive& Ar, FRailwayRailMeshSection& S)
+	{
+		return Ar << S.FirstIndex << S.IndexCount << S.SlotIndex;
+	}
+};
+
+struct FRailwayRailMeshLod
+{
+	TArray<FVector3f> Positions, Normals;
+	TArray<FVector4f> TangentsAndSigns;
+	TArray<FVector2f> UV0, UV1, UV2;
+	TArray<FColor> Colors;
+	TArray<uint8> SeamFlags;
+	TArray<uint32> Indices;
+	TArray<FRailwayRailMeshSection> Sections;
+};
+
+USTRUCT()
+struct RAILWAYDEFINITIONS_API FRailwayCompiledRailMesh
+{
+	GENERATED_BODY()
+
+	TArray<FRailwayRailMeshLod> Lods;
+	TArray<FName> MaterialSlotNames;
+	UPROPERTY()
+	TArray<TSoftObjectPtr<UMaterialInterface>> MaterialSlotDefaults;
+
+	double SegmentLength = 0;
+	int32 UvSpanTiles = 1;
+	TArray<float> SourceSlices;
+	FVector3f BoundsMin = FVector3f::ZeroVector, BoundsMax = FVector3f::ZeroVector;
+
+	bool Serialize(FArchive& Ar);
+	// Native arrays have no reflected equality. Never elide them as default data.
+	bool Identical(const FRailwayCompiledRailMesh* Other, uint32) const { return Other == this; }
+};
+
+template<>
+struct TStructOpsTypeTraits<FRailwayCompiledRailMesh> : TStructOpsTypeTraitsBase2<FRailwayCompiledRailMesh>
+{
+	enum { WithSerializer = true, WithCopy = true, WithIdentical = true };
+};
+
+/** Converted, repeatable right rail for rendering only. */
+UCLASS()
+class RAILWAYDEFINITIONS_API URailwayRailMeshDefinition : public URailwayDefinition
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr int32 CurrentFormatVersion = 1;
+	static constexpr int32 CurrentConverterVersion = 1;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	TSoftObjectPtr<UStaticMesh> SourceMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	TArray<FRailwayRailMeshLodSource> AdditionalSourceLods;
+	UPROPERTY()
+	FString SourceRevision;
+
+	UPROPERTY(VisibleAnywhere, Category = "Summary")
+	TArray<FString> ConversionReport;
+#endif
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	int32 SourceLodIndex = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	ERailwaySignedAxis LongitudinalAxis = ERailwaySignedAxis::PosX;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	ERailwaySignedAxis LateralFieldAxis = ERailwaySignedAxis::PosY;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	ERailwaySignedAxis VerticalAxis = ERailwaySignedAxis::PosZ;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	double SourceUnitsToMeters = 0.01;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	double UniformScale = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	FVector2D ReferencePointMeters = FVector2D::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	double DetectReferenceDepthMeters = 0.014;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion", meta = (InlineEditConditionToggle))
+	bool bOverrideSegmentStart = false;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion", meta = (EditCondition = "bOverrideSegmentStart"))
+	double SegmentStartMeters = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion", meta = (InlineEditConditionToggle))
+	bool bOverrideSegmentLength = false;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion", meta = (EditCondition = "bOverrideSegmentLength"))
+	double SegmentLengthMeters = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion")
+	double SeamToleranceMeters = 1e-5;
+
+	UPROPERTY(EditAnywhere, Category = "Conversion", meta = (Units = "Radians"))
+	double SeamNormalToleranceRadians = 0.01745;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	ERailwayRailMeshGaugeAnchor GaugeAnchorMode = ERailwayRailMeshGaugeAnchor::DeriveFromMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	double GaugeReferenceSliceFraction = 0.5;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	double GaugeFaceLateralMeters = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	ERailwayRailMeshRepeat RepeatMode = ERailwayRailMeshRepeat::ExactClip;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	double SegmentPhaseOffsetMeters = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	double MaxSegmentStretchRatio = 0.05;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	ERailwayRailMeshUv UvMode = ERailwayRailMeshUv::Imported;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	double TrackDistanceTileLengthMeters = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	ERailwayRailMeshNormals NormalMode = ERailwayRailMeshNormals::Jacobian;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	double MinLongitudinalStretchRatio = 0.5;
+
+	UPROPERTY(EditAnywhere, Category = "Deformation")
+	double MaxLongitudinalStretchRatio = 1.5;
+
+	UPROPERTY(EditAnywhere, Category = "DataProvenance")
+	FRailwayDataProvenance Provenance;
+
+	UPROPERTY()
+	FRailwayCompiledRailMesh Compiled;
+
+	UPROPERTY(VisibleAnywhere, Category = "Summary")
+	int32 CompiledFormatVersion = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Summary")
+	int32 ConverterVersion = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Summary")
+	FString SourceContentHash;
+
+	UPROPERTY(VisibleAnywhere, Category = "Summary")
+	FString CompiledDataHash;
+
+	UPROPERTY(VisibleAnywhere, Category = "Summary")
+	TArray<FString> ConversionSummary;
+
+	void UpdateSummary();
+#if WITH_EDITOR
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+#endif
+
+protected:
+	virtual void ValidateFields(TArray<FText>& Errors) const override;
+};
 UCLASS(BlueprintType)
 class RAILWAYDEFINITIONS_API URailwayTrackVisualDefinition : public URailwayDefinition
 {
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditAnywhere, Category = "TrackVisual")
+	ERailwayRailGeometryMode RailGeometryMode = ERailwayRailGeometryMode::ProceduralProfile;
+
+	UPROPERTY(EditAnywhere, Category = "TrackVisual")
+	TSoftObjectPtr<URailwayRailMeshDefinition> RailMesh;
+
+	UPROPERTY(EditAnywhere, Category = "TrackVisual")
+	TMap<FName, TSoftObjectPtr<UMaterialInterface>> RailMeshMaterials;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackVisual")
 	TSoftObjectPtr<URailwayRailProfileDefinition> RailProfile;
 
