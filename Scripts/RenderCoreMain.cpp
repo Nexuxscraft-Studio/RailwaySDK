@@ -158,11 +158,15 @@ void Mesh(const FTrackAlignment& A, double G, double X)
 #include "ProfileImportTests.h"
 #include "RailProfileTests.h"
 #include "ProductionRailTests.h"
-int main()
+#include "CustomRailTests.h"
+#include "RenderNetworkBenchmark.h"
+int main(int argc, char** argv)
 {
+	if (argc==2 && std::string(argv[1])=="--network") { BenchmarkNetwork(); return 0; }
 	TestProfileImport();
 	TestRailProfile();
 	TestProductionRails();
+	TestCustomRails();
 	FTrackBuildReport R;
 	for (double G : {.75,1.,1.435,1.668})
 		for (double X : {0.,9.9e6})
@@ -200,5 +204,6 @@ int main()
 	REQUIRE(Jump);
 	Sample(*Jump,true,false);
 	CheckProductionMesh(*Jump,false);
+	CheckCustomRails(*Jump, false);
 	std::puts("RR-S-GAUGE-01, RR-S-PLACE-01, RR-S-SAMPLE-01/02/03 passed");
 }

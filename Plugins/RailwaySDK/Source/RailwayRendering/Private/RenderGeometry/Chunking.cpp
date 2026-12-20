@@ -6,6 +6,8 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <map>
+#include <set>
 
 namespace Railway::Rendering
 {
@@ -68,6 +70,49 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 				}
 	}
 	const auto Tol = Visual && !Visual->Settings.Lods.empty() ? Visual->Settings.Lods.front() : FLodTolerance{};
+	const auto *Mesh = Visual && Visual->RailMesh ? &*Visual->RailMesh : nullptr;
+	FRailMeshRepeatPlan Plan;
+	double Radius = 0, EdgeCount = 0;
+	if (Mesh)
+	{
+		if (Mesh->Mesh.Lods.empty() || !(Tol.ChordError > 0 && Tol.MaxSpacing > 0))
+			return Fail(ERenderStatus::InvalidInput, ERenderIssueCode::InvalidSettings, 0, 0, 0);
+		const auto Status = PlanRailMeshRepeat(*Mesh, 0, A.GetLength3D().Value, Plan, Report);
+		if (Status != ERenderStatus::Ok)
+			return Status;
+		for (double Y : {Mesh->InclinedBoxMin[0], Mesh->InclinedBoxMax[0]})
+			for (double Z : {Mesh->InclinedBoxMin[1], Mesh->InclinedBoxMax[1]})
+				Radius = std::max(Radius, std::hypot(Mesh->OriginLateral + Y, Z));
+
+		// Count unique edges extending along the segment, including quad diagonals.
+		const auto &Source = Mesh->Mesh.Lods.front();
+		std::set<std::pair<std::uint32_t, std::uint32_t>> Edges;
+		for (std::size_t I = 0; I + 2 < Source.Indices.size(); I += 3)
+			for (std::size_t J = 0; J < 3; ++J)
+			{
+				const auto X = Source.Indices[I + J], Y = Source.Indices[I + (J + 1) % 3];
+				if (X >= Source.Positions.size() || Y >= Source.Positions.size())
+					return Fail(ERenderStatus::RailMeshInvalid, ERenderIssueCode::InvalidSettings, 0, X, Y);
+				if (Source.Positions[X][0] != Source.Positions[Y][0])
+					Edges.emplace(std::min(X, Y), std::max(X, Y));
+			}
+		// A plane only cuts edges whose longitudinal intervals contain it.
+		// Count the peak overlap, including diagonals, without summing disjoint
+		// slices. At a shared slice, ending edges leave as new edges enter.
+		std::map<float, std::int64_t> Events;
+		for (const auto& [I, J] : Edges)
+		{
+			const auto [Start, End] = std::minmax(Source.Positions[I][0], Source.Positions[J][0]);
+			++Events[Start];
+			--Events[End];
+		}
+		std::int64_t Active = 0;
+		for (const auto& Event : Events)
+		{
+			Active += Event.second;
+			EdgeCount = std::max(EdgeCount, static_cast<double>(Active));
+		}
+	}
 	std::vector<FChunkRange> Built;
 	auto Emit = [&](auto &Self, double Lo, double Hi, int Depth) -> ERenderStatus
 	{
@@ -77,21 +122,58 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 		C.bFirst = Lo == 0;
 		C.bLast = Hi == L;
 		std::vector<FStation> Stations;
-		FSamplingStats Stats;
-		FRenderReport Prediction;
-		const auto Status = SampleWithBudget(A, C.S0, C.S1, Points, Tol, Stations, Stats, Prediction,
-											  Visual ? Visual->Settings.MaxStationsPerChunk : 20000, !Points.empty());
-		if (Status != ERenderStatus::Ok)
+		C.AlignmentDistance = A.GetLength3D().Value;
+		double Count = 0;
+		if (Mesh)
 		{
-			Report.Issues.insert(Report.Issues.end(), Prediction.Issues.begin(), Prediction.Issues.end());
-			return Status;
+			if (A.SampleStations(C.S0, C.S1, 1e300, 1e300, Stations) != Track::ETrackStatus::Ok)
+				return Fail(ERenderStatus::TrackQueryFailed, ERenderIssueCode::TrackStatus, Lo, Hi, L);
+			double Peak = 0;
+			for (auto S : Stations)
+				for (auto Side : {Track::ETrackSide::Before, Track::ETrackSide::After})
+				{
+					if ((S.Value == Lo && Side == Track::ETrackSide::Before) ||
+						(S.Value == Hi && Side == Track::ETrackSide::After))
+						continue;
+					const auto F = A.EvaluateTrackFrame(S, Side);
+					const auto R = A.EvaluateFrameRates(S, Side);
+					if (!F.IsOk() || !R.IsOk())
+						return Fail(ERenderStatus::TrackQueryFailed, ERenderIssueCode::TrackStatus, S.Value, Hi, L);
+					const double Omega = Track::Length(Track::Cross(R.Value.AngularVelocity, F.Value.Basis.T));
+					Peak = std::max(Peak, std::abs(F.Value.Curvature.Horizontal) + Radius * Omega);
+				}
+			const double Step = Peak > 0 ? std::min(Tol.MaxSpacing, std::sqrt(8 * .9 * Tol.ChordError / Peak))
+										 : Tol.MaxSpacing;
+			const auto StartD = A.StationToDistance(C.S0), EndD = A.StationToDistance(C.S1);
+			if (!StartD.IsOk() || !EndD.IsOk())
+				return Fail(ERenderStatus::TrackQueryFailed, ERenderIssueCode::TrackStatus, Lo, Hi, L);
+			const double Segments = std::ceil((EndD.Value.Value - Plan.Anchor - 1e-9) / Plan.EffectiveLength)
+									- std::floor((StartD.Value.Value - Plan.Anchor + 1e-9) / Plan.EffectiveLength);
+			const auto Vertices = static_cast<double>(Mesh->Mesh.Lods.front().Positions.size());
+			Count = std::ceil(2 * Segments * (Vertices + EdgeCount * Plan.EffectiveLength / Step));
 		}
-		const auto Count = 2 * (Stations.size() * Ring + (C.bFirst + C.bLast) * Cap);
+		else
+		{
+			FSamplingStats Stats;
+			FRenderReport Prediction;
+			const auto Status = SampleWithBudget(A, C.S0, C.S1, Points, Tol, Stations, Stats, Prediction,
+												 Visual ? Visual->Settings.MaxStationsPerChunk : 20000, !Points.empty());
+			if (Status != ERenderStatus::Ok)
+			{
+				Report.Issues.insert(Report.Issues.end(), Prediction.Issues.begin(), Prediction.Issues.end());
+				return Status;
+			}
+			Count = static_cast<double>(2 * (Stations.size() * Ring + (C.bFirst + C.bLast) * Cap));
+		}
 		if (Count > Settings.MaxVerticesPerChunk)
 		{
 			if (Depth >= 4 || Hi - Lo <= 25)
-				return Fail(ERenderStatus::BudgetExceeded, ERenderIssueCode::VertexBudgetExceeded, Lo,
-							static_cast<double>(Count), Settings.MaxVerticesPerChunk);
+			{
+				const auto Status = Fail(ERenderStatus::BudgetExceeded, ERenderIssueCode::VertexBudgetExceeded,
+					Lo, Count, Settings.MaxVerticesPerChunk);
+				// Skip this range only. Report retains the station and rejected prediction.
+				return Mesh ? ERenderStatus::Ok : Status;
+			}
 			const double Mid = Boundary(std::midpoint(Lo, Hi));
 			const auto Left = Self(Self, Lo, Mid, Depth + 1);
 			return Left == ERenderStatus::Ok ? Self(Self, Mid, Hi, Depth + 1) : Left;
@@ -102,7 +184,7 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 		if (!Frame.IsOk() || !End.IsOk() || !C.GeometryHash)
 			return Fail(ERenderStatus::TrackQueryFailed, ERenderIssueCode::TrackStatus, Lo, Hi, L);
 		C.Index = static_cast<std::int32_t>(Built.size());
-		C.D0 = Built.empty() ? Frame.Value.Distance : Built.back().D1;
+		C.D0 = Built.empty() || Built.back().S1.Value != Lo ? Frame.Value.Distance : Built.back().D1;
 		C.D1 = End.Value;
 		auto Round = [Grid](double V) { return std::round(V / Grid) * Grid; };
 		const auto P = Frame.Value.Origin;
@@ -121,6 +203,7 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 			return Status;
 		Start = End;
 	}
+	if (Built.empty()) return ERenderStatus::BudgetExceeded;
 	Out.swap(Built);
 	return ERenderStatus::Ok;
 }

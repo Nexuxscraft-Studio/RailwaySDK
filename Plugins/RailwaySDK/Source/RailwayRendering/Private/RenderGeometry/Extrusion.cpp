@@ -1,5 +1,6 @@
-#include "RailMeshDeform.h"
 #include "RenderGeometry/Extrusion.h"
+#include "RailMeshDeform.h"
+#include "TrackCore/TrackConstants.h"
 #include "RailBox.h"
 #include "SamplingInternal.h"
 #include <algorithm>
@@ -88,6 +89,22 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 											 Stats, Report, Settings.MaxStationsPerChunk, true);
 		if (Result != ERenderStatus::Ok)
 			return Result;
+		// Independent horizontal and cant prefix sums can differ by a few ULPs.
+		// Sample both sides before emitting one ring per coincident station.
+		// Keep exact chunk endpoints and prefer a grade break inside the chunk.
+		size_t Rings = 0;
+		for (const auto S : Grid)
+		{
+			if (Rings && S.Value - Grid[Rings-1].Value <= K_StationAbsoluteTolerance &&
+				!(Rings == 1 && S == Chunk->S1))
+			{
+				if (S == Chunk->S1 || (Rings > 1 && A.EvaluateGradient(S, ETrackSide::Before).Value != A.EvaluateGradient(S).Value))
+					Grid[Rings-1] = S;
+				continue;
+			}
+			Grid[Rings++] = S;
+		}
+		Grid.resize(Rings);
 		const size_t Count = 2 * (Grid.size() * Ring.size() + (Chunk->bFirst + Chunk->bLast) * Strips.size());
 		if (Count > Settings.Chunks.MaxVerticesPerChunk)
 			return Fail(ERenderIssueCode::VertexBudgetExceeded, "Rail", Chunk->S0.Value, double(Count),
@@ -95,7 +112,8 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 
 		std::vector<FTrackFrame> Frames(Grid.size());
 		std::vector<ETrackStatus> States(Grid.size());
-		if (A.EvaluateTrackFrames(Grid, {}, Frames, States) != ETrackStatus::Ok)
+		if (A.EvaluateTrackFrames(Grid, {}, Frames, States) != ETrackStatus::Ok ||
+			std::any_of(States.begin(), States.end(), [](auto State) { return State != ETrackStatus::Ok; }))
 			return Fail(ERenderIssueCode::TrackStatus, "Frames", Chunk->S0.Value);
 		for (auto &F : Frames)
 		{

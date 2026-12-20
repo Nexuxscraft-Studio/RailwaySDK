@@ -33,9 +33,7 @@ std::uint64_t HashAlignmentRange(const Track::FTrackAlignment &A, FStation S0, F
 	{
 		for (auto Side : {Track::ETrackSide::Before, Track::ETrackSide::After})
 		{
-			if ((S.Value == S0.Value && Side == Track::ETrackSide::Before) ||
-				(S.Value == S1.Value && Side == Track::ETrackSide::After && S.Value != A.GetHorizontalLength()))
-				continue;
+			// Mitres consume both frame limits, including at a shared boundary.
 			const auto Result = A.EvaluateTrackFrame(S, Side);
 			if (!Result.IsOk())
 				return 0;
@@ -64,6 +62,22 @@ std::uint64_t HashChunk(const FChunkRange &C, const FCompiledTrackVisual &V, std
 	H.Word(C.GeometryHash); H.Word(V.ContentHash); H.Word(static_cast<std::uint32_t>(Lod));
 	H.Add(C.S0.Value); H.Add(C.S1.Value); H.Add(C.D0.Value); H.Add(C.D1.Value);
 	H.Word(C.bFirst); H.Word(C.bLast); H.Add(C.Origin);
+	H.Word(V.RailMesh.has_value());
+	if (V.RailMesh)
+	{
+		const auto &M = V.RailMesh->Mesh;
+		H.Word(M.SourceHash);
+		H.Add(V.RailMesh->Inclination); H.Add(V.RailMesh->OriginLateral);
+		H.Add(M.TrackDistanceTile); H.Word(static_cast<std::uint32_t>(M.UvSpanTiles));
+		H.Word(static_cast<std::uint8_t>(M.UvMode));
+		H.Word(static_cast<std::uint8_t>(M.NormalMode));
+		H.Word(M.bGaugeExplicit); H.Add(M.GaugeSlice); H.Add(M.GaugeFaceLateral);
+		H.Add(M.MinStretch); H.Add(M.MaxStretchRatio);
+		H.Add(M.SegmentLength); H.Add(M.PhaseOffset); H.Add(M.MaxStretch);
+		H.Word(static_cast<std::uint8_t>(M.Repeat));
+		if (M.Repeat == ERailMeshRepeat::StretchToFit)
+			H.Add(C.AlignmentDistance);
+	}
 	H.Add(V.Gauge); H.Add(V.RailTileAlong); H.Add(V.RailTileAcross);
 	H.Add(V.Settings.PositionScale); H.Word(V.Settings.MaxStationsPerChunk);
 	if (Lod >= 0 && static_cast<std::size_t>(Lod) < V.Settings.Lods.size())

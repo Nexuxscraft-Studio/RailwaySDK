@@ -138,9 +138,9 @@ ERenderStatus SampleWithBudget(const FTrackAlignment &A, FStation S0, FStation S
 			// A strip diagonal joins different profile points at the two stations.
 			if (bStripPairs)
 			{
-				for (size_t I = 1; I < Points.size() && !Split; I += 2)
+				for (size_t I = 0; I < (Points.size() / 2) * 2 && !Split; ++I)
 				{
-					const auto P = Points[I - 1], Q = Points[I];
+					const auto P = Points[I], Q = Points[I ^ 1];
 					const FCrossSectionPoint X{std::lerp(P.W, Q.W, T), std::lerp(P.Z, Q.Z, T), P.Anchor};
 					Split = Length(PointAt(F, X) - (PointAt(L, P) * (1 - T) + PointAt(R, Q) * T)) > Tol.ChordError;
 				}

@@ -84,14 +84,18 @@ void CheckProductionMesh(const FTrackAlignment& A, bool Parallel)
 		LastU=M.UV0[2*(S.size()-1)*P.Ring.size()];
 		for (size_t K=0; K<S.size(); ++K)
 		{
-			auto F=A.EvaluateTrackFrame(S[K]).Value;
-			const auto Before=A.EvaluateTrackFrame(S[K],ETrackSide::Before).Value.Basis;
-			if (S[K].Value>0 && S[K].Value<A.GetHorizontalLength() && Length(F.Basis.T-Before.T)>1e-6)
-			{
-				auto Mitre=[](auto X,auto Y){return (X+Y)*(1./(1.+Dot(X,Y)));};
-				F.Basis.R=Mitre(F.Basis.R,Before.R);
-				F.Basis.U=Mitre(F.Basis.U,Before.U);
-			}
+			auto Endpoint=[&](FStation Station){
+				auto F=A.EvaluateTrackFrame(Station).Value;
+				const auto Before=A.EvaluateTrackFrame(Station,ETrackSide::Before).Value.Basis;
+				if (Station.Value>0 && Station.Value<A.GetHorizontalLength() && Length(F.Basis.T-Before.T)>1e-6)
+				{
+					auto Mitre=[](auto X,auto Y){return (X+Y)*(1./(1.+Dot(X,Y)));};
+					F.Basis.R=Mitre(F.Basis.R,Before.R);
+					F.Basis.U=Mitre(F.Basis.U,Before.U);
+				}
+				return F;
+			};
+			auto F=Endpoint(S[K]);
 			const double U=A.StationToDistance(S[K]).Value.Value-std::floor(C[I].D0.Value);
 			std::vector<FTrackVec3> Ring;
 			for (size_t Side=0; Side<2; ++Side)
@@ -114,7 +118,7 @@ void CheckProductionMesh(const FTrackAlignment& A, bool Parallel)
 				}
 			if (K+1==S.size()) Previous=std::move(Ring);
 			if (!K) continue;
-			auto L=A.EvaluateTrackFrame(S[K-1]).Value;
+			auto L=Endpoint(S[K-1]);
 			auto At=[](const FTrackFrame& Frame, FCrossSectionPoint Pnt){
 				return Frame.Origin+Frame.Basis.R*Pnt.W+Frame.Basis.U*Pnt.Z;
 			};
