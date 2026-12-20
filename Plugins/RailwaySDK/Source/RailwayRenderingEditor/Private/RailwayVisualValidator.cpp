@@ -10,6 +10,81 @@
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
 
+#include "RailMeshConversion.h"
+#include "RailwayVisualDefinitions.h"
+#include "AssetToolsModule.h"
+#include "Factories/DataAssetFactory.h"
+#include "Engine/StaticMesh.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Editor.h"
+#include "PropertyEditorModule.h"
+#include "IDetailCustomization.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailWidgetRow.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace RailwayMeshActions
+{
+using FAsset=URailwayRailMeshDefinition;
+using FLibrary=URailwayRailMeshConversionLibrary;
+
+class FDetails final : public IDetailCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> Create() { return MakeShared<FDetails>(); }
+	void CustomizeDetails(IDetailLayoutBuilder& Builder) override
+	{
+		TArray<TWeakObjectPtr<UObject>> Objects;
+		Builder.GetObjectsBeingCustomized(Objects);
+		if (Objects.Num()!=1) return;
+		TWeakObjectPtr<FAsset> Weak=Cast<FAsset>(Objects[0].Get());
+		if (!Weak.IsValid()) return;
+		auto& Category=Builder.EditCategory("Conversion");
+		auto State=FLibrary::GetConversionState(*Weak.Get());
+		const TCHAR* States[]={TEXT("Not converted"),TEXT("Up to date"),TEXT("Out of date"),TEXT("Failed - see conversion report")};
+		Category.AddCustomRow(FText::FromString(TEXT("State"))).WholeRowContent()
+			[SNew(STextBlock).Text(FText::FromString(States[uint8(State)]))];
+		for (bool Detect : {true,false})
+		{
+			auto Label=Detect?NSLOCTEXT("Railway","DetectReference","Detect reference point"):NSLOCTEXT("Railway","ConvertRail","Convert");
+			Category.AddCustomRow(Label).WholeRowContent()
+			[SNew(SButton).Text(Label).OnClicked_Lambda([Weak,Detect](){
+				if (auto* D=Weak.Get())
+				{
+					if (Detect) FLibrary::DetectReferencePoint(*D);
+					else FLibrary::ConvertRailMesh(*D);
+				}
+				return FReply::Handled();
+			})];
+		}
+	}
+};
+
+void Run(FAssetData Asset)
+{
+	if (auto* D=Cast<FAsset>(Asset.GetAsset()))
+	{
+		FLibrary::ConvertRailMesh(*D);
+		return;
+	}
+	auto* Mesh=Cast<UStaticMesh>(Asset.GetAsset());
+	if (!Mesh) return;
+	auto& Tools=FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	FString Package, Name;
+	Tools.CreateUniqueAssetName(Asset.PackageName.ToString(),TEXT("_Rail"),Package,Name);
+	auto* Factory=NewObject<UDataAssetFactory>();
+	Factory->DataAssetClass=FAsset::StaticClass();
+	auto* Created=Cast<FAsset>(Tools.CreateAsset(Name,Asset.PackagePath.ToString(),FAsset::StaticClass(),Factory));
+	if (!Created) return;
+	Created->SourceMesh=Mesh;
+	Created->DefinitionId=FName(*Name);
+	Created->DisplayName=FText::FromString(Name);
+	if (FLibrary::DetectReferencePoint(*Created)) FLibrary::ConvertRailMesh(*Created);
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Created);
+}
+}
 namespace RailwayVisualEditor
 {
 using namespace Railway::Rendering;
@@ -38,6 +113,13 @@ FText DescribeIssue(const FRenderIssue& Issue)
 
 void ValidateDefinition(URailwayDefinition& Asset, TArray<FText>& Errors, TArray<FText>& Warnings)
 {
+	if (auto* D=Cast<URailwayRailMeshDefinition>(&Asset))
+	{
+		Asset.Validate(Errors);
+		if (URailwayRailMeshConversionLibrary::GetConversionState(*D,true)!=ERailwayConversionState::UpToDate)
+			Warnings.Add(FText::FromString(TEXT("RailMeshOutOfDate: inspect the conversion report and convert again.")));
+		return;
+	}
 	if (!Asset.Validate(Errors)) return;
 	FRenderReport Report;
 	// Content Browser assets have no alignment. Preview repeats this with the actual track gauge.
@@ -133,7 +215,7 @@ void ChooseProfile(FAssetData Asset)
 
 bool URailwayVisualValidator::CanValidateAsset_Implementation(const FAssetData&, UObject* Asset, FDataValidationContext&) const
 {
-	return Asset && (Asset->IsA<URailwayRailProfileDefinition>() || Asset->IsA<URailwaySleeperDefinition>() ||
+	return Asset && (Asset->IsA<URailwayRailMeshDefinition>() || Asset->IsA<URailwayRailProfileDefinition>() || Asset->IsA<URailwaySleeperDefinition>() ||
 		Asset->IsA<URailwayFastenerDefinition>() || Asset->IsA<URailwayTrackbedDefinition>() ||
 		Asset->IsA<URailwayTrackVisualDefinition>());
 }
@@ -153,10 +235,14 @@ class FRailwayRenderingEditorModule final : public IModuleInterface
 {
 	void StartupModule() override
 	{
+		FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").RegisterCustomClassLayout(
+			URailwayRailMeshDefinition::StaticClass()->GetFName(),FOnGetDetailCustomizationInstance::CreateStatic(&RailwayMeshActions::FDetails::Create));
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FRailwayRenderingEditorModule::RegisterMenus));
 	}
 	void ShutdownModule() override
 	{
+		if (auto* Properties=FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+			Properties->UnregisterCustomClassLayout(URailwayRailMeshDefinition::StaticClass()->GetFName());
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
 	}
@@ -169,6 +255,14 @@ class FRailwayRenderingEditorModule final : public IModuleInterface
 			const auto* Context = InMenu->FindContext<UContentBrowserAssetContextMenuContext>();
 			if (!Context || Context->SelectedAssets.Num() != 1) return;
 			const FAssetData& Asset = Context->SelectedAssets[0];
+			const bool Create=Asset.AssetClassPath==UStaticMesh::StaticClass()->GetClassPathName();
+			if (Create || Asset.AssetClassPath==URailwayRailMeshDefinition::StaticClass()->GetClassPathName())
+			{
+				InMenu->FindOrAddSection("Railway").AddMenuEntry("RailwayMeshAction",
+					Create?NSLOCTEXT("Railway","CreateRail","Create Rail Mesh Definition"):NSLOCTEXT("Railway","ConvertRail","Convert"),
+					FText::GetEmpty(),FSlateIcon(),FUIAction(FExecuteAction::CreateStatic(&RailwayMeshActions::Run,Asset)));
+				return;
+			}
 			if (Asset.AssetClassPath != URailwayRailProfileDefinition::StaticClass()->GetClassPathName()) return;
 			InMenu->FindOrAddSection("Railway").AddMenuEntry("RailwayImportProfile",
 				NSLOCTEXT("RailwayRendering", "ImportProfile", "Import Rail Profile (CSV/JSON)"),
