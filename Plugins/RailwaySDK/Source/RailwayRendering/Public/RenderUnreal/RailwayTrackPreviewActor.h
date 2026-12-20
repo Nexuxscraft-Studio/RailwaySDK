@@ -42,6 +42,11 @@ public:
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") FRailwayPreviewSampling Sampling;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
 	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowRails = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowSleepers = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowFasteners = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bUseHISM = false;
+	// Zero uses the spacing from the visual definition.
+	UPROPERTY(EditAnywhere, Category="Railway|Visual", meta=(ClampMin="0")) double SleeperSpacingOverrideMeters = 0;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawDebugGeometry = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDebugOnlyWhenSelected = true;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawRailMeshSegmentBoundaries = false;

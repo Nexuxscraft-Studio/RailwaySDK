@@ -23,19 +23,45 @@ for (u, v), (w, z) in zip(ring, ring[1:] + ring[:1]):
         uv.append((x, t))
     indices.extend([(n,), (n+1,), (n+2,), (n,), (n+2,), (n+3,)])
 
-blob = bytearray()
-views, accessors = [], []
-for i, rows in enumerate([positions, normals, uv, indices]):
-    data = b"".join(struct.pack("<" + ("I" if i == 3 else "f")*len(row), *row) for row in rows)
-    views.append(dict(buffer=0, byteOffset=len(blob), byteLength=len(data)))
-    blob.extend(data)
-    accessors.append(dict(bufferView=i, count=len(rows), componentType=5125 if i == 3 else 5126,
-                          type=["VEC3","VEC3","VEC2","SCALAR"][i]))
-accessors[0].update(min=list(map(min, zip(*positions))), max=list(map(max, zip(*positions))))
-model = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[0])],
-             nodes=[dict(mesh=0, name="SYNTH_RailA")],
-             meshes=[dict(name="SYNTH_RailA", primitives=[dict(indices=3, attributes=dict(POSITION=0, NORMAL=1, TEXCOORD_0=2))])],
-             buffers=[dict(byteLength=len(blob), uri="data:application/octet-stream;base64,"+base64.b64encode(blob).decode())],
-             bufferViews=views, accessors=accessors)
-with (Path(sys.argv[1]) / "SYNTH_RailA.gltf").open("x") as stream:
-    json.dump(model, stream)
+def write_mesh(name):
+    blob = bytearray()
+    views, accessors = [], []
+    for i, rows in enumerate([positions, normals, uv, indices]):
+        data = b"".join(struct.pack("<" + ("I" if i == 3 else "f")*len(row), *row) for row in rows)
+        views.append(dict(buffer=0, byteOffset=len(blob), byteLength=len(data)))
+        blob.extend(data)
+        accessors.append(dict(bufferView=i, count=len(rows), componentType=5125 if i == 3 else 5126,
+                              type=["VEC3","VEC3","VEC2","SCALAR"][i]))
+    accessors[0].update(min=list(map(min, zip(*positions))), max=list(map(max, zip(*positions))))
+    model = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[0])],
+                 nodes=[dict(mesh=0, name=name)],
+                 meshes=[dict(name=name, primitives=[dict(indices=3, attributes=dict(POSITION=0, NORMAL=1, TEXCOORD_0=2))])],
+                 buffers=[dict(byteLength=len(blob), uri="data:application/octet-stream;base64,"+base64.b64encode(blob).decode())],
+                 bufferViews=views, accessors=accessors)
+    with (Path(sys.argv[1]) / f"{name}.gltf").open("x") as stream:
+        json.dump(model, stream)
+
+write_mesh("SYNTH_RailA")
+
+
+def box(name, width, length, bottom, top):
+    positions.clear()
+    normals.clear()
+    uv.clear()
+    indices.clear()
+    bounds = [(-width/2, width/2), (bottom, top), (-length/2, length/2)]
+    for axis in range(3):
+        for side in range(2):
+            start = len(positions)
+            for u, v in [(0,0), (1,0), (1,1), (0,1)]:
+                bits = [side, u, v] if side else [side, v, u]
+                positions.append(tuple(bounds[i][bits[(i-axis)%3]] for i in range(3)))
+                normals.append(tuple((2*side-1) if i == axis else 0 for i in range(3)))
+                uv.append((u,v))
+            indices.extend((start+i,) for i in (0,1,2,0,2,3))
+    write_mesh(name)
+
+
+if "--instances" in sys.argv:
+    box("SYNTH_Sleeper", .22, 2., -.15, 0.)
+    box("SYNTH_Clip", .09, .04, 0., .045)

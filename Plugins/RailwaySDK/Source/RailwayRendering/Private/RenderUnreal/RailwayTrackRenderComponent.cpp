@@ -1,4 +1,6 @@
 #include "RenderUnreal/RailwayTrackRenderComponent.h"
+#include "RenderGeometry/Placement.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "RenderUnreal/RailwayRenderingModule.h"
 #include "RenderUnreal/RailwayRenderMeshBuilder.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
@@ -8,6 +10,8 @@
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 #include "MeshDescription.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -34,6 +38,10 @@ void URailwayTrackRenderComponent::Reconcile(bool bClear)
 			if (IsValid(Part)) Part->DestroyComponent();
 		}
 		ChunkMeshComponents.Reset();
+		for (UStaticMeshComponent* Part : InstanceComponents)
+			if (IsValid(Part)) Part->DestroyComponent();
+		InstanceComponents.Reset();
+		InstanceChunkIndices.Reset();
 		Chunks.Reset();
 	}
 	// Undo can restore attachment references independently of non-transactional caches.
@@ -42,6 +50,7 @@ void URailwayTrackRenderComponent::Reconcile(bool bClear)
 	for (USceneComponent* Child : Children)
 	{
 		if (IsValid(Child) && Child->ComponentHasTag(RailwayGeneratedTag) &&
+			!InstanceComponents.ContainsByPredicate([Child](UStaticMeshComponent* Part) { return Child == Part; }) &&
 			!ChunkMeshComponents.ContainsByPredicate([Child](UStaticMeshComponent* Part) { return Child == Part; }))
 		{
 			Child->DestroyComponent();
@@ -84,6 +93,8 @@ void URailwayTrackRenderComponent::OnComponentDestroyed(bool bDestroyingHierarch
 
 int32 URailwayTrackRenderComponent::FindChunkForComponent(const UPrimitiveComponent* Component) const
 {
+	const int32 Index = InstanceComponents.IndexOfByPredicate([Component](UStaticMeshComponent* Part) { return Part == Component; });
+	if (Index != INDEX_NONE) return InstanceChunkIndices[Index];
 	return ChunkMeshComponents.IndexOfByPredicate([Component](UStaticMeshComponent* Part) { return Part == Component; });
 }
 
@@ -158,6 +169,8 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 	{
 		Visual.Gauge = {Source->GaugeMeters, Source->GaugeMeasurementDepthMeters, Source->CantReferenceWidthMeters};
 	}
+	if (Visual.Sleepers && SleeperSpacingOverrideMeters != 0)
+		Visual.Sleepers->Spacing = SleeperSpacingOverrideMeters;
 	Visual.Settings.PositionScale = 100;
 	Visual.Settings.Lods = {{Settings.ChordError, FMath::DegreesToRadians(Settings.FrameAngle),
 		Settings.MaxSpacing, Settings.MinSpacing, Settings.MaxDepth}};
@@ -206,6 +219,7 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 			continue;
 		}
 
+		[[maybe_unused]] const double FinalizeStart = FPlatformTime::Seconds();
 		FMeshDescription Description;
 		TArray<FText> Errors;
 		if (!Railway::Rendering::Unreal::ToMeshDescription(Buffers, Description, Errors))
@@ -254,6 +268,122 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 		}
 		ChunkMeshComponents.Add(Part);
 		Chunks.Add(Range);
+		if (!Visual.Sleepers || (!bShowSleepers && !bShowFasteners)) continue;
+
+		[[maybe_unused]] const int32 FirstBatch = InstanceComponents.Num();
+		[[maybe_unused]] const double PlacementStart = FPlatformTime::Seconds();
+		std::vector<FRenderInstance> Sleepers, Clips;
+		if (PlaceSleepers(*Input, Visual, Range, Sleepers, Report) != ERenderStatus::Ok ||
+			(bShowFasteners && PlaceFasteners(Visual, Sleepers, Clips, Report) != ERenderStatus::Ok))
+		{
+			SkipChunk(TEXT("Invalid sleeper or fastener placement."));
+			continue;
+		}
+
+		[[maybe_unused]] const double PlacementEnd = FPlatformTime::Seconds();
+		// Each layer has independent visibility and one material policy. Resolve slot aliases
+		// before batching so duplicate variants share a component.
+		auto AddLayer = [&](const std::vector<FRenderInstance>& Items, bool bSleeper)
+		{
+			if (Items.empty()) return true;
+			if (!Assets) return false;
+			TMap<uint32, const FInstanceAssetDesc*> Slots;
+			if (bSleeper)
+			{
+				for (const auto& Variant : Visual.Sleepers->Variants) Slots.Add(Variant.AssetSlot, &Variant);
+			}
+			else
+			{
+				for (const auto& Clip : Visual.Fasteners) Slots.Add(Clip.Asset.AssetSlot, &Clip.Asset);
+			}
+
+			TMap<UStaticMesh*, TArray<FTransform>> Groups;
+			for (const auto& Item : Items)
+			{
+				const auto* Slot = Slots.Find(Item.AssetSlot);
+				if (!Slot || !Assets->Meshes.IsValidIndex(int32(Item.AssetSlot))) return false;
+				UStaticMesh* SourceMesh = Assets->Meshes[Item.AssetSlot];
+				if (!IsValid(SourceMesh)) return false;
+				const auto& Q = (*Slot)->AssetToTrack;
+				const auto& A = (*Slot)->AnchorOffset;
+				const FQuat Rotation = Railway::Track::Unreal::ToUnrealRotation(Item.Basis) * FQuat(Q[0], Q[1], Q[2], Q[3]);
+				const FVector Location = Railway::Track::Unreal::ToUnrealPosition(Item.Position) -
+					Part->GetRelativeLocation() - Rotation.RotateVector(FVector(A[0], A[1], A[2]) * 100.);
+				Groups.FindOrAdd(SourceMesh).Emplace(Rotation, Location);
+			}
+			for (auto& Group : Groups)
+			{
+				constexpr int32 MaxBatch = 20000;
+				if (Group.Value.Num() > MaxBatch)
+				{
+					Report.Issues.push_back({ERenderIssueSeverity::Error, ERenderIssueCode::InstanceBudgetExceeded,
+						Range.S0.Value, double(Group.Value.Num()), double(MaxBatch), "Resolved instance group"});
+					return false;
+				}
+			}
+			for (auto& Group : Groups)
+			{
+				auto* Batch = NewObject<UInstancedStaticMeshComponent>(GetOwner(),
+					bUseHISM ? UHierarchicalInstancedStaticMeshComponent::StaticClass() : UInstancedStaticMeshComponent::StaticClass(),
+					NAME_None, RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+				Batch->ClearFlags(RF_Transactional);
+				Batch->ComponentTags.Add(RailwayGeneratedTag);
+				Batch->ComponentTags.Add(bSleeper ? FName(TEXT("RailwaySleeper")) : FName(TEXT("RailwayFastener")));
+				Batch->SetupAttachment(this);
+				Batch->SetMobility(GetMobility());
+				Batch->SetCanEverAffectNavigation(false);
+				Batch->bEnableAutoLODGeneration = false;
+				Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Batch->SetGenerateOverlapEvents(false);
+				Batch->SetRelativeLocation(Part->GetRelativeLocation());
+				Batch->SetStaticMesh(Group.Key);
+				if (bSleeper && Assets->Materials.IsValidIndex(Assets->SleeperMaterialIndex) && Assets->Materials[Assets->SleeperMaterialIndex])
+				{
+					for (int32 Slot = 0; Slot < Group.Key->GetStaticMaterials().Num(); ++Slot)
+						Batch->SetMaterial(Slot, Assets->Materials[Assets->SleeperMaterialIndex]);
+				}
+				const int32 Count = Group.Value.Num();
+				Batch->AddInstances(Group.Value, false, false, false);
+				Batch->RegisterComponent();
+				if (!Batch->IsRegistered() || Batch->GetInstanceCount() != Count)
+				{
+					Batch->DestroyComponent();
+					return false;
+				}
+				InstanceComponents.Add(Batch);
+				InstanceChunkIndices.Add(Chunks.Num() - 1);
+			}
+			return true;
+		};
+		if ((bShowSleepers && !AddLayer(Sleepers, true)) || (bShowFasteners && !AddLayer(Clips, false)))
+		{
+			while (InstanceComponents.Num() > FirstBatch)
+			{
+				InstanceComponents.Pop()->DestroyComponent();
+				InstanceChunkIndices.Pop();
+			}
+			SkipChunk(TEXT("Instance budget, mesh resolution or component registration failed."));
+			continue;
+		}
+#if !UE_BUILD_SHIPPING
+		if (FParse::Param(FCommandLine::Get(), TEXT("RailwayInstances")))
+		{
+			const double FinalizeEnd = FPlatformTime::Seconds();
+			int32 NaniteBatches = 0;
+			uint64 ResourceBytes = 0;
+			for (int32 I = FirstBatch; I < InstanceComponents.Num(); ++I)
+			{
+				auto* Batch = InstanceComponents[I].Get();
+				ResourceBytes += Batch->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
+				NaniteBatches += Batch->GetStaticMesh()->HasValidNaniteData() ? 1 : 0;
+			}
+			UE_LOG(LogRailwayRendering, Display,
+				TEXT("RailwayInstances %s chunk=%d sleepers=%d fasteners=%d components=%d naniteData=%d placementMs=%.6f finalizeMs=%.6f componentResourceBytes=%llu"),
+				bUseHISM ? TEXT("HISM") : TEXT("ISM"), Range.Index, bShowSleepers ? int32(Sleepers.size()) : 0,
+				int32(Clips.size()), InstanceComponents.Num() - FirstBatch, NaniteBatches, (PlacementEnd - PlacementStart) * 1000.,
+				((PlacementStart - FinalizeStart) + (FinalizeEnd - PlacementEnd)) * 1000., ResourceBytes);
+		}
+#endif
 	}
 	if (Diagnostics)
 		Report.Issues.insert(Report.Issues.end(), Diagnostics->Issues.begin(), Diagnostics->Issues.end());

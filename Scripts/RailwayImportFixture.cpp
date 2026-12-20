@@ -90,6 +90,45 @@ bool FRailwayImportFixture::RunTest(const FString&)
 	Visual->RailGeometryMode = ERailwayRailGeometryMode::CustomStaticMesh;
 	Visual->RailMesh = Rail;
 	Procedural->RailProfile = Profile;
+	if (FParse::Param(FCommandLine::Get(), TEXT("RailwayInstances")))
+	{
+		auto ImportBox = [](const FString& Name) -> UStaticMesh*
+		{
+			auto* Box = NewObject<UAssetImportTask>();
+			Box->Filename = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / (Name + TEXT(".gltf")));
+			Box->DestinationPath = TEXT("/Game/Railway/Test/Import");
+			Box->bAutomated = true;
+			Box->bSave = true;
+			TArray<UAssetImportTask*> Batch{Box};
+			FAssetToolsModule::Get().ImportAssetTasks(Batch);
+			for (auto* Item : Box->GetObjects())
+				if (auto* Result = Cast<UStaticMesh>(Item)) return Result;
+			return nullptr;
+		};
+		auto* Timber = ImportBox(TEXT("SYNTH_Sleeper"));
+		auto* Block = ImportBox(TEXT("SYNTH_Clip"));
+		auto* Tie = NewAsset<URailwaySleeperDefinition>(TEXT("SYNTH_TieDef"));
+		auto* Clip = NewAsset<URailwayFastenerDefinition>(TEXT("SYNTH_ClipDef"));
+		if (!Timber || !Block || !Tie || !Clip) return false;
+		Timber->GetNaniteSettings().bEnabled = true;
+		Timber->PostEditChange();
+		if (!Save(Timber)) return false;
+		Tie->Meshes.Emplace(Timber);
+		Tie->NominalLengthMeters = 2;
+		Tie->NominalWidthMeters = .22;
+		Tie->NominalHeightMeters = .15;
+		if (Timber->GetBoundingBox().GetSize().X > 100) Tie->AssetToTrackRotation.Yaw = 90;
+		Clip->Mesh = Block;
+		if (Block->GetBoundingBox().GetSize().Y > 6) Clip->AssetToTrackRotation.Yaw = 90;
+		Clip->SeatOffsetsMeters = {FVector2D(.07, 0), FVector2D(-.07, 0)};
+		if (!Save(Tie) || !Save(Clip)) return false;
+		for (auto* V : {Visual, Procedural})
+		{
+			V->Sleeper = Tie;
+			V->SleeperSpacingMeters = .625;
+			V->Fasteners.Emplace(Clip);
+		}
+	}
 	if (!Save(Rail) || !Save(Profile) || !Save(Visual) || !Save(Procedural)) return false;
 	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
 	auto* Actor = World->SpawnActor<ARailwayTrackPreviewActor>();
