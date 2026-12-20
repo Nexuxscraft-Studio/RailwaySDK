@@ -4,11 +4,9 @@
 #include "Materials/MaterialInterface.h"
 #include <bit>
 
-using namespace Railway::Rendering;
-
-FRailProfileDesc DescribeRailProfile(const URailwayRailProfileDefinition& Profile)
+Railway::Rendering::FRailProfileDesc DescribeRailProfile(const URailwayRailProfileDefinition& Profile)
 {
-	FRailProfileDesc Result;
+	Railway::Rendering::FRailProfileDesc Result;
 	Result.Id = TCHAR_TO_UTF8(*Profile.DefinitionId.ToString());
 	Result.RegionCount = static_cast<uint16>(Profile.MaterialRegionNames.Num());
 	for (FName Name : Profile.MaterialRegionNames)
@@ -24,21 +22,21 @@ FRailProfileDesc DescribeRailProfile(const URailwayRailProfileDefinition& Profil
 		Result.LodMaxDeviation.push_back(Lod.MaxDeviationMeters);
 		for (const auto& Point : Lod.Outline)
 			Outline.push_back({Point.PositionMeters.X, Point.PositionMeters.Y,
-				static_cast<EProfileEdge>(Point.Edge), Point.MaterialRegion});
+				static_cast<Railway::Rendering::EProfileEdge>(Point.Edge), Point.MaterialRegion});
 	}
 	return Result;
 }
 
-FTrackbedSectionDesc DescribeTrackbed(const URailwayTrackbedDefinition& Bed)
+Railway::Rendering::FTrackbedSectionDesc DescribeTrackbed(const URailwayTrackbedDefinition& Bed)
 {
-	FTrackbedSectionDesc Result;
+	Railway::Rendering::FTrackbedSectionDesc Result;
 	Result.bSleeperBottomDatum = Bed.Datum == ERailwayTrackbedDatum::SleeperBottom;
 	Result.TileAlong = Bed.TileLengthAlongMeters;
 	Result.TileAcross = Bed.TileLengthAcrossMeters;
 	Result.RegionCount = static_cast<uint16>(Bed.MaterialRegionNames.Num());
 	for (const auto& Point : Bed.TopSurface)
 		Result.TopSurface.push_back({Point.PositionMeters.X, Point.PositionMeters.Y,
-			static_cast<EAnchor>(Point.Anchor), static_cast<EProfileEdge>(Point.Edge), Point.MaterialRegion});
+			static_cast<Railway::Rendering::EAnchor>(Point.Anchor), static_cast<Railway::Rendering::EProfileEdge>(Point.Edge), Point.MaterialRegion});
 	return Result;
 }
 
@@ -60,7 +58,7 @@ struct FVisualHash
 		(Scalar(Values), ...);
 	}
 
-	void Section(const FCompiledSection& S)
+	void Section(const Railway::Rendering::FCompiledSection& S)
 	{
 		Add(S.bClosed, S.Perimeter, S.MaxRadius, S.Area, S.Ring.size());
 		for (const auto& P : S.Ring)
@@ -73,14 +71,14 @@ struct FVisualHash
 			Add(T[0], T[1], T[2]);
 	}
 
-	void Instance(const FInstanceAssetDesc& I)
+	void Instance(const Railway::Rendering::FInstanceAssetDesc& I)
 	{
 		Add(I.AssetSlot);
 		for (double X : I.AnchorOffset) Add(X);
 		for (double X : I.AssetToTrack) Add(X);
 	}
 
-	uint64 Compute(const FCompiledTrackVisual& V)
+	uint64 Compute(const Railway::Rendering::FCompiledTrackVisual& V)
 	{
 		const auto& S = V.Settings;
 		Add(V.Gauge.Gauge, V.Gauge.MeasurementDepth, V.Gauge.CantReferenceWidth,
@@ -110,12 +108,12 @@ struct FVisualHash
 
 struct FVisualResolver
 {
-	FRenderReport& Report;
+	Railway::Rendering::FRenderReport& Report;
 	FRailwayResolvedVisualAssets Assets;
 
 	void Error(const FString& Field)
 	{
-		Report.Issues.push_back({ERenderIssueSeverity::Error, ERenderIssueCode::InvalidSettings, 0, 0, 0, TCHAR_TO_UTF8(*Field)});
+		Report.Issues.push_back({Railway::Rendering::ERenderIssueSeverity::Error, Railway::Rendering::ERenderIssueCode::InvalidSettings, 0, 0, 0, TCHAR_TO_UTF8(*Field)});
 	}
 
 	template<class T>
@@ -149,7 +147,7 @@ struct FVisualResolver
 		Assets.Materials.Add(Loaded);
 	}
 
-	FInstanceAssetDesc Instance(const TSoftObjectPtr<UStaticMesh>& Ref, FVector Anchor, FRotator Rotation, const FString& Field)
+	Railway::Rendering::FInstanceAssetDesc Instance(const TSoftObjectPtr<UStaticMesh>& Ref, FVector Anchor, FRotator Rotation, const FString& Field)
 	{
 		auto* Mesh = Ref.LoadSynchronous();
 		if (!Mesh) Error(Field + TEXT(" unresolved"));
@@ -159,8 +157,8 @@ struct FVisualResolver
 };
 }
 
-FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTrackVisualDefinition* Visual, const FGaugeParams& Gauge,
-	FRenderReport& OutReport, FRailwayResolvedVisualAssets& OutAssets)
+Railway::Rendering::FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTrackVisualDefinition* Visual, const Railway::Rendering::FGaugeParams& Gauge,
+	Railway::Rendering::FRenderReport& OutReport, FRailwayResolvedVisualAssets& OutAssets)
 {
 	check(IsInGameThread());
 	OutAssets = {};
@@ -169,7 +167,7 @@ FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTrackVisualDefinition* 
 	if (!Resolver.Validate(Visual, TEXT("Visual"))) return {};
 	const auto* Profile = Visual->RailProfile.LoadSynchronous();
 	if (!Resolver.Validate(Profile, TEXT("RailProfile"))) return {};
-	auto Result = std::make_shared<FCompiledTrackVisual>();
+	auto Result = std::make_shared<Railway::Rendering::FCompiledTrackVisual>();
 	Result->Gauge = Gauge;
 	const auto& Input = Visual->RenderSettings;
 	auto& Settings = Result->Settings;
@@ -187,10 +185,10 @@ FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTrackVisualDefinition* 
 		Settings.Lods.push_back({L.ChordErrorMeters, FMath::DegreesToRadians(L.FrameAngleDegrees),
 			L.MaxSpacingMeters, L.MinSpacingMeters, L.MaxDepth});
 	}
-	const FRailInstallDesc Install{Visual->RailInclinationRadians, Visual->SeatPadThicknessMeters,
+	const Railway::Rendering::FRailInstallDesc Install{Visual->RailInclinationRadians, Visual->SeatPadThicknessMeters,
 		Settings.RailWidthWarn, Settings.RailWidthError};
-	if (CompileRailProfile(DescribeRailProfile(*Profile), Install, Gauge, Tolerances, Result->Rail.emplace(), OutReport)
-		!= ERenderStatus::Ok) return {};
+	if (Railway::Rendering::CompileRailProfile(DescribeRailProfile(*Profile), Install, Gauge, Tolerances, Result->Rail.emplace(), OutReport)
+		!= Railway::Rendering::ERenderStatus::Ok) return {};
 
 	for (const auto& Pair : Visual->RailMaterials)
 		if (!Profile->MaterialRegionNames.Contains(Pair.Key) || Pair.Value.IsNull())
@@ -232,8 +230,8 @@ FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTrackVisualDefinition* 
 			Resolver.Error(TEXT("Trackbed.Datum SleeperBottom requires Sleeper"));
 			return {};
 		}
-		if (CompileTrackbed(DescribeTrackbed(*Bed), Result->Rail->SeatDepth, Sleeper ? Sleeper->NominalHeightMeters : 0,
-			Result->Trackbed.emplace(), OutReport) != ERenderStatus::Ok) return {};
+		if (Railway::Rendering::CompileTrackbed(DescribeTrackbed(*Bed), Result->Rail->SeatDepth, Sleeper ? Sleeper->NominalHeightMeters : 0,
+			Result->Trackbed.emplace(), OutReport) != Railway::Rendering::ERenderStatus::Ok) return {};
 		for (int32 I = 0; I < Bed->MaterialRegionNames.Num(); ++I)
 		{
 			if (Bed->Materials.IsEmpty()) Resolver.Assets.Materials.Add(nullptr);
@@ -243,7 +241,7 @@ FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTrackVisualDefinition* 
 	if (Sleeper) Resolver.Material(Sleeper->MaterialOverride, TEXT("Sleeper.MaterialOverride"));
 	// RR-D07 retains usable geometry for a width error. Consumers must inspect the report.
 	for (const auto& Issue : OutReport.Issues)
-		if (Issue.Severity == ERenderIssueSeverity::Error && Issue.Code != ERenderIssueCode::RailWidthMismatch)
+		if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Error && Issue.Code != Railway::Rendering::ERenderIssueCode::RailWidthMismatch)
 			return {};
 	Result->ContentHash = FVisualHash{}.Compute(*Result);
 	OutAssets = MoveTemp(Resolver.Assets);
