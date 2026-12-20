@@ -99,13 +99,14 @@ UStaticMesh* BuildTransientStaticMesh(UObject* Outer, TConstArrayView<const FMes
 	TConstArrayView<UMaterialInterface*> Materials, const FRailwayPreviewSampling&, TArray<FText>& OutErrors)
 {
 	check(IsInGameThread());
-	if (!Outer || Lods.Num() != 1 || !Lods[0] || !Lods[0]->Triangles().Num() || Materials.Num() != 1 || !Materials[0])
+	if (!Outer || Lods.Num() != 1 || !Lods[0] || !Lods[0]->Triangles().Num() || Materials.IsEmpty() || Materials.Contains(nullptr))
 	{
-		OutErrors.Add(FText::FromString(TEXT("Preview rails require one populated LOD and one material.")));
+		OutErrors.Add(FText::FromString(TEXT("Preview rails require one populated LOD and valid materials.")));
 		return nullptr;
 	}
 	UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
-	Mesh->GetStaticMaterials().Emplace(Materials[0], SlotName(0));
+	for (int32 Slot = 0; Slot < Materials.Num(); ++Slot)
+		Mesh->GetStaticMaterials().Emplace(Materials[Slot], SlotName(Slot));
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
 	Params.bFastBuild = true;
 	Params.bMarkPackageDirty = false;

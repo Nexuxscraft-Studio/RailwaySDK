@@ -132,7 +132,7 @@ Left gauge point             L_g  = C − (G/2)·R − d_G·U
 Right gauge point            R_g  = C + (G/2)·R − d_G·U
 ```
 
-"Left" and "right" always refer to the **alignment direction** (increasing station). Running-surface points are the wheel–rail contact reference for vehicle physics and the rail-head centre line for rendering. Gauge points are for gauge checks and later flange/turnout geometry. Validation requires e > G > 0 and d_G ≥ 0.
+"Left" and "right" always refer to the **alignment direction** (increasing station). Running-surface points are the wheel–rail contact reference for vehicle physics. Rendering places each crown using the installed gauge anchor for both profiles and imported rails ([RailwayRendering mathematics §2.4](../RailwayRendering/MATHEMATICS.md)). Gauge points are for gauge checks and later flange/turnout geometry. Validation requires e > G > 0 and d_G ≥ 0.
 
 ## 8. Direction of travel — D-17
 

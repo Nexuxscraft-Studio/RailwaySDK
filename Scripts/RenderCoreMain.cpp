@@ -111,7 +111,7 @@ void Mesh(const FTrackAlignment& A, double G, double X)
 	}
 	FRenderReport Report;
 	std::vector<FChunkRange> Chunks;
-	REQUIRE(PartitionAlignment(A,{},Chunks,Report)==Status::Ok && Chunks.size()==1);
+	REQUIRE(PartitionAlignment(A,{},Chunks,Report)==Status::Ok && Chunks.size()==2);
 	FCompiledTrackVisual Visual;
 	Visual.Gauge={G,.014,G+.05};
 	FRenderMeshBuffers M;
@@ -157,10 +157,12 @@ void Mesh(const FTrackAlignment& A, double G, double X)
 
 #include "ProfileImportTests.h"
 #include "RailProfileTests.h"
+#include "ProductionRailTests.h"
 int main()
 {
 	TestProfileImport();
 	TestRailProfile();
+	TestProductionRails();
 	FTrackBuildReport R;
 	for (double G : {.75,1.,1.435,1.668})
 		for (double X : {0.,9.9e6})
@@ -197,5 +199,6 @@ int main()
 	auto Jump=FTrackAlignmentBuilder::Build(D,Policy,R);
 	REQUIRE(Jump);
 	Sample(*Jump,true,false);
+	CheckProductionMesh(*Jump,false);
 	std::puts("RR-S-GAUGE-01, RR-S-PLACE-01, RR-S-SAMPLE-01/02/03 passed");
 }

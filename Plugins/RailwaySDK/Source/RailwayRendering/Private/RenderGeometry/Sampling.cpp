@@ -45,36 +45,6 @@ ERenderStatus DeriveGaugeParams(const FTrackAlignment &A, FGaugeParams &Out, FSt
 	return ERenderStatus::Ok;
 }
 
-ERenderStatus PartitionAlignment(const FTrackAlignment &A, const FChunkSettings &Settings,
-								 std::vector<FChunkRange> &Out, FRenderReport &Report)
-{
-	Out.clear();
-	const double Grid = Settings.OriginGrid;
-	if (!Positive(Grid) || !Positive(Settings.TargetLength) || !(Settings.SnapDistance >= 0) ||
-		!std::isfinite(Settings.SnapDistance) || !Positive(A.GetHorizontalLength()) || !Settings.MaxVerticesPerChunk)
-		return Failure(Report, "Chunks", 0);
-	FChunkRange Chunk;
-	Chunk.Index = 0;
-	Chunk.S0 = FStation(0);
-	Chunk.S1 = FStation(A.GetHorizontalLength());
-	Chunk.bFirst = Chunk.bLast = true;
-	const auto Start = A.EvaluateTrackFrame(Chunk.S0);
-	const auto End = A.StationToDistance(Chunk.S1);
-	if (!Start.IsOk())
-		return Failure(Report, "Start", 0, Start.Status);
-	if (!End.IsOk())
-		return Failure(Report, "End", Chunk.S1.Value, End.Status);
-	Chunk.D0 = Start.Value.Distance;
-	Chunk.D1 = End.Value;
-	auto Snap = [Grid](double V) { return std::round(V / Grid) * Grid; };
-	const auto C = Start.Value.Origin;
-	Chunk.Origin = {Snap(C.X), Snap(C.Y), Snap(C.Z)};
-	if (!std::isfinite(Length(Chunk.Origin)))
-		return Failure(Report, "OriginGrid", 0);
-	Out.push_back(Chunk);
-	return ERenderStatus::Ok;
-}
-
 static FTrackVec3 PointAt(const FTrackFrame &Frame, FCrossSectionPoint Q)
 {
 	if (Q.Anchor == EAnchor::Level)
@@ -100,7 +70,7 @@ ERenderStatus SampleRenderStations(const FTrackAlignment &A, FStation S0, FStati
 ERenderStatus SampleWithBudget(const FTrackAlignment &A, FStation S0, FStation S1,
 							   std::span<const FCrossSectionPoint> Points, const FLodTolerance &Tol,
 							   std::vector<FStation> &Out, FSamplingStats &Stats, FRenderReport &Report,
-							   std::size_t Limit)
+							   std::size_t Limit, bool bStripPairs)
 {
 	Out.clear();
 	Stats = {};
@@ -165,6 +135,16 @@ ERenderStatus SampleWithBudget(const FTrackAlignment &A, FStation S0, FStation S
 				Split |= Deviates({0, 0, EAnchor::Track});
 			for (auto Q : Points)
 				Split |= Deviates(Q);
+			// A strip diagonal joins different profile points at the two stations.
+			if (bStripPairs)
+			{
+				for (size_t I = 1; I < Points.size() && !Split; I += 2)
+				{
+					const auto P = Points[I - 1], Q = Points[I];
+					const FCrossSectionPoint X{std::lerp(P.W, Q.W, T), std::lerp(P.Z, Q.Z, T), P.Anchor};
+					Split = Length(PointAt(F, X) - (PointAt(L, P) * (1 - T) + PointAt(R, Q) * T)) > Tol.ChordError;
+				}
+			}
 		}
 		if (Split)
 		{

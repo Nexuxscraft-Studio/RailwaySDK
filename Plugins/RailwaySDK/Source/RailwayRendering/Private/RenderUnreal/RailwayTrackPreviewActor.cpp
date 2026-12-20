@@ -173,9 +173,9 @@ void ARailwayTrackPreviewActor::Regenerate()
 	Render->SettingsOverride = Sampling;
 	Render->bUseSettingsOverride = true;
 	Render->bShowRails = bShowRails;
-	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Diagnostics);
+	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Diagnostics, &Assets);
 	Status = Render->GetState() == ERailwayRenderState::Error ? Render->GetLastError() :
-		FString::Printf(TEXT("Ready | SYNTH_RailBox | gauge %.3f m | %s"), D.GaugeMeters,
+		FString::Printf(TEXT("Ready | %s | gauge %.3f m | %s"), Compiled ? TEXT("Procedural Profile") : TEXT("SYNTH_RailBox"), D.GaugeMeters,
 			bShowRails ? TEXT("visible") : TEXT("hidden"));
 	if (Compiled)
 	{

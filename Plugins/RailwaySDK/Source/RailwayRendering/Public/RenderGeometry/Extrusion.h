@@ -1,4 +1,5 @@
 #pragma once
+#include "RenderGeometry/RailMesh.h"
 #include "RenderGeometry/Chunking.h"
 #include "RenderGeometry/RailProfile.h"
 #include <memory>
@@ -40,10 +41,12 @@ struct FCompiledTrackVisual
 	FGaugeParams Gauge; // All zeros request derivation from the alignment
 	FRenderSettings Settings;
 	std::optional<FCompiledRail> Rail;
+	std::optional<FCompiledRailMesh> RailMesh;
 	std::optional<FCompiledSection> Trackbed;
 	std::optional<FSleeperLayoutDesc> Sleepers;
 	std::vector<FFastenerDesc> Fasteners;
 	std::uint64_t ContentHash = 0;
+	double RailTileAlong = 1, RailTileAcross = 1; // metres
 };
 using FCompiledTrackVisualPtr = std::shared_ptr<const FCompiledTrackVisual>;
 struct FChunkMeshRequest

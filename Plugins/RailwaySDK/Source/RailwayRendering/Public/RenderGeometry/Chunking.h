@@ -21,4 +21,9 @@ struct FChunkRange
 };
 RAILWAYRENDERING_API ERenderStatus PartitionAlignment(const Track::FTrackAlignment &, const FChunkSettings &,
 													  std::vector<FChunkRange> &Out, FRenderReport &);
+struct FCompiledTrackVisual;
+RAILWAYRENDERING_API ERenderStatus PartitionVisualAlignment(const Track::FTrackAlignment &, const FCompiledTrackVisual &,
+														   std::vector<FChunkRange> &Out, FRenderReport &);
+RAILWAYRENDERING_API void FindChunks(std::span<const FChunkRange>, FStation S0, FStation S1,
+									 std::vector<std::int32_t> &Out);
 } // namespace Railway::Rendering
