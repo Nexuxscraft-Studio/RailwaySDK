@@ -234,7 +234,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 	Camera->RegisterComponentWithWorld(A->GetWorld());
 	const FString Output = FPaths::ProjectSavedDir() / TEXT("RailwayGPU");
 	IFileManager::Get().MakeDirectory(*Output, true);
-	enum class EBedView { Default, RailHeight, Section, Overview, Gauges };
+	enum class EBedView { Default, RailHeight, Section, Overview, Gauges, Example };
 	auto Capture = [&](EPreset Preset, double Station, const TCHAR* Name, bool bOverlay = false, bool bClose = false, bool bComparison = false, EBedView View = EBedView::Default)
 	{
 		A->Preset = Preset;
@@ -265,6 +265,9 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			TestTrue(TEXT("Several rendered chunks"), A->Render->GetChunks().Num() > 1);
 			Eye = Focus - Forward*9400. + Right*3000. + FVector(0,0,3900);
 			break;
+		case EBedView::Example:
+			Eye = Focus - Forward*375. + Right*210. + FVector(0,0,245);
+			break;
 		case EBedView::Gauges:
 			Focus += Right*250.;
 			Eye = Focus - Forward*550. + FVector(0,0,650);
@@ -283,6 +286,15 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			Thickness->SetWithCurrentPriority(Previous);
 		}
 		FAssetCompilingManager::Get().FinishAllCompilation();
+		if (View == EBedView::Example)
+		{
+			// Prime the material proxies before reading the first example back.
+			A->GetWorld()->SendAllEndOfFrameUpdates();
+			Camera->CaptureScene();
+			TArray<FColor> Warmup;
+			Target->GameThread_GetRenderTargetResource()->ReadPixels(Warmup);
+			FAssetCompilingManager::Get().FinishAllCompilation();
+		}
 		A->GetWorld()->SendAllEndOfFrameUpdates();
 		Camera->CaptureScene();
 		TArray<FColor> Pixels;
@@ -412,6 +424,63 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		}
 		A->Visual.Reset();
 	}
+	for (const TCHAR* Variant : {TEXT("1000_Ballast"), TEXT("1435_Ballast"), TEXT("1000_CustomRail"),
+		TEXT("1435_CustomRail"), TEXT("1435_Slab"), TEXT("1000_NoBed")})
+	{
+		const FString Name = FString(TEXT("DA_SYNTH_TrackVisual_")) + Variant;
+		const FString Path = TEXT("/RailwaySDK/Examples/Track/Visuals/") + Name + TEXT(".") + Name;
+		auto* Visual = LoadObject<URailwayTrackVisualDefinition>(nullptr, *Path);
+		if (!TestNotNull(Path, Visual)) continue;
+		const bool Standard = Name.Contains(TEXT("1435"));
+		A->GaugeVariant = Standard ? ERailwaySyntheticGauge::Standard : ERailwaySyntheticGauge::Metre;
+		A->Visual = Visual;
+		Capture(EPreset::GaugeVariants, 15, *(Name + TEXT(".png")), false, false, false, EBedView::Example);
+		const auto Alignment = A->Render->GetAlignment();
+		Railway::Rendering::FGaugeParams Actual;
+		if (!TestTrue(A->Status, A->Status.Contains(Name) && A->Status.StartsWith(TEXT("Ready")) &&
+			!A->Status.Contains(TEXT("Warning:")) && Alignment && Railway::Rendering::DeriveGaugeParams(*Alignment, Actual)
+			== Railway::Rendering::ERenderStatus::Ok)) continue;
+		const double Gauge = Standard ? 1.435 : 1.;
+		TestEqual(TEXT("Example gauge"), Actual.Gauge, Gauge, 1.e-12);
+		TestEqual(TEXT("Example depth"), Actual.MeasurementDepth, .014, 1.e-12);
+		TestEqual(TEXT("Example cant width"), Actual.CantReferenceWidth, Gauge + .05, 1.e-8);
+		TestEqual(TEXT("Bed"), A->Status.Contains(TEXT("trackbed visible")), !Name.EndsWith(TEXT("NoBed")));
+		TestEqual(TEXT("Rail source"), A->Status.Contains(TEXT("Custom Static Mesh")), Name.EndsWith(TEXT("CustomRail")));
+		auto* Tie = Visual->Sleeper.LoadSynchronous();
+		auto* Clip = Visual->Fasteners.IsEmpty() ? nullptr : Visual->Fasteners[0].LoadSynchronous();
+		if (!TestTrue(TEXT("Assembly references"), Tie && !Tie->Meshes.IsEmpty() && Clip)) continue;
+		auto* TieMesh = Tie->Meshes[0].LoadSynchronous();
+		auto* ClipMesh = Clip->Mesh.LoadSynchronous();
+		TArray<FVector> Ties, Clips;
+		for (auto* Part : TInlineComponentArray<UInstancedStaticMeshComponent*>(A))
+		{
+			if (Part->GetStaticMesh() != TieMesh && Part->GetStaticMesh() != ClipMesh) continue;
+			auto& Positions = Part->GetStaticMesh() == TieMesh ? Ties : Clips;
+			for (int32 I = 0; I < Part->GetInstanceCount(); ++I)
+			{
+				FTransform Transform;
+				if (TestTrue(TEXT("World transform"), Part->GetInstanceTransform(I, Transform, true)))
+					Positions.Add(Transform.GetLocation());
+			}
+		}
+		TestEqual(TEXT("100 m including both endpoints"), Ties.Num(), 161);
+		TestEqual(TEXT("Two assemblies per sleeper"), Clips.Num(), 2 * Ties.Num());
+		// Straight, level preview. Mesh origins are the seat centres in centimetres.
+		auto HasSeat = [](const TArray<FVector>& Positions, FVector Expected)
+		{
+			return Positions.ContainsByPredicate([Expected](FVector P) { return P.Equals(Expected, .01); });
+		};
+		for (int32 I = 0; I <= 160; ++I)
+		{
+			const FVector Centre(I * 62.5, 0, -10);
+			const FVector Offset(0, Actual.CantReferenceWidth * 50., 0);
+			if (!TestTrue(TEXT("Sleeper and both rail seats"), HasSeat(Ties, Centre) &&
+				HasSeat(Clips, Centre - Offset) && HasSeat(Clips, Centre + Offset))) break;
+		}
+		AddInfo(FString::Printf(TEXT("%s e=%.9f sleepers=%d clips=%d"), *A->Status, Actual.CantReferenceWidth, Ties.Num(), Clips.Num()));
+	}
+	A->Visual.Reset();
+	A->GaugeVariant = ERailwaySyntheticGauge::Metre;
 	Capture(EPreset::Straight100m, 15, TEXT("Straight100m.png"));
 	Capture(EPreset::Curve1km, 320, TEXT("Curve1km.png"));
 	Capture(EPreset::GradeAndCant, 58, TEXT("GradeAndCant.png"));
