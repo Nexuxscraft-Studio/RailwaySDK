@@ -308,3 +308,24 @@ Draft feature/build003-10-final-integration from 3cf9a70, PR #15. No merge or ow
 - Full standalone medians for 10,000 elements were 533.50/534.75/687.25 ns for straight/arc/clothoid frames, 152.70 ns lookup, 5.565 µs near projection, 148.866 µs global on the first straight and 8.162 ms build with release. Frame, lookup, hinted projection and 40-byte knot size miss targets. See [measurements](Docs/RailwayTrack/BENCHMARKS.md) for additional workloads and limitations.
 - RailwayQA confirmed its three findings addressed. See [validation](Docs/RailwayTrack/FINAL_VALIDATION.md) and [register](Docs/RailwayTrack/REVIEW_REGISTER.md) for outstanding numerical limits, independent review and Build 004 dependencies.
 - Cook and staging succeeded. After two inconclusive shutdown attempts the windowed Shipping host exited normally on WM_CLOSE after about 87 seconds. No packaged track workload. Mixed global midpoint projection median was 264.335 µs during cooking and 124.645 µs after packaging.
+
+## Build 004.1 — RailwayRendering architecture & technical specification
+
+Draft branch feature/build004-01-rendering-architecture from origin/master 72269fc. That base includes the Build 003.10 merge (e896725, PR #16). Status: specification only, pending owner approval. No merge or owner acceptance implied.
+
+- Added Docs/RailwayRendering/:
+  - architecture, normative mathematics, API, data definitions;
+  - Unreal backend decision, mesh generation, chunking and streaming;
+  - performance strategy, validation and tests, sub-build roadmap 004.2–004.10;
+  - decisions RR-D01…D20 and open questions RR-O01…O16, plus the review register REVIEWS/BUILD004_01_REVIEW.md.
+  Root ARCHITECTURE.md and ROADMAP.md gained short pointers. No source, project, plugin or config file changed. No new module exists yet.
+- Dependency: Build 003.10 is merged into master. Docs/RailwayTrack/FINAL_VALIDATION.md still records owner acceptance as pending (RR-O16). Build 004.2 implementation should start only after that acceptance and owner approval of this specification.
+- The reference prototype Docs/RailwayRendering/Reference/rendering_reference.py uses the standard library and synthetic data only, and imports the RailwayTrack reference read-only. `python Docs/RailwayRendering/Reference/rendering_reference.py` with CPython 3.11.0, Windows x64: 35 checks, all PASS, exit 0. Determinism hash 724ec8ed6d6ff2e3 (interpreter-specific).
+- Unreal facts UE-F1…F11 were checked by reading the installed UE 5.9.0 engine sources (CL 61469031). Key facts:
+  - Runtime fast build is mandatory outside the editor.
+  - No runtime Nanite build.
+  - Half-float UVs unless full precision is requested.
+  - Hard-coded LOD screen sizes and a CPU copy in the fast build.
+  - DataValidation and ProceduralMeshComponent are plugins; GeometryFramework is a runtime module.
+- Reviews, all read-only: RailwayQA, RailwayTrack, RailwayEditor, RailwayPhysics. 0 Critical, 8 High, 26 Medium, 34 Low findings. All High findings were fixed in the specification. All others were fixed or recorded with an open question or a planned test. No RailwayTrack API change required.
+- NOT RUN: any C++ compile, standalone RR-S tests, UE Editor or Shipping build, UE automation, GPU capture, visual checklist and performance benchmarks. The documents list these as planned tests with IDs; all performance targets PT-01…PT-10 are unmeasured proposals.
