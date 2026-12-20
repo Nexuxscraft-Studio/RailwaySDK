@@ -9,6 +9,7 @@
 #include <cassert>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
 #include <numbers>
 #include <sstream>
 
@@ -21,7 +22,14 @@ double Distance(FGeoVec3 A, FGeoVec3 B)
 
 int main(int argc, char** argv)
 {
-    assert(argc == 3);
+    assert(argc == 3 || argc == 4);
+    std::ofstream Samples;
+    if (argc == 4)
+    {
+        Samples.open(argv[3]);
+        assert(Samples.is_open());
+        Samples << std::setprecision(17);
+    }
     const auto E = FEllipsoid::Grs80(), W = FEllipsoid::Wgs84();
     assert(E.A()==6378137 && W.A()==6378137);
     assert(std::abs(E.E2()-0.00669438002290)<1e-14 && std::abs(W.E2()-0.00669437999014)<1e-14);
@@ -37,7 +45,11 @@ int main(int argc, char** argv)
             for (double H : {-430.,0.,250.,8848.,20000.})
             {
                 const auto V = GeodeticToEcef(E,{Lat*Rad,Lon*Rad,H}).Value();
-                assert(Distance(V,GeodeticToEcef(E,EcefToGeodetic(E,V).Value()).Value())<1e-8);
+                const auto Back = EcefToGeodetic(E,V).Value();
+                assert(Distance(V,GeodeticToEcef(E,Back).Value())<1e-8);
+                if (Samples.is_open())
+                    Samples << V.X << ' ' << V.Y << ' ' << V.Z << ' '
+                            << Back.LatRad << ' ' << Back.LonRad << ' ' << Back.HeightM << '\n';
             }
 
     for (double D : {1.,1000.,50000.,200000.})

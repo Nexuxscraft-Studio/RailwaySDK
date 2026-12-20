@@ -12,6 +12,8 @@ For programmatic creation use `IGeoAssetWriter::Get().CreateRouteSet` with three
 
 ## Migrating an existing route
 
+**Use 005.2 or newer for all saves after migration.** An older editor may open a schema-2 asset with a warning and discard fields on save. Its registry can skip the file entirely, even when a batch validation reports success. Keep a versioned backup before migration. If you saved Geo assets with the first 005.2 draft, resave them with this revision to persist the visible schema marker.
+
 Opening a schema-1 asset migrates it in memory. Its legacy text is retained. An exact EPSG token still requires verification. Use Validate Assets, then prepare a separate valid Geo definition with the confirmed references. In the Output Log run
 
 ```text

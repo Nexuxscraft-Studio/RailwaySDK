@@ -68,6 +68,17 @@ URailwayGeoDefinition::URailwayGeoDefinition()
 void URailwayGeoDefinition::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FRailwayDefinitionsCustomVersion::Guid);
+#if WITH_EDITOR
+	// A pre-GUID reader only warns on unknown versions. Keep SchemaVersion=2
+	// on disk even when equal to our CDO, so its schema-1 validation fails.
+	if (Ar.IsSaving() && Ar.IsPersistent() && !Ar.IsCooking() && !Ar.IsTransacting() && Ar.DoDelta())
+	{
+		Ar.ArNoDelta = true;
+		Super::Serialize(Ar);
+		Ar.ArNoDelta = false;
+		return;
+	}
+#endif
 	Super::Serialize(Ar);
 }
 

@@ -35,13 +35,24 @@ public:
         {
             if (!Committed)
             {
-                for (const FString& File : Staged) IFileManager::Get().Delete(*File);
-                for (const FString& File : Published) IFileManager::Get().Delete(*File);
+                auto RemoveOwnedFile = [&Error](const FString& File)
+                {
+                    if (!File.IsEmpty() && !IFileManager::Get().Delete(*File, false) && IFileManager::Get().FileExists(*File))
+                        Error = FText::Format(NSLOCTEXT("RailwayGeo", "RollbackFailed",
+                            "{0} Rollback could not remove {1}."), Error, FText::FromString(File));
+                };
+                for (const FString& File : Published) RemoveOwnedFile(File);
+                for (const FString& File : Staged) RemoveOwnedFile(File);
                 for (auto* Asset : Assets)
                 {
                     auto* Package = Asset->GetOutermost();
                     Package->SetDirtyFlag(false);
                     Asset->ClearFlags(RF_Public | RF_Standalone);
+                    // MarkAsGarbage alone leaves FindPackage blocking retries until GC.
+                    const FString Discard = TEXT("/Temp/GeoRollback_") + FGuid::NewGuid().ToString();
+                    if (!Package->Rename(*Discard, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional))
+                        Error = FText::Format(NSLOCTEXT("RailwayGeo", "ReleaseFailed",
+                            "{0} Could not release {1}."), Error, FText::FromString(Package->GetName()));
                     Asset->MarkAsGarbage();
                     Package->MarkAsGarbage();
                 }
@@ -87,8 +98,9 @@ public:
         {
             Error = FText::FromString(TEXT("Cannot publish ") + Names[I]);
             if (IFileManager::Get().FileExists(*Targets[I])) return false;
-            if (!IFileManager::Get().Move(*Targets[I], *Staged[I], false)) return false;
+            if (!IFileManager::Get().Move(*Targets[I], *Staged[I], false, false, false, true)) return false;
             Published.Add(Targets[I]);
+            Staged[I].Reset();
         }
         Committed = true;
         for (auto* Asset : Assets)

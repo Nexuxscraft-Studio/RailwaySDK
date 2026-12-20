@@ -1,4 +1,5 @@
-# Run in an x64 MSVC developer PowerShell. No Unreal installation required.
+# Run from a Visual Studio developer shell for the desired architecture.
+param([string]$Compiler = 'cl.exe')
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 $Modules = Join-Path $Root 'Plugins/RailwaySDK/Source'
@@ -18,15 +19,16 @@ $Output = Join-Path $Root "Report/GeoCore-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $Output | Out-Null
 Push-Location $Output
 try {
-    & cl.exe /nologo /DRAILWAYGEO_STANDALONE_TESTS /std:c++20 /utf-8 /EHsc /O2 /fp:precise /W4 /WX /Fe:GeoCore.exe `
+    & $Compiler /nologo /DRAILWAYGEO_STANDALONE_TESTS /std:c++20 /utf-8 /EHsc /O2 /fp:precise /W4 /WX /Fe:GeoCore.exe `
         "/I$Geo/Public" "/I$Geo/Private" "/I$Geo/Private/Tests" "/I$Modules/RailwayCore/Public" `
         @Sources "$PSScriptRoot/GeoCoreMain.cpp"
     if ($LASTEXITCODE -ne 0) { throw 'GeoCore compilation failed' }
     $Ref = "$Root/Docs/RailwayGeo/Reference"
     & python -I -B "$Ref/geo_reference.py" --emit-points points.txt
     if ($LASTEXITCODE -ne 0) { throw 'Reference input generation failed' }
-    & ./GeoCore.exe points.txt "$Ref/proj_oracle.txt"
+    & ./GeoCore.exe points.txt "$Ref/proj_oracle.txt" samples.txt
     if ($LASTEXITCODE -ne 0) { throw 'GeoCore reference tests failed' }
+    Write-Output (Join-Path $Output 'samples.txt')
 } finally {
     Pop-Location
 }
