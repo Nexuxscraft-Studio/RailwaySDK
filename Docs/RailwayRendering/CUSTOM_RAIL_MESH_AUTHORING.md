@@ -1,6 +1,6 @@
 # RailwayRendering — custom rail mesh authoring, data assets and import (Build 004.4)
 
-Status: Build 004.4 architecture extension (proposed, pending owner approval). Nothing on this page is implemented yet. Deformation mathematics: [CUSTOM_RAIL_MESH_DEFORMATION.md](CUSTOM_RAIL_MESH_DEFORMATION.md). Decisions RR-D21…RR-D35 and open questions RR-O17…RR-O24: [DECISIONS.md](DECISIONS.md). Review corrections: [REVIEWS/BUILD004_04A_REVIEW.md](REVIEWS/BUILD004_04A_REVIEW.md).
+Status: Build 004.4 authoring contract. See [BUILDLOG](../../BUILDLOG.md) for implementation and verification status. Deformation mathematics: [CUSTOM_RAIL_MESH_DEFORMATION.md](CUSTOM_RAIL_MESH_DEFORMATION.md). Decisions RR-D21…RR-D35 and decisions RR-O17…RR-O24: [DECISIONS.md](DECISIONS.md). Review corrections: [REVIEWS/BUILD004_04A_REVIEW.md](REVIEWS/BUILD004_04A_REVIEW.md).
 
 ## 1. Goal and principle
 
@@ -83,6 +83,8 @@ Compiled data (written only by Convert, saved and cooked):
 | summary | `VisibleAnywhere` | per LOD vertex/triangle/section counts, bounds, L_s, slot names, conversion state |
 | `ConversionReport` | `WITH_EDITORONLY_DATA` `TArray<FString>` | last conversion messages (codes plus parameters); not cooked, not localized |
 
+The implementation in `RailwayVisualDefinitions.h` stores native LOD arrays inside `FRailwayCompiledRailMesh`. Format 1 writes the three source UV channels as `UV0`, `UV1` and `UV2`. The rendering adapter maps the third channel to output UV3. `Railway.Definitions.RailMesh` checks the object archive round trip with a synthetic triangle. This check covers serialization only. The packaged test separately verifies cooking and runtime availability.
+
 The bulk arrays are never shown as editable rows: a 65,536-vertex LOD is several megabytes, would freeze the details panel and would be copied by property refreshes. Payload size and load time are measured in RR-UE-CM-DEF-01. A later `FByteBulkData` (lazy loading) is possible without changing the contract.
 
 Positions are float32 in metres in the segment frame. For segments up to 50 m the float spacing is ≤ 3.8e-6 m; route-scale arithmetic happens in double after mapping. Engine-free descriptor in `RenderGeometry/`: `FRailMeshDesc` (API_SPECIFICATION §3.1a), filled by the adapter like `FRailProfileDesc`.
@@ -93,7 +95,7 @@ UHT notes: no `BlueprintReadOnly` on editor-only properties, on `uint64` or on `
 
 ### 2.4 Registration, discovery, cooking
 
-- **Primary asset type.** `URailwayRailMeshDefinition` is a direct `URailwayDefinition` subclass, so its primary asset type is `RailwayRailMeshDefinition`. The development host's `Config/DefaultGame.ini` needs one more `PrimaryAssetTypesToScan` entry under `/Game/Railway`. Project-format change: **owner approval required (RR-O17)**.
+- **Primary asset type.** `URailwayRailMeshDefinition` is a direct `URailwayDefinition` subclass, so its primary asset type is `RailwayRailMeshDefinition`. The development host registers this type in `Config/DefaultGame.ini` under `/Game/Railway` (RR-O17).
 - **Soft references only.** Visual → mesh definition → source mesh are soft references. The compiler loads the mesh definition on the game thread (synchronously in editor and preview, asynchronously in 004.8), copies the compiled data into an immutable `FRailMeshDesc` and does not retain the definition. Only the slot materials are rooted in `FRailwayResolvedVisualAssets` (existing `Materials` array; no new field).
 - **Cooking (expected, to verify).** Cooked builds should contain only the compiled data: `SourceMesh` is an editor-only property, and soft paths saved from editor-only properties are recorded as editor-only and are expected not to be cook dependencies. This is **expected behaviour, verified by RR-UE-CM-COOK-01** (cooked asset-registry evidence), not a fact. Pitfall: a host with no maps or always-cook directories configured cooks everything under `/Game`, which would include the source meshes regardless of references; hosts keep source meshes in a directory excluded from cooking (or set cook rules), and RR-UE-CM-COOK-01 includes that case. The compiled data does not depend on `bAllowCPUAccess`, Nanite settings or render data (UE-F12…F17).
 - **Out-of-date detection.** Never on load (it would load the source mesh and its description with every definition). The editor validator (Validate Assets, on save) and the asset details panel compare a cheap pre-check first — the source's `FMeshDescriptionBulkData` hash (or the asset-registry package saved hash) stored at conversion — and compute the full `SourceContentHash` only on Validate or Convert. Stale → `RailMeshOutOfDate` (warning) with a Convert button.
@@ -162,7 +164,7 @@ Conversion reads the source `FMeshDescription`, not Nanite or fallback render da
 
 - Detail customization (`IDetailCustomization` registered with `FPropertyEditorModule::RegisterCustomClassLayout` for `URailwayRailMeshDefinition`): buttons **Detect reference point**, **Convert**, conversion state and summary.
 - Content Browser context menus via ToolMenus (existing pattern in the editor module): on a rail mesh definition **Convert**; on a static mesh **Create Rail Mesh Definition**, which creates the asset next to the mesh under a Railway asset category, pre-fills `SourceMesh`, runs Detect and Convert and opens it.
-- Scripting: `URailwayRailMeshConversionLibrary` (editor module, `BlueprintCallable`): `ConvertRailMesh`, `DetectReferencePoint`, `GetConversionState(Definition) → { NotConverted, UpToDate, OutOfDate, Failed }`. Each call opens its own transaction.
+- Native editor commands in `URailwayRailMeshConversionLibrary` (Blueprint API deferred): `ConvertRailMesh`, `DetectReferencePoint`, `GetConversionState(Definition) → { NotConverted, UpToDate, OutOfDate, Failed }`. Convert and Detect are editing operations. The state query is read-only.
 - New editor module dependencies: `PropertyEditor`, `MeshDescription`, `StaticMeshDescription` (editor Build.cs; listed in IMPLEMENTATION_ROADMAP 004.4.3).
 
 **Steps of Convert.**

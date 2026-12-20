@@ -18,7 +18,13 @@ struct FChunkRange
 	bool bFirst = false, bLast = false;
 	FTrackVec3 Origin;				// route-local m, MATHEMATICS §7
 	std::uint64_t GeometryHash = 0; // §3.7
+	double AlignmentDistance = 0; // m, StretchToFit invalidation
 };
 RAILWAYRENDERING_API ERenderStatus PartitionAlignment(const Track::FTrackAlignment &, const FChunkSettings &,
 													  std::vector<FChunkRange> &Out, FRenderReport &);
+struct FCompiledTrackVisual;
+RAILWAYRENDERING_API ERenderStatus PartitionVisualAlignment(const Track::FTrackAlignment &, const FCompiledTrackVisual &,
+														   std::vector<FChunkRange> &Out, FRenderReport &);
+RAILWAYRENDERING_API void FindChunks(std::span<const FChunkRange>, FStation S0, FStation S1,
+									 std::vector<std::int32_t> &Out);
 } // namespace Railway::Rendering

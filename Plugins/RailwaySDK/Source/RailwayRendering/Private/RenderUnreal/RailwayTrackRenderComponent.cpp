@@ -4,6 +4,7 @@
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "RailwayVisualCompiler.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 #include "MeshDescription.h"
@@ -48,8 +49,35 @@ void URailwayTrackRenderComponent::Reconcile(bool bClear)
 	}
 }
 
+#if WITH_EDITOR
+void URailwayTrackRenderComponent::WatchDefinitions(URailwayTrackVisualDefinition* Definition)
+{
+	Watched.Reset();
+	bDefinitionChanged = false;
+	if (!Definition) return;
+	Watched.Add(Definition);
+	auto Watch = [this](const auto& Ref) { if (auto* Object = Ref.Get()) Watched.Add(Object); };
+	Watch(Definition->RailMesh);
+	Watch(Definition->RailProfile);
+	Watch(Definition->Sleeper);
+	Watch(Definition->Trackbed);
+	for (const auto& Clip : Definition->Fasteners) Watch(Clip);
+	if (!PropertyHandle.IsValid())
+	{
+		PropertyHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddWeakLambda(this,
+			[this](UObject* Object, FPropertyChangedEvent&) { bDefinitionChanged |= Watched.Contains(Object); });
+		TransactionHandle = FCoreUObjectDelegates::OnObjectTransacted.AddWeakLambda(this,
+			[this](UObject* Object, const FTransactionObjectEvent&) { bDefinitionChanged |= Watched.Contains(Object); });
+	}
+}
+#endif
+
 void URailwayTrackRenderComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(PropertyHandle);
+	FCoreUObjectDelegates::OnObjectTransacted.Remove(TransactionHandle);
+#endif
 	if (!bDestroyingHierarchy && !IsTemplate()) Reconcile(true);
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
@@ -94,7 +122,8 @@ void URailwayTrackRenderComponent::SetInputError(const FString& Message)
 }
 
 void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
-	const Railway::Rendering::FCompiledTrackVisual* Compiled, const Railway::Rendering::FRenderReport* Diagnostics)
+	const Railway::Rendering::FCompiledTrackVisual* Compiled, const Railway::Rendering::FRenderReport* Diagnostics,
+	const FRailwayResolvedVisualAssets* Assets)
 {
 	using namespace Railway::Rendering;
 	check(IsInGameThread());
@@ -111,20 +140,20 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 		return;
 	}
 	if (RenderState == ERailwayRenderState::Ready && !Compiled && !bBuiltWithVisual && BuiltSettings == Settings &&
-		ChunkMeshComponents.Num() == 1 && IsValid(ChunkMeshComponents[0]) &&
-		ChunkMeshComponents[0]->GetAttachParent() == this && ChunkMeshComponents[0]->IsRegistered() &&
-		IsValid(ChunkMeshComponents[0]->GetStaticMesh()))
+		!ChunkMeshComponents.IsEmpty() && !ChunkMeshComponents.ContainsByPredicate([this](UStaticMeshComponent* Part)
+		{
+			return !IsValid(Part) || Part->GetAttachParent() != this || !Part->IsRegistered() || !IsValid(Part->GetStaticMesh());
+		}))
 	{
-		ChunkMeshComponents[0]->SetVisibility(bShowRails);
+		for (UStaticMeshComponent* Part : ChunkMeshComponents) Part->SetVisibility(bShowRails);
 		return;
 	}
 
 	RenderState = ERailwayRenderState::Building;
 	Report.Issues.clear();
 	LastError.Reset();
-	// Preserve the single chunk and sampling controls until production extrusion.
 	FCompiledTrackVisual Visual;
-	if (Compiled) Visual.Rail = Compiled->Rail;
+	if (Compiled) Visual = *Compiled;
 	if (Source)
 	{
 		Visual.Gauge = {Source->GaugeMeters, Source->GaugeMeasurementDepthMeters, Source->CantReferenceWidthMeters};
@@ -133,67 +162,114 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 	Visual.Settings.Lods = {{Settings.ChordError, FMath::DegreesToRadians(Settings.FrameAngle),
 		Settings.MaxSpacing, Settings.MinSpacing, Settings.MaxDepth}};
 	std::vector<FChunkRange> Ranges;
-	FRenderMeshBuffers Buffers;
-	FSamplingStats Stats;
-	if (PartitionAlignment(*Input, Visual.Settings.Chunks, Ranges, Report) != ERenderStatus::Ok ||
-		Ranges.size() != 1 ||
-		BuildChunkMesh(*Input, Visual, {&Ranges.front(), 0, true, false}, Buffers, Stats, Report) != ERenderStatus::Ok)
+	if (PartitionVisualAlignment(*Input, Visual, Ranges, Report) != ERenderStatus::Ok || Ranges.empty())
 	{
-		for (const auto& Issue : Report.Issues)
-		{
-			if (Issue.Severity != ERenderIssueSeverity::Error) continue;
-			Fail(FString::Printf(TEXT("Rail geometry: %s at %.3f m (value %g, limit %g)."),
-				UTF8_TO_TCHAR(Issue.Field.c_str()), Issue.Station, Issue.Value, Issue.Limit));
-			return;
-		}
-		Fail(TEXT("Cannot generate a single preview chunk. Check alignment and sampling settings."));
+		Fail(TEXT("Cannot partition alignment into rail chunks."));
 		return;
 	}
-
-	FMeshDescription Description;
-	TArray<FText> Errors;
-	if (!Railway::Rendering::Unreal::ToMeshDescription(Buffers, Description, Errors))
-	{
-		Fail(Errors[0].ToString());
-		return;
-	}
-	const FMeshDescription* Lods[] = {&Description};
-	UMaterialInterface* Materials[] = {UMaterial::GetDefaultMaterial(MD_Surface)};
-	UStaticMesh* Mesh = Railway::Rendering::Unreal::BuildTransientStaticMesh(GetTransientPackage(), Lods, Materials, Settings, Errors);
-	if (!Mesh)
-	{
-		Fail(Errors[0].ToString());
-		return;
-	}
-
 	Reconcile(true);
-	auto* Part = NewObject<UStaticMeshComponent>(GetOwner(), NAME_None,
-		RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
-	Part->ClearFlags(RF_Transactional);
-	Part->ComponentTags.Add(RailwayGeneratedTag);
-	Part->ComponentTags.Add(FName(*FString::Printf(TEXT("RailwayGeneration_%llu"), ++GenerationId)));
-	Part->SetupAttachment(this);
-	Part->SetMobility(GetMobility());
-	Part->SetCanEverAffectNavigation(false);
-	Part->bEnableAutoLODGeneration = false;
-	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Part->SetGenerateOverlapEvents(false);
-	Part->SetRelativeLocation(Railway::Track::Unreal::ToUnrealPosition(Buffers.Origin));
-	Part->SetStaticMesh(Mesh);
-	Part->SetVisibility(bShowRails);
-	ChunkMeshComponents.Add(Part);
-	Chunks.Add(Ranges.front());
-	Part->RegisterComponent();
-	if (!Part->IsRegistered())
+#if !UE_BUILD_SHIPPING
+	SamplerCuts = {};
+#endif
+	++GenerationId;
+	for (const FChunkRange& Range : Ranges)
 	{
-		Fail(TEXT("Failed to register generated rail mesh component."));
-		return;
+		FRenderMeshBuffers Buffers;
+		FSamplingStats Stats;
+		auto SkipChunk = [&](const FString& Reason)
+		{
+			if (LastError.IsEmpty()) LastError = FString::Printf(TEXT("Chunk %d at %.3f m: %s"),
+				Range.Index, Range.S0.Value, *Reason);
+			Report.Issues.push_back({ERenderIssueSeverity::Error, ERenderIssueCode::InvalidSettings,
+				Range.S0.Value, 0, 0, TCHAR_TO_UTF8(*Reason)});
+		};
+		FRenderReport Local;
+		FChunkMeshRequest Request{&Range, 0, true, false};
+#if !UE_BUILD_SHIPPING
+		std::vector<Railway::Track::FStation> Cuts;
+		if (bCollectSamplerCuts) Request.DebugSamplerCuts = &Cuts;
+#endif
+		const auto Status = BuildChunkMesh(*Input, Visual, Request, Buffers, Stats, Local);
+#if !UE_BUILD_SHIPPING
+		if (Status == ERenderStatus::Ok) SamplerCuts.insert(SamplerCuts.end(), Cuts.begin(), Cuts.end());
+#endif
+		Report.Issues.insert(Report.Issues.end(), Local.Issues.begin(), Local.Issues.end());
+		if (Status != ERenderStatus::Ok)
+		{
+			if (!Local.HasErrors()) SkipChunk(TEXT("Rail generation failed."));
+			for (const auto& Issue : Local.Issues)
+			{
+				if (Issue.Severity != ERenderIssueSeverity::Error || !LastError.IsEmpty()) continue;
+				LastError = FString::Printf(TEXT("Chunk %d: %s at %.3f m (value %g, limit %g)."),
+					Range.Index, UTF8_TO_TCHAR(Issue.Field.c_str()), Issue.Station, Issue.Value, Issue.Limit);
+			}
+			continue;
+		}
+
+		FMeshDescription Description;
+		TArray<FText> Errors;
+		if (!Railway::Rendering::Unreal::ToMeshDescription(Buffers, Description, Errors))
+		{
+			SkipChunk(Errors[0].ToString());
+			continue;
+		}
+		const FMeshDescription* Lods[] = {&Description};
+		int32 SlotCount = 1;
+		for (const auto& Section : Buffers.Sections)
+			SlotCount = FMath::Max(SlotCount, int32(Section.MaterialSlot) + 1);
+		TArray<UMaterialInterface*> Materials;
+		Materials.Init(UMaterial::GetDefaultMaterial(MD_Surface), SlotCount);
+		if (Assets)
+		{
+			for (int32 Slot = 0; Slot < SlotCount && Assets->Materials.IsValidIndex(Slot); ++Slot)
+				if (Assets->Materials[Slot]) Materials[Slot] = Assets->Materials[Slot].Get();
+		}
+		UStaticMesh* Mesh = Railway::Rendering::Unreal::BuildTransientStaticMesh(GetTransientPackage(), Lods, Materials, Settings, Errors);
+		if (!Mesh)
+		{
+			SkipChunk(Errors[0].ToString());
+			continue;
+		}
+
+		auto* Part = NewObject<UStaticMeshComponent>(GetOwner(), NAME_None,
+			RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+		Part->ClearFlags(RF_Transactional);
+		Part->ComponentTags.Add(RailwayGeneratedTag);
+		Part->ComponentTags.Add(FName(*FString::Printf(TEXT("RailwayGeneration_%llu"), GenerationId)));
+		Part->SetupAttachment(this);
+		Part->SetMobility(GetMobility());
+		Part->SetCanEverAffectNavigation(false);
+		Part->bEnableAutoLODGeneration = false;
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetRelativeLocation(Railway::Track::Unreal::ToUnrealPosition(Buffers.Origin));
+		Part->SetStaticMesh(Mesh);
+		Part->SetVisibility(bShowRails);
+		Part->RegisterComponent();
+		if (!Part->IsRegistered())
+		{
+			Part->DestroyComponent();
+			SkipChunk(TEXT("Failed to register generated rail mesh component."));
+			continue;
+		}
+		ChunkMeshComponents.Add(Part);
+		Chunks.Add(Range);
 	}
 	if (Diagnostics)
 		Report.Issues.insert(Report.Issues.end(), Diagnostics->Issues.begin(), Diagnostics->Issues.end());
 	bBuiltWithVisual = Compiled != nullptr;
 	BuiltSettings = Settings;
 	RenderState = Report.HasErrors() ? ERailwayRenderState::Error : ERailwayRenderState::Ready;
-	if (Report.HasErrors())
-		LastError = TEXT("RailWidthMismatch: rail centres differ from cant reference width. Check e and gauge.");
+	if (Report.HasErrors() && LastError.IsEmpty())
+	{
+		for (const auto& Issue : Report.Issues)
+			if (Issue.Severity == ERenderIssueSeverity::Error)
+			{
+				LastError = Issue.Code == ERenderIssueCode::RailWidthMismatch ?
+					FString(TEXT("RailWidthMismatch: rail centres differ from cant reference width. Check e and gauge.")) :
+					FString::Printf(TEXT("%s at %.3f m (value %g, limit %g)."),
+						UTF8_TO_TCHAR(Issue.Field.c_str()), Issue.Station, Issue.Value, Issue.Limit);
+				break;
+			}
+	}
 }

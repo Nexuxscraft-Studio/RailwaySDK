@@ -1,5 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "RenderUnreal/RailwayTrackPreviewActor.h"
+#include "RailwayVisualDefinitions.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "TrackUnreal/RailwayTrackDebugDraw.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -23,10 +26,18 @@ namespace RailwayPreviewTests
 using FPreview = ARailwayTrackPreviewActor;
 using EPreset = ERailwayPreviewPreset;
 
-static UStaticMeshComponent* SingleMesh(FPreview* A)
+static UStaticMeshComponent* FirstChunkMesh(FPreview* A)
 {
 	TInlineComponentArray<UStaticMeshComponent*> Meshes(A);
-	return Meshes.Num() == 1 ? Meshes[0] : nullptr;
+	if (Meshes.IsEmpty() || Meshes.Num() != A->Render->GetChunks().Num()) return nullptr;
+	UStaticMeshComponent* First = nullptr;
+	for (auto* Part : Meshes)
+	{
+		const int32 Index = A->Render->FindChunkForComponent(Part);
+		if (Index == INDEX_NONE || !Part->GetStaticMesh()) return nullptr;
+		if (Index == 0) First = Part;
+	}
+	return First;
 }
 
 static FPreview* Spawn()
@@ -53,9 +64,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayPreviewPresetTest, "Railway.Rendering.R
 bool FRailwayPreviewPresetTest::RunTest(const FString&)
 {
 	auto* A = Spawn();
-	if (!TestTrue(A->Status, A->Render->GetState() == ERailwayRenderState::Ready && SingleMesh(A))) return false;
-	TestTrue(TEXT("Chunk origin"), SingleMesh(A)->GetRelativeLocation().Equals(
+	if (!TestTrue(A->Status, A->Render->GetState() == ERailwayRenderState::Ready && FirstChunkMesh(A))) return false;
+	TestTrue(TEXT("Chunk origin"), FirstChunkMesh(A)->GetRelativeLocation().Equals(
 		Railway::Track::Unreal::ToUnrealPosition(A->Render->GetChunks()[0].Origin)));
+	TestEqual(TEXT("290 m station chunks"), A->Render->GetChunks().Num(), 2);
 	const uint64 Id = A->Render->GetGenerationId();
 	TestEqual(TEXT("First tick builds exactly once"), Id, uint64(1));
 	A->SetActorLocationAndRotation(FVector(30, 50, 0), FRotator(0, 60, 0));
@@ -65,7 +77,7 @@ bool FRailwayPreviewPresetTest::RunTest(const FString&)
 	{
 		A->Preset = Preset;
 		A->Regenerate();
-		TestTrue(A->Status, A->Render->GetState() == ERailwayRenderState::Ready && SingleMesh(A));
+		TestTrue(A->Status, A->Render->GetState() == ERailwayRenderState::Ready && FirstChunkMesh(A));
 	}
 	A->bOverrideGauge = true;
 	A->GaugeMeters = 1.435;
@@ -74,7 +86,7 @@ bool FRailwayPreviewPresetTest::RunTest(const FString&)
 	TestEqual(TEXT("Synthetic e"), A->Alignment.CantReferenceWidthMeters, 1.5, 1.e-12);
 	A->SetActorScale3D(FVector(2));
 	A->Regenerate();
-	TestTrue(TEXT("Scale rejected"), A->Render->GetState() == ERailwayRenderState::Error && !SingleMesh(A));
+	TestTrue(TEXT("Scale rejected"), A->Render->GetState() == ERailwayRenderState::Error && !FirstChunkMesh(A));
 	A->Destroy();
 	return true;
 }
@@ -93,11 +105,11 @@ bool FRailwayPreviewTransactionTest::RunTest(const FString&)
 	A->Regenerate();
 	TestTrue(TEXT("Undo"), GEditor->UndoTransaction() && A->Preset == EPreset::SynthR60);
 	A->Tick(.2f);
-	TestNotNull(TEXT("One mesh after undo"), SingleMesh(A));
+	TestNotNull(TEXT("Chunk meshes after undo"), FirstChunkMesh(A));
 	TestTrue(TEXT("Redo"), GEditor->RedoTransaction() && A->Preset == EPreset::Straight100m);
 	A->Tick(.2f);
-	if (!TestNotNull(TEXT("One mesh after redo"), SingleMesh(A))) return false;
-	const auto Bounds = SingleMesh(A)->GetStaticMesh()->GetBoundingBox();
+	if (!TestNotNull(TEXT("Chunk meshes after redo"), FirstChunkMesh(A))) return false;
+	const auto Bounds = FirstChunkMesh(A)->GetStaticMesh()->GetBoundingBox();
 	const FString Path = FPaths::ProjectContentDir() / (TEXT("RailwayTest_") + FGuid::NewGuid().ToString() + TEXT(".umap"));
 	if (!TestTrue(TEXT("Save transient test map"), FEditorFileUtils::SaveMap(A->GetWorld(), Path))) return false;
 	FAutomationEditorCommonUtils::CreateNewMap();
@@ -107,8 +119,8 @@ bool FRailwayPreviewTransactionTest::RunTest(const FString&)
 	{
 		++Actors;
 		It->Tick(.2f);
-		TestTrue(TEXT("Reloaded preset, regenerated once"), It->Preset == EPreset::Straight100m && SingleMesh(*It)
-			&& SingleMesh(*It)->GetStaticMesh()->GetBoundingBox() == Bounds);
+		TestTrue(TEXT("Reloaded preset, regenerated once"), It->Preset == EPreset::Straight100m && FirstChunkMesh(*It)
+			&& FirstChunkMesh(*It)->GetStaticMesh()->GetBoundingBox() == Bounds);
 	}
 	TestEqual(TEXT("Reloaded actor count"), Actors, 1);
 	FAutomationEditorCommonUtils::CreateNewMap();
@@ -134,8 +146,8 @@ bool FRailwayPreviewCopyTest::RunTest(const FString&)
 	for (TActorIterator<FPreview> It(World); It; ++It)
 	{
 		It->Tick(.2f);
-		if (TestNotNull(TEXT("Own generated component"), SingleMesh(*It)))
-			Meshes.Add(SingleMesh(*It)->GetStaticMesh());
+		if (TestNotNull(TEXT("Own generated component"), FirstChunkMesh(*It)))
+			Meshes.Add(FirstChunkMesh(*It)->GetStaticMesh());
 	}
 	TestEqual(TEXT("Three separate meshes"), Meshes.Num(), 3);
 	FAutomationEditorCommonUtils::CreateNewMap();
@@ -147,7 +159,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayPreviewMeshTest, "Railway.Rendering.RR-
 bool FRailwayPreviewMeshTest::RunTest(const FString&)
 {
 	auto* A = Spawn();
-	auto* C = SingleMesh(A);
+	auto* C = FirstChunkMesh(A);
 	if (!TestNotNull(A->Status, C)) return false;
 	UStaticMesh* M = C->GetStaticMesh();
 	constexpr EObjectFlags Required = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
@@ -172,7 +184,7 @@ bool FCheckRailwayPIE::Update()
 		for (TActorIterator<FPreview> It(GEditor->PlayWorld); It; ++It)
 		{
 			++Count;
-			Test->TestTrue(TEXT("PIE BeginPlay ready"), It->HasActorBegunPlay() && SingleMesh(*It)
+			Test->TestTrue(TEXT("PIE BeginPlay ready"), It->HasActorBegunPlay() && FirstChunkMesh(*It)
 				&& It->Render->GetState() == ERailwayRenderState::Ready && It->Render->GetGenerationId() == 1);
 		}
 	Test->TestEqual(TEXT("PIE actor"), Count, 1);
@@ -218,16 +230,17 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 	Camera->RegisterComponentWithWorld(A->GetWorld());
 	const FString Output = FPaths::ProjectSavedDir() / TEXT("RailwayGPU");
 	IFileManager::Get().MakeDirectory(*Output, true);
-	auto Capture = [&](EPreset Preset, double Station, const TCHAR* Name, bool bOverlay = false)
+	auto Capture = [&](EPreset Preset, double Station, const TCHAR* Name, bool bOverlay = false, bool bClose = false, bool bComparison = false)
 	{
 		A->Preset = Preset;
 		A->Regenerate();
-		if (!TestNotNull(A->Status, SingleMesh(A))) return;
+		if (!TestNotNull(A->Status, FirstChunkMesh(A))) return;
 		auto Track = A->Render->GetAlignment();
 		const auto Frame = Track->EvaluateTrackFrame(FStation(Station)).Value;
-		const FVector Focus = Unreal::ToUnrealPosition(Frame.Origin);
-		const FVector Eye = Focus - Unreal::ToUnrealDirection(Frame.Basis.T)*950
-			+ Unreal::ToUnrealDirection(Frame.Basis.R)*185 + FVector(0,0,180);
+		const auto Right = Unreal::ToUnrealDirection(Frame.Basis.R);
+		const FVector Focus = Unreal::ToUnrealPosition(Frame.Origin) + Right*(bClose ? 52.5 : bComparison ? 105. : 0.);
+		const FVector Eye = Focus - Unreal::ToUnrealDirection(Frame.Basis.T)*(bClose ? 42. : bComparison ? 510. : 950.)
+			+ Right*(bClose ? 36. : bComparison ? 0. : 185.) + FVector(0,0,bClose ? 20. : bComparison ? 240. : 180.);
 		Camera->SetWorldLocationAndRotation(Eye, (Focus-Eye).Rotation());
 		if (bOverlay)
 		{
@@ -248,6 +261,37 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		FImageUtils::PNGCompressImageArray(1600, 900, Pixels, PNG);
 		TestTrue(Name, FFileHelper::SaveArrayToFile(PNG, *(Output / Name)));
 	};
+	if (FParse::Param(FCommandLine::Get(), TEXT("RailwayIsolatedFixture")))
+	{
+		auto* Procedural = LoadObject<URailwayTrackVisualDefinition>(nullptr, TEXT("/Game/Railway/Test/SYNTH_Procedural.SYNTH_Procedural"));
+		auto* Imported = LoadObject<URailwayTrackVisualDefinition>(nullptr, TEXT("/Game/Railway/Test/SYNTH_Custom.SYNTH_Custom"));
+		auto* Rail = Imported ? Imported->RailMesh.LoadSynchronous() : nullptr;
+		if (TestNotNull(TEXT("Saved profile visual"), Procedural) && TestNotNull(TEXT("Saved converted model"), Rail)
+			&& TestTrue(TEXT("Usable imported segment"), Rail->Compiled.SegmentLength >= .05 && Rail->Compiled.SegmentLength <= 50.))
+		{
+			// Presets use G=1 m, e=1.05 m. Capture before the legacy debug overlay.
+			A->Visual = Procedural;
+			Capture(EPreset::Straight100m, 15, TEXT("SYNTH_ProceduralStraight.png"));
+			Capture(EPreset::SynthR60, 85, TEXT("SYNTH_ProceduralCurve.png"));
+			A->Visual = Imported;
+			Capture(EPreset::Straight100m, 15, TEXT("SYNTH_ImportedStraight.png"));
+			Capture(EPreset::SynthR60, 85, TEXT("SYNTH_ImportedCurve.png"));
+			Capture(EPreset::GradeAndCant, 58, TEXT("SYNTH_ImportedCant.png"));
+			const double Length = Rail->Compiled.SegmentLength;
+			const double Boundary = FMath::CeilToDouble(12. / Length) * Length;
+			Capture(EPreset::Straight100m, Boundary, TEXT("SYNTH_ImportedSegmentSeam.png"), false, true);
+			Capture(EPreset::Curve1km, 200, TEXT("SYNTH_ImportedChunkSeam.png"), false, true);
+			auto* Other = A->GetWorld()->SpawnActor<FPreview>();
+			Other->SetActorLocation(FVector(0,210,0));
+			Other->Preset = EPreset::Straight100m;
+			Other->Visual = Procedural;
+			Other->Regenerate();
+			if (TestNotNull(Other->Status, FirstChunkMesh(Other)))
+				Capture(EPreset::Straight100m, 15, TEXT("SYNTH_Comparison_CustomLeft_ProfileRight.png"), false, false, true);
+			Other->Destroy();
+		}
+		A->Visual.Reset();
+	}
 	Capture(EPreset::Straight100m, 15, TEXT("Straight100m.png"));
 	Capture(EPreset::Curve1km, 320, TEXT("Curve1km.png"));
 	Capture(EPreset::GradeAndCant, 58, TEXT("GradeAndCant.png"));

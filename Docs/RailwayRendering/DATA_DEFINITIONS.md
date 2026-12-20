@@ -1,12 +1,12 @@
 # RailwayRendering — data definitions
 
-Build 004.3 implements the five classes below. See [owner approvals](DECISIONS.md) and [editor instructions](EDITOR_QUICKSTART.md). The Build 004.4 architecture extension adds a sixth class, `URailwayRailMeshDefinition` (§3a), and three additive visual fields (§7); both are proposals pending owner approval.
+Build 004.3 implements the five classes below. See [owner approvals](DECISIONS.md) and [editor instructions](EDITOR_QUICKSTART.md). The Build 004.4 architecture extension adds a sixth class, `URailwayRailMeshDefinition` (§3a), and three additive visual fields (§7); the owner approved both for 004.4. The visual schema remains at 1. Conversion data has a separate format version.
 
 ## 1. Placement and layering (RR-D12)
 
 | Layer | Module | Contents |
 |---|---|---|
-| UE Primary Data Assets (authoring, discovery, field validation) | **RailwayDefinitions** | five `URailwayDefinition` subclasses below (a sixth, the rail mesh, proposed for 004.4) |
+| UE Primary Data Assets (authoring, discovery, field validation) | **RailwayDefinitions** | six `URailwayDefinition` subclasses including the rail mesh |
 | Engine-independent descriptors (compile input) | **RailwayRendering** `RenderGeometry/` | `FRailProfileDesc`, `FSleeperLayoutDesc`, `FTrackbedSectionDesc`, … (plain C++20) |
 | Compiled immutable snapshot (generation input) | **RailwayRendering** `RenderGeometry/` | `FCompiledTrackVisual` |
 | Geometric validation (polygon simplicity, gauge face, LOD deviation) | **RailwayRendering** compiler; editor validator in **RailwayRenderingEditor** | diagnostics with field paths |

@@ -23,7 +23,8 @@ bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArr
 	const size_t N = In.VertexCount();
 	if (!N || N > MAX_int32 || In.Positions.size() != 3*N || In.Normals.size() != 3*N ||
 		In.Tangents.size() != 3*N || In.BinormalSigns.size() != N || In.UV0.size() != 2*N ||
-		In.UV1.size() != 2*N || In.Indices.empty() || In.Indices.size() > MAX_int32)
+		In.UV1.size() != 2*N ||
+		(!In.UV3.empty() && In.UV3.size() != 2*N) || (!In.Colors.empty() && In.Colors.size() != 4*N) || In.Indices.empty() || In.Indices.size() > MAX_int32)
 	{
 		return Reject(TEXT("Incomplete rail vertex or index buffers."));
 	}
@@ -36,7 +37,8 @@ bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArr
 	auto Tangents = Attributes.GetVertexInstanceTangents();
 	auto Signs = Attributes.GetVertexInstanceBinormalSigns();
 	auto UVs = Attributes.GetVertexInstanceUVs();
-	UVs.SetNumChannels(2);
+	UVs.SetNumChannels(In.UV3.empty() ? 2 : 4);
+	auto Colors = Attributes.GetVertexInstanceColors();
 	Mesh.ReserveNewVertices(int32(N));
 	Mesh.ReserveNewVertexInstances(int32(N));
 	Mesh.ReserveNewTriangles(int32(In.Indices.size()/3));
@@ -55,6 +57,17 @@ bool ToMeshDescription(const FRenderMeshBuffers& In, FMeshDescription& Out, TArr
 		Signs[Instance] = In.BinormalSigns[I];
 		UVs.Set(Instance, 0, FVector2f(In.UV0[2*I], In.UV0[2*I+1]));
 		UVs.Set(Instance, 1, FVector2f(In.UV1[2*I], In.UV1[2*I+1]));
+		if (!In.UV3.empty())
+		{
+			UVs.Set(Instance, 2, FVector2f::ZeroVector);
+			UVs.Set(Instance, 3, FVector2f(In.UV3[2*I], In.UV3[2*I+1]));
+			if (UVs.Get(Instance, 3).ContainsNaN()) return Reject(TEXT("Invalid imported UV."));
+		}
+		if (!In.Colors.empty())
+		{
+			const auto* C = In.Colors.data() + 4*I;
+			Colors[Instance] = FVector4f(C[0], C[1], C[2], C[3]) / 255.f;
+		}
 		if (Positions[Vertex].ContainsNaN() || !Normals[Instance].IsNormalized() ||
 			!Tangents[Instance].IsNormalized() || FMath::Abs(Signs[Instance]) != 1 ||
 			UVs.Get(Instance, 0).ContainsNaN() || UVs.Get(Instance, 1).ContainsNaN())
@@ -99,13 +112,14 @@ UStaticMesh* BuildTransientStaticMesh(UObject* Outer, TConstArrayView<const FMes
 	TConstArrayView<UMaterialInterface*> Materials, const FRailwayPreviewSampling&, TArray<FText>& OutErrors)
 {
 	check(IsInGameThread());
-	if (!Outer || Lods.Num() != 1 || !Lods[0] || !Lods[0]->Triangles().Num() || Materials.Num() != 1 || !Materials[0])
+	if (!Outer || Lods.Num() != 1 || !Lods[0] || !Lods[0]->Triangles().Num() || Materials.IsEmpty() || Materials.Contains(nullptr))
 	{
-		OutErrors.Add(FText::FromString(TEXT("Preview rails require one populated LOD and one material.")));
+		OutErrors.Add(FText::FromString(TEXT("Preview rails require one populated LOD and valid materials.")));
 		return nullptr;
 	}
 	UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
-	Mesh->GetStaticMaterials().Emplace(Materials[0], SlotName(0));
+	for (int32 Slot = 0; Slot < Materials.Num(); ++Slot)
+		Mesh->GetStaticMaterials().Emplace(Materials[Slot], SlotName(Slot));
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
 	Params.bFastBuild = true;
 	Params.bMarkPackageDirty = false;

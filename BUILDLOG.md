@@ -381,3 +381,9 @@ Draft branch `feature/build004-04-mesh-architecture-extension` from master df761
   - RR-O08 is due before Build 009.
   The untracked `Content/` folder in the owner checkout is not part of this change.
 - NOT RUN: any C++ compile, RR-S tests, UHT, UE Editor or Shipping build, UE automation, editor conversion of a real FBX/glTF, cook and packaged Shipping test (RR-UE-CM-COOK-01/SHIP-01), GPU capture and benchmarks. All performance tiers M-LOW…M-STRESS are unmeasured.
+
+## Build 004.4 — production rail meshes (2026-12-20)
+
+Branch `feature/build004-04-production-rail-mesh` from master 4b34efb. One PR in five steps. Owner approved RR-O12 and RR-O17 through O24. No merge.
+
+Shared chunks and procedural extrusion, converted mesh asset, editor conversion, deformation and preview integration implemented. Standalone MSVC, TrackCore, both Python scripts, UE 5.9 Development Editor and Shipping builds, 61 automation cases, synthetic glTF import, GPU, PIE and the packaged cooked two-source smoke test passed. The Python mesh script printed 49 individual PASS records. All 25 network benchmark combinations generated geometry. Performance targets were missed and the acceptance matrix is incomplete. **NO-GO for production release.** See [measurements and remaining checks](Docs/RailwayRendering/BUILD004_04_VALIDATION.md) and [independent review](Docs/RailwayRendering/REVIEWS/BUILD004_04_REVIEW.md).

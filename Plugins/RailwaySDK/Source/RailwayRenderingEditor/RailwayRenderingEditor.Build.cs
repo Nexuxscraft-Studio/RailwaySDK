@@ -8,7 +8,7 @@ public class RailwayRenderingEditor : ModuleRules
 		FPSemantics = FPSemanticsMode.Precise;
 		PrivateDependencyModuleNames.AddRange(new[] {
 			"Core", "CoreUObject", "Engine", "RailwayDefinitions", "RailwayRendering",
-			"UnrealEd", "DataValidation", "DesktopPlatform", "ContentBrowser", "ToolMenus", "Slate", "SlateCore"
+			"PropertyEditor", "MeshDescription", "StaticMeshDescription", "AssetTools", "AssetRegistry", "UnrealEd", "DataValidation", "DesktopPlatform", "ContentBrowser", "ToolMenus", "Slate", "SlateCore"
 		});
 	}
 }

@@ -192,15 +192,18 @@ struct FChunkSettings { double TargetLength = 200; double SnapDistance = 0.05; d
 struct FChunkRange {
     std::int32_t Index = -1; FStation S0, S1; FTrackDistance D0, D1;   // D = StationToDistance(S), cached once
     bool bFirst = false, bLast = false; FTrackVec3 Origin;            // route-local m, MATHEMATICS §7
-    std::uint64_t GeometryHash = 0;                                    // §3.7
+    std::uint64_t GeometryHash = 0; // §3.7
+    double AlignmentDistance = 0; // total 3D metres for StretchToFit invalidation
 };
 ERenderStatus PartitionAlignment(const Track::FTrackAlignment&, const FChunkSettings&,
                                  std::vector<FChunkRange>& Out, FRenderReport&);
+ERenderStatus PartitionVisualAlignment(const Track::FTrackAlignment&, const FCompiledTrackVisual&,
+                                       std::vector<FChunkRange>& Out, FRenderReport&);
 // Indices of chunks intersecting [S0, S1] (closed). Used by editor invalidation.
 void FindChunks(std::span<const FChunkRange>, FStation S0, FStation S1, std::vector<std::int32_t>& Out);
 ```
 
-Boundaries: nominal `S_c = c·TargetLength`, snapped to breakpoints within `SnapDistance`, final chunk ends at L; a final remainder shorter than `SnapDistance` merges into the previous chunk. Chunk indices are stable for unchanged alignment length.
+Boundaries: nominal `S_c = c·TargetLength`, snapped to breakpoints within `SnapDistance`, final chunk ends at L; a final remainder shorter than `SnapDistance` merges into the previous chunk. For a fixed partition the indices follow station order. Budget splits can shift later indices even if alignment length is unchanged. The settings-only call estimates 28 ring entries and 16 cap vertices per reference rail. Use `PartitionVisualAlignment` in the renderer to include the actual compiled profile strips, cap size, diagonal checks and sampling tolerances. For custom meshes, the predictor counts longitudinal source edges including diagonals and estimates cut density from breakpoint rates before sampling. An over-budget range splits at its snapped midpoint, down to 25 m or four levels. A failed partition leaves the output empty.
 
 ### 3.4 Sampling (`Sampling.h`)
 
@@ -265,7 +268,7 @@ std::uint64_t HashChunk(const FChunkRange&, const FCompiledTrackVisual&, std::in
 
 1. The breakpoint list from `SampleStations(S0, S1, 1e300, 1e300)` (MATHEMATICS §4.2 step 1), including S0 and S1.
 2. For every station in that list, the frames from `EvaluateTrackFrame(s, Before)` and `EvaluateTrackFrame(s, After)`: Station, Origin, ReferencePoint, Basis (T, R, U), Heading, Grade, Curvature, Cant, Distance. At S0 only After, at S1 only Before, unless S1 = L.
-3. `GetLength()`, gauge parameters and pivot of the alignment.
+3. `GetHorizontalLength()` and gauge parameters from `DeriveGaugeParams` at S0. The current public Track API exposes the effect of the pivot through Origin and ReferencePoint. With zero cant throughout the range, different pivot settings can therefore hash identically.
 
 Between consecutive breakpoints every quantity is an analytic function fixed by the element type and the end frames, so equal hash inputs imply equal geometry within the range up to hash collisions. Stable 64-bit hash (xxHash64 or FNV-1a 64) over IEEE bit patterns in a fixed field order. `FCompiledTrackVisual::ContentHash` includes, for mesh rails, the mesh `SourceHash`, all deformation parameters and the converter version, so a re-converted mesh invalidates every chunk. Not used for security. Used to skip regeneration of unchanged chunks (CHUNKING_AND_STREAMING §5).
 
@@ -473,3 +476,7 @@ Build 004 implements `IFrameSource` only through an internal `FAlignmentFrameSou
 ## 8. Logging
 
 `DECLARE_LOG_CATEGORY_EXTERN(LogRailwayRendering, Log, All)` in `RailwayRenderingModule.h`. Errors carry the asset path, field path, station and value. Per-chunk statistics (stations, vertices, triangles, instances, milliseconds) are logged at `Verbose` and summarized at `Log` after each full rebuild.
+
+### 004.4 synchronous diagnostics
+
+`PartitionVisualAlignment` uses the peak count of source edges intersected by one plane, including diagonals, in its mesh vertex prediction. A rejected mesh interval contributes a station-specific error and is omitted. Inspect `Report.HasErrors()` even when other intervals could be emitted. With no remaining intervals the result is `BudgetExceeded`. On `FChunkMeshRequest`, `DebugSamplerCuts` optionally receives one copy of the interior cut stations for a synchronous call. The caller owns that vector and must provide distinct storage for concurrent requests.

@@ -1,3 +1,4 @@
+param([switch]$Network)
 # Run in an x64 MSVC developer PowerShell. No Unreal installation required.
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -24,7 +25,7 @@ try {
         "/I$Track/Public" "/I$Track/Private" "/I$Render/Public" "/I$Render/Private" "/I$Modules/RailwayCore/Public" `
         @Sources "$PSScriptRoot/RenderCoreMain.cpp"
     if ($LASTEXITCODE -ne 0) { throw 'RenderCore compilation failed' }
-    & ./RenderCore.exe
+    if ($Network) { & ./RenderCore.exe --network } else { & ./RenderCore.exe }
     if ($LASTEXITCODE -ne 0) { throw 'RenderCore reference tests failed' }
 } finally {
     Pop-Location

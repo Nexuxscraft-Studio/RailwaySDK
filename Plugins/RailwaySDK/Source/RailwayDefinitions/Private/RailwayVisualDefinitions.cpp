@@ -1,4 +1,9 @@
 #include "RailwayVisualDefinitions.h"
+#include "Materials/MaterialInterface.h"
+#include "Serialization/CustomVersion.h"
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif
 
 namespace
 {
@@ -132,7 +137,11 @@ void URailwayTrackbedDefinition::ValidateFields(TArray<FText>& Errors) const
 void URailwayTrackVisualDefinition::ValidateFields(TArray<FText>& Errors) const
 {
 	FVisualChecks Check(Errors, Provenance);
-	Check.Require(!RailProfile.IsNull(), TEXT("RailProfile required"));
+	Check.Require(RailGeometryMode <= ERailwayRailGeometryMode::CustomStaticMesh, TEXT("RailGeometryMode invalid"));
+	if (RailGeometryMode == ERailwayRailGeometryMode::CustomStaticMesh)
+		Check.Require(!RailMesh.IsNull(), TEXT("RailMesh required for CustomStaticMesh"));
+	else
+		Check.Require(!RailProfile.IsNull(), TEXT("RailProfile required"));
 	Check.Require(FMath::IsFinite(RailInclinationRadians), TEXT("RailInclinationRadians must be finite"));
 	Check.Require(FMath::IsFinite(SeatPadThicknessMeters) && SeatPadThicknessMeters >= 0, TEXT("SeatPadThicknessMeters invalid"));
 	Check.Require(FMath::IsFinite(SleeperSpacingMeters) && (Sleeper.IsNull() ? SleeperSpacingMeters >= 0 : SleeperSpacingMeters > 0),
@@ -167,4 +176,123 @@ void URailwayTrackVisualDefinition::ValidateFields(TArray<FText>& Errors) const
 		Check.Require(Size > 0 && Size <= 1 && (!I || Size < S.LodScreenSizes[I-1]),
 			FString::Printf(TEXT("RenderSettings.LodScreenSizes[%d] must decrease in (0,1]"), I));
 	}
+}
+
+namespace
+{
+const FGuid RailMeshVersionId(0x5A494151, 0xD6B24BAB, 0x97FB5BB4, 0x53E06CE8);
+const FCustomVersionRegistration RailMeshVersionRegistration(
+	RailMeshVersionId, URailwayRailMeshDefinition::CurrentFormatVersion, TEXT("RailwayCompiledRailMesh"));
+}
+
+bool FRailwayCompiledRailMesh::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(RailMeshVersionId);
+	if (Ar.IsLoading() && Ar.IsPersistent() && Ar.CustomVer(RailMeshVersionId) > URailwayRailMeshDefinition::CurrentFormatVersion)
+	{
+		Ar.SetError();
+		return true;
+	}
+	Ar << MaterialSlotNames << MaterialSlotDefaults << SegmentLength << UvSpanTiles << BoundsMin << BoundsMax;
+	SourceSlices.BulkSerialize(Ar);
+	int32 Count = Lods.Num();
+	Ar << Count;
+	if (Ar.IsLoading())
+	{
+		if (Count < 0 || Count > 64)
+		{
+			Ar.SetError();
+			return true;
+		}
+		Lods.SetNum(Count);
+	}
+	for (auto& Lod : Lods)
+	{
+		Lod.Positions.BulkSerialize(Ar);
+		Lod.Normals.BulkSerialize(Ar);
+		Lod.TangentsAndSigns.BulkSerialize(Ar);
+		Lod.UV0.BulkSerialize(Ar);
+		Lod.UV1.BulkSerialize(Ar);
+		Lod.UV2.BulkSerialize(Ar);
+		Lod.Colors.BulkSerialize(Ar);
+		Lod.SeamFlags.BulkSerialize(Ar);
+		Lod.Indices.BulkSerialize(Ar);
+		Lod.Sections.BulkSerialize(Ar);
+	}
+	return true;
+}
+
+void URailwayRailMeshDefinition::UpdateSummary()
+{
+	ConversionSummary.Reset();
+	for (int32 I = 0; I < Compiled.Lods.Num(); ++I)
+	{
+		const auto& Lod = Compiled.Lods[I];
+		ConversionSummary.Add(FString::Printf(TEXT("LOD %d: %d vertices, %d triangles, %d sections"), I,
+			Lod.Positions.Num(), Lod.Indices.Num() / 3, Lod.Sections.Num()));
+	}
+	ConversionSummary.Add(FString::Printf(TEXT("Length %.8g m, bounds %s to %s"), Compiled.SegmentLength,
+		*Compiled.BoundsMin.ToString(), *Compiled.BoundsMax.ToString()));
+	for (FName Name : Compiled.MaterialSlotNames)
+		ConversionSummary.Add(Name.ToString());
+}
+
+#if WITH_EDITOR
+void URailwayRailMeshDefinition::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+	if (SaveContext.IsCooking() && (Compiled.Lods.IsEmpty() || ConverterVersion < CurrentConverterVersion ||
+		CompiledFormatVersion != CurrentFormatVersion))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("%s: missing or outdated compiled rail mesh. Run Convert before cooking."), *GetPathName());
+	}
+}
+#endif
+
+void URailwayRailMeshDefinition::ValidateFields(TArray<FText>& Errors) const
+{
+	FVisualChecks Check(Errors, Provenance);
+	auto Axis = [](ERailwaySignedAxis Value) { return static_cast<int32>(Value) / 2; };
+	const int32 X = Axis(LongitudinalAxis), Y = Axis(LateralFieldAxis), Z = Axis(VerticalAxis);
+	Check.Require(X < 3 && Y < 3 && Z < 3 && X != Y && X != Z && Y != Z,
+		TEXT("LongitudinalAxis, LateralFieldAxis and VerticalAxis must use three different axes"));
+	Check.Require(SourceLodIndex >= 0, TEXT("SourceLodIndex invalid"));
+#if WITH_EDITORONLY_DATA
+	for (const auto& Lod : AdditionalSourceLods)
+		Check.Require(Lod.SourceLodIndex >= 0, TEXT("AdditionalSourceLods.SourceLodIndex invalid"));
+#endif
+	Check.Require(PositiveVisualValue(SourceUnitsToMeters) && PositiveVisualValue(UniformScale) &&
+		PositiveVisualValue(SourceUnitsToMeters * UniformScale), TEXT("SourceUnitsToMeters or UniformScale invalid"));
+	Check.Require(!ReferencePointMeters.ContainsNaN(), TEXT("ReferencePointMeters invalid"));
+	Check.Require(PositiveVisualValue(DetectReferenceDepthMeters), TEXT("DetectReferenceDepthMeters invalid"));
+	Check.Require(!bOverrideSegmentStart || FMath::IsFinite(SegmentStartMeters), TEXT("SegmentStartMeters invalid"));
+	Check.Require(!bOverrideSegmentLength || (SegmentLengthMeters >= .05 && SegmentLengthMeters <= 50),
+		TEXT("SegmentLengthMeters must be in [0.05,50]"));
+	Check.Require(PositiveVisualValue(SeamToleranceMeters) && PositiveVisualValue(SeamNormalToleranceRadians),
+		TEXT("SeamToleranceMeters and SeamNormalToleranceRadians must be positive"));
+	Check.Require(GaugeAnchorMode <= ERailwayRailMeshGaugeAnchor::Explicit && FMath::IsFinite(GaugeFaceLateralMeters),
+		TEXT("GaugeAnchorMode or GaugeFaceLateralMeters invalid"));
+	Check.Require(GaugeReferenceSliceFraction > 0 && GaugeReferenceSliceFraction < 1,
+		TEXT("GaugeReferenceSliceFraction must be in (0,1)"));
+	Check.Require(RepeatMode <= ERailwayRailMeshRepeat::StretchToFit && FMath::IsFinite(SegmentPhaseOffsetMeters),
+		TEXT("RepeatMode or SegmentPhaseOffsetMeters invalid"));
+	Check.Require(MaxSegmentStretchRatio > 0 && MaxSegmentStretchRatio <= .5,
+		TEXT("MaxSegmentStretchRatio must be in (0,0.5]"));
+	Check.Require(UvMode <= ERailwayRailMeshUv::TrackDistance && PositiveVisualValue(TrackDistanceTileLengthMeters),
+		TEXT("UvMode or TrackDistanceTileLengthMeters invalid"));
+	Check.Require(NormalMode <= ERailwayRailMeshNormals::FrameRotation, TEXT("NormalMode invalid"));
+	Check.Require(MinLongitudinalStretchRatio > 0 && MinLongitudinalStretchRatio < 1 &&
+		MaxLongitudinalStretchRatio > 1 && FMath::IsFinite(MaxLongitudinalStretchRatio),
+		TEXT("Longitudinal stretch limits must satisfy 0 < min < 1 < max"));
+	const auto& Slots = Compiled.MaterialSlotNames;
+	Check.Require(Slots.Num() == Compiled.MaterialSlotDefaults.Num(), TEXT("MaterialSlotDefaults count mismatch"));
+	TSet<FName> Seen;
+	for (FName Name : Slots)
+	{
+		Check.Require(!Name.IsNone() && !Seen.Contains(Name), TEXT("MaterialSlotNames must be unique and non-empty"));
+		Seen.Add(Name);
+	}
+	for (const auto& Lod : Compiled.Lods)
+		for (const auto& Section : Lod.Sections)
+			Check.Require(Section.SlotIndex < static_cast<uint32>(Slots.Num()), TEXT("Sections.SlotIndex out of range"));
 }

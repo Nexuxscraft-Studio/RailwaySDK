@@ -1,4 +1,6 @@
 #include "RenderGeometry/Extrusion.h"
+#include "RailMeshDeform.h"
+#include "TrackCore/TrackConstants.h"
 #include "RailBox.h"
 #include "SamplingInternal.h"
 #include <algorithm>
@@ -23,6 +25,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	Stats = {};
 	const auto &Settings = Visual.Settings;
 	const auto *Chunk = Request.Chunk;
+	if (Request.DebugSamplerCuts) Request.DebugSamplerCuts->clear();
 	auto Fail = [&](ERenderIssueCode Code, const char *Field, double S = 0, double Value = 0, double Limit = 0) {
 		Report.Issues.push_back({ERenderIssueSeverity::Error, Code, S, Value, Limit, Field});
 		if (Code == ERenderIssueCode::TrackStatus)
@@ -55,6 +58,175 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	if (!(Error <= Epsilon) || Gauge.Gauge <= 0 || Gauge.CantReferenceWidth <= 0)
 		return Fail(ERenderIssueCode::GaugeSourceMismatch, "Gauge", Chunk->S0.Value, Error, Epsilon);
 
+	if (Visual.RailMesh)
+	{
+		if (Visual.Rail)
+			return Fail(ERenderIssueCode::InvalidSettings, "RailGeometryMode");
+		return DeformRailMeshChunk(A, Visual, *Chunk, Gauge, Out, Stats, Report, Cancel, Request.DebugSamplerCuts);
+	}
+	if (Visual.Rail)
+	{
+		if (Visual.Rail->Lods.empty() || !(Visual.RailTileAlong > 0 && Visual.RailTileAcross > 0) ||
+			!std::isfinite(Visual.RailTileAlong + Visual.RailTileAcross))
+			return Fail(ERenderIssueCode::InvalidSettings, "Rail");
+		const auto &Profile = Visual.Rail->Lods.front();
+		const auto &Ring = Profile.Ring;
+		const auto &Strips = Profile.Strips;
+		if (Strips.size() < 3 || Ring.empty() || !(Profile.Perimeter > 0))
+			return Fail(ERenderIssueCode::TooFewVertices, "Ring");
+
+		std::vector<FCrossSectionPoint> Points;
+		for (double Sign : {1., -1.})
+			for (auto Strip : Strips)
+				for (auto Id : {Strip.Out, Strip.In})
+				{
+					if (Id >= Ring.size())
+						return Fail(ERenderIssueCode::InvalidSettings, "Strip");
+					const auto &P = Ring[Id];
+					Points.push_back({Sign * P.W, P.Z, P.Anchor});
+				}
+		std::vector<FStation> Grid;
+		const auto Result = SampleWithBudget(A, Chunk->S0, Chunk->S1, Points, Settings.Lods.front(), Grid,
+											 Stats, Report, Settings.MaxStationsPerChunk, true);
+		if (Result != ERenderStatus::Ok)
+			return Result;
+		// Independent horizontal and cant prefix sums can differ by a few ULPs.
+		// Sample both sides before emitting one ring per coincident station.
+		// Keep exact chunk endpoints and prefer a grade break inside the chunk.
+		size_t Rings = 0;
+		for (const auto S : Grid)
+		{
+			if (Rings && S.Value - Grid[Rings-1].Value <= K_StationAbsoluteTolerance &&
+				!(Rings == 1 && S == Chunk->S1))
+			{
+				if (S == Chunk->S1 || (Rings > 1 && A.EvaluateGradient(S, ETrackSide::Before).Value != A.EvaluateGradient(S).Value))
+					Grid[Rings-1] = S;
+				continue;
+			}
+			Grid[Rings++] = S;
+		}
+		Grid.resize(Rings);
+		const size_t Count = 2 * (Grid.size() * Ring.size() + (Chunk->bFirst + Chunk->bLast) * Strips.size());
+		if (Count > Settings.Chunks.MaxVerticesPerChunk)
+			return Fail(ERenderIssueCode::VertexBudgetExceeded, "Rail", Chunk->S0.Value, double(Count),
+						Settings.Chunks.MaxVerticesPerChunk);
+
+		std::vector<FTrackFrame> Frames(Grid.size());
+		std::vector<ETrackStatus> States(Grid.size());
+		if (A.EvaluateTrackFrames(Grid, {}, Frames, States) != ETrackStatus::Ok ||
+			std::any_of(States.begin(), States.end(), [](auto State) { return State != ETrackStatus::Ok; }))
+			return Fail(ERenderIssueCode::TrackStatus, "Frames", Chunk->S0.Value);
+		for (auto &F : Frames)
+		{
+			if (F.Station.Value <= 0 || F.Station.Value >= A.GetHorizontalLength())
+				continue;
+			const auto PrevFrame = A.EvaluateTrackFrame(F.Station, ETrackSide::Before);
+			if (!PrevFrame.IsOk())
+				return Fail(ERenderIssueCode::TrackStatus, "Before", F.Station.Value);
+			const auto &Prev = PrevFrame.Value.Basis;
+			auto &B = F.Basis;
+			if (Length(B.T - Prev.T) > 1e-6 || Length(B.U - Prev.U) > 1e-6)
+			{
+				auto Bisect = [](FTrackVec3 X, FTrackVec3 Y) { return (X + Y) * (1. / (1. + Dot(X, Y))); };
+				B.U = Bisect(B.U, Prev.U);
+				B.R = Bisect(B.R, Prev.R);
+				B.T = Normalize(B.T + Prev.T);
+			}
+		}
+
+		FRenderMeshBuffers Buffer;
+		Buffer.Origin = Chunk->Origin;
+		Buffer.Positions.reserve(Count * 3);
+		Buffer.Normals.reserve(Count * 3);
+		Buffer.Tangents.reserve(Count * 3);
+		Buffer.BinormalSigns.reserve(Count);
+		Buffer.UV0.reserve(Count * 2);
+		Buffer.UV1.reserve(Count * 2);
+		std::array<std::vector<std::uint32_t>, 256> Groups;
+		const double Lu = Visual.RailTileAlong, Lv = Visual.RailTileAcross;
+		const double Offset = std::floor(Frames.front().Distance.Value / Lu) * Lu;
+		auto Vertex = [&](const FTrackFrame &F, double Sign, const FRingEntry &P, int Cap) {
+			const auto &B = F.Basis;
+			const auto Right = B.R * Sign;
+			const auto X = ((F.Origin - Buffer.Origin) + Right * P.W + B.U * P.Z) * Settings.PositionScale;
+			const auto N = Cap ? B.T * double(Cap) : Normalize(Right * P.NU + B.U * P.NV);
+			const auto Axis = Cap ? Right : B.T;
+			const auto Tx = Normalize(Axis - N * Dot(Axis, N));
+			const auto V = Cap ? B.U : Right * P.DU + B.U * P.DV;
+			const auto Hand = Dot(Cross(N, Tx), V);
+			const double UvX = Cap ? P.W / Lv : (F.Distance.Value - Offset) / Lu;
+			const double UvY = (Cap ? P.Z : P.Perimeter) / Lv;
+			if (!(Length(X) <= std::numeric_limits<float>::max()) || !(std::abs(Hand) > 1e-12) ||
+				!(std::abs(UvX) + std::abs(UvY) <= std::numeric_limits<float>::max()))
+				return false;
+			WriteVector(Buffer.Positions, X);
+			WriteVector(Buffer.Normals, N);
+			WriteVector(Buffer.Tangents, Tx);
+			Buffer.BinormalSigns.push_back(Hand < 0 ? -1.f : 1.f);
+			Buffer.UV0.insert(Buffer.UV0.end(), {float(UvX), float(UvY)});
+			Buffer.UV1.insert(Buffer.UV1.end(), {Cap ? 0.f : float(P.Region), float(P.Perimeter / Profile.Perimeter)});
+			return true;
+		};
+		auto TriangleAt = [&](std::uint8_t Slot, uint32_t I, uint32_t J, uint32_t K, bool Flip) {
+			auto Position = [&](size_t Index) -> FTrackVec3 {
+				const auto *P = Buffer.Positions.data() + 3 * Index;
+				return {P[0], P[1], P[2]};
+			};
+			if (Flip)
+				std::swap(J, K);
+			const auto Area = Cross(Position(K) - Position(I), Position(J) - Position(I));
+			if (!(Length(Area) >= 2e-12 * Settings.PositionScale * Settings.PositionScale))
+				return false;
+			Groups[Slot].insert(Groups[Slot].end(), {I, J, K});
+			return true;
+		};
+		const auto Step = static_cast<std::uint32_t>(Ring.size());
+		for (double Sign : {1., -1.})
+			for (const auto &F : Frames)
+			{
+				if (Cancel && Cancel->load())
+					return ERenderStatus::Cancelled;
+				const auto Base = Buffer.VertexCount();
+				for (const auto &P : Ring)
+					if (!Vertex(F, Sign, P, 0))
+						return Fail(ERenderIssueCode::NonFinite, "RailVertex", F.Station.Value);
+				if (&F == &Frames.front())
+					continue;
+				for (auto S : Strips)
+				{
+					const auto D = Base + S.Out, C = Base + S.In;
+					if (!TriangleAt(S.Region, D - Step, C, C - Step, Sign < 0) ||
+						!TriangleAt(S.Region, D - Step, D, C, Sign < 0))
+						return Fail(ERenderIssueCode::DegenerateEdge, "RailStrip", F.Station.Value);
+				}
+			}
+		for (double Sign : {1., -1.})
+			for (int Cap : {-1, 1})
+			{
+				if (!(Cap < 0 ? Chunk->bFirst : Chunk->bLast))
+					continue;
+				const auto &F = Cap < 0 ? Frames.front() : Frames.back();
+				const auto Base = Buffer.VertexCount();
+				for (auto S : Strips)
+					if (!Vertex(F, Sign, Ring[S.Out], Cap))
+						return Fail(ERenderIssueCode::NonFinite, "RailCap", F.Station.Value);
+				for (auto T : Profile.CapTriangles)
+					if (std::max({T[0], T[1], T[2]}) >= Strips.size() ||
+						!TriangleAt(0, Base + T[0], Base + T[1], Base + T[2], Sign * Cap > 0))
+						return Fail(ERenderIssueCode::DegenerateEdge, "RailCap", F.Station.Value);
+			}
+		for (std::uint16_t Slot = 0; Slot < Groups.size(); ++Slot)
+		{
+			const auto &Indices = Groups[Slot];
+			if (Indices.empty())
+				continue;
+			Buffer.Sections.push_back({static_cast<std::uint32_t>(Buffer.Indices.size()),
+									   static_cast<std::uint32_t>(Indices.size()), Slot});
+			Buffer.Indices.insert(Buffer.Indices.end(), Indices.begin(), Indices.end());
+		}
+		Out = std::move(Buffer);
+		return ERenderStatus::Ok;
+	}
 	// SYNTH_RailBox. Position the inner faces at ±G/2. Centre the tops on
 	// the running references whenever e permits a positive box width.
 	const double Inner = Gauge.Gauge * .5;
@@ -70,16 +242,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		Q[4 * Side + 2] = {Sign * Outer, 0, EAnchor::Track};
 		Q[4 * Side + 3] = {Sign * Inner, 0, EAnchor::Track};
 	}
-	// Bound both the visible boxes and the selected profile until Build 004.4.
 	std::vector<FCrossSectionPoint> Samples(Q.begin(), Q.end());
-	if (Visual.Rail && !Visual.Rail->Lods.empty())
-	{
-		for (const auto& Entry : Visual.Rail->Lods.front().Ring)
-		{
-			Samples.push_back({Entry.W, Entry.Z, Entry.Anchor});
-			Samples.push_back({-Entry.W, Entry.Z, Entry.Anchor});
-		}
-	}
 	std::vector<FStation> Stations;
 	auto Status = SampleWithBudget(A, Chunk->S0, Chunk->S1, Samples, Settings.Lods.front(), Stations, Stats, Report,
 								   std::min(Settings.MaxStationsPerChunk, Settings.Chunks.MaxVerticesPerChunk / 16u));
