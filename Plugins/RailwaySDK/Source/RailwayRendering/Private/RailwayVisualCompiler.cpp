@@ -203,6 +203,7 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 	Settings.PositionScale = 100;
 	Settings.RailWidthWarn = Visual->MaxRailWidthMismatchMeters;
 	Settings.RailWidthError = Visual->MaxRailWidthErrorMeters;
+	Resolver.Assets.LodScreenSizes = Input.LodScreenSizes;
 	Settings.Lods.clear();
 	std::vector<double> Tolerances;
 	for (const auto& L : Input.Lods)

@@ -36,7 +36,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	};
 	if (Cancel && Cancel->load())
 		return ERenderStatus::Cancelled;
-	if (!Chunk || (!Request.bRails && !(Request.bTrackbed && Visual.Trackbed)) || Request.Lod != 0 || Settings.Lods.empty() ||
+	if (!Chunk || (!Request.bRails && !(Request.bTrackbed && Visual.Trackbed)) || Request.Lod < 0 || size_t(Request.Lod) >= Settings.Lods.size() ||
 		!std::isfinite(Settings.PositionScale) || Settings.PositionScale <= 0 || !std::isfinite(Length(Chunk->Origin)))
 		return Fail(ERenderIssueCode::InvalidSettings, "MeshRequest");
 
@@ -82,7 +82,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		if (Visual.Rail->Lods.empty() || !(Visual.RailTileAlong > 0 && Visual.RailTileAcross > 0) ||
 			!std::isfinite(Visual.RailTileAlong + Visual.RailTileAcross))
 			return Fail(ERenderIssueCode::InvalidSettings, "Rail");
-		const auto &Profile = Visual.Rail->Lods.front();
+		const auto &Profile = Visual.Rail->Lods[std::min(size_t(Request.Lod), Visual.Rail->Lods.size() - 1)];
 		const auto &Ring = Profile.Ring;
 		const auto &Strips = Profile.Strips;
 		if (Strips.size() < 3 || Ring.empty() || !(Profile.Perimeter > 0))
@@ -106,7 +106,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	if (Request.bRails && Visual.RailMesh)
 	{
 		const auto Result = DeformRailMeshChunk(A, Visual, *Chunk, Gauge, Buffer, Stats, Report, Cancel,
-												Request.DebugSamplerCuts, Grid, std::move(Points));
+												Request.DebugSamplerCuts, Grid, std::move(Points), Request.Lod);
 		if (Result != ERenderStatus::Ok) return Result;
 		if (!Bed)
 		{
@@ -116,7 +116,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	}
 	else if (ProfileRails || !Request.bRails)
 	{
-		const auto Result = SampleWithBudget(A, Chunk->S0, Chunk->S1, Points, Settings.Lods.front(), Grid,
+		const auto Result = SampleWithBudget(A, Chunk->S0, Chunk->S1, Points, Settings.Lods[Request.Lod], Grid,
 											 Stats, Report, Settings.MaxStationsPerChunk, true);
 		if (Result != ERenderStatus::Ok)
 			return Result;
@@ -140,7 +140,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		}
 		std::vector<FCrossSectionPoint> Samples(Q.begin(), Q.end());
 		Samples.insert(Samples.end(), Points.begin(), Points.end());
-		auto Status = SampleWithBudget(A, Chunk->S0, Chunk->S1, Samples, Settings.Lods.front(), Grid, Stats, Report,
+		auto Status = SampleWithBudget(A, Chunk->S0, Chunk->S1, Samples, Settings.Lods[Request.Lod], Grid, Stats, Report,
 									   std::min(Settings.MaxStationsPerChunk, Settings.Chunks.MaxVerticesPerChunk / 16u));
 		if (Status != ERenderStatus::Ok) return Status;
 		if (Grid.size() * 16 > Settings.Chunks.MaxVerticesPerChunk)
@@ -273,10 +273,13 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 
 	if (ProfileRails)
 	{
-		const auto &Profile = Visual.Rail->Lods.front();
+		const auto &Profile = Visual.Rail->Lods[std::min(size_t(Request.Lod), Visual.Rail->Lods.size() - 1)];
 		const auto &Ring = Profile.Ring;
 		const auto &Strips = Profile.Strips;
-		const size_t Count = 2 * (Grid.size() * Ring.size() + (Chunk->bFirst + Chunk->bLast) * Strips.size());
+		const auto& Fine = Visual.Rail->Lods.front();
+		const size_t Seams = size_t(!Chunk->bFirst) + size_t(!Chunk->bLast);
+		const size_t Count = 2 * ((Grid.size() - Seams) * Ring.size() + Seams * Fine.Ring.size() +
+			(Chunk->bFirst + Chunk->bLast) * Strips.size());
 		if (Count > Settings.Chunks.MaxVerticesPerChunk)
 			return Fail(ERenderIssueCode::VertexBudgetExceeded, "Rail", Chunk->S0.Value, double(Count),
 						Settings.Chunks.MaxVerticesPerChunk);
@@ -290,7 +293,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		std::array<std::vector<std::uint32_t>, 256> Groups;
 		const double Lu = Visual.RailTileAlong, Lv = Visual.RailTileAcross;
 		const double Offset = std::floor(Frames.front().Distance.Value / Lu) * Lu;
-		auto Vertex = [&](const FTrackFrame &F, double Sign, const FRingEntry &P, int Cap) {
+		auto Vertex = [&](const FTrackFrame &F, double Sign, const FRingEntry &P, int Cap, double Perimeter) {
 			const auto &B = F.Basis;
 			const auto Right = B.R * Sign;
 			const auto X = ((F.Origin - Buffer.Origin) + Right * P.W + B.U * P.Z) * Settings.PositionScale;
@@ -309,7 +312,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 			WriteVector(Buffer.Tangents, Tx);
 			Buffer.BinormalSigns.push_back(Hand < 0 ? -1.f : 1.f);
 			Buffer.UV0.insert(Buffer.UV0.end(), {float(UvX), float(UvY)});
-			Buffer.UV1.insert(Buffer.UV1.end(), {Cap ? 0.f : float(P.Region), float(P.Perimeter / Profile.Perimeter)});
+			Buffer.UV1.insert(Buffer.UV1.end(), {Cap ? 0.f : float(P.Region), float(P.Perimeter / Perimeter)});
 			return true;
 		};
 		auto TriangleAt = [&](std::uint8_t Slot, uint32_t I, uint32_t J, uint32_t K, bool Flip) {
@@ -325,26 +328,67 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 			Groups[Slot].insert(Groups[Slot].end(), {I, J, K});
 			return true;
 		};
-		const auto Step = static_cast<std::uint32_t>(Ring.size());
+		// Adjacent chunks select LODs independently. Use the same high-detail ring
+		// on each internal boundary and join unequal rings by perimeter order.
 		for (double Sign : {1., -1.})
+		{
+			const FCompiledSection* Previous = nullptr;
+			uint32_t PrevBase = 0;
 			for (const auto &F : Frames)
 			{
 				if (Cancel && Cancel->load())
 					return ERenderStatus::Cancelled;
+				const bool Seam = (&F == &Frames.front() && !Chunk->bFirst) ||
+					(&F == &Frames.back() && !Chunk->bLast);
+				const auto& Current = Seam ? Fine : Profile;
 				const auto Base = Buffer.VertexCount();
-				for (const auto &P : Ring)
-					if (!Vertex(F, Sign, P, 0))
+				for (const auto &P : Current.Ring)
+					if (!Vertex(F, Sign, P, 0, Current.Perimeter))
 						return Fail(ERenderIssueCode::NonFinite, "RailVertex", F.Station.Value);
-				if (&F == &Frames.front())
-					continue;
-				for (auto S : Strips)
+				if (Previous == &Current)
 				{
-					const auto D = Base + S.Out, C = Base + S.In;
-					if (!TriangleAt(S.Region, D - Step, C, C - Step, Sign < 0) ||
-						!TriangleAt(S.Region, D - Step, D, C, Sign < 0))
-						return Fail(ERenderIssueCode::DegenerateEdge, "RailStrip", F.Station.Value);
+					for (auto S : Current.Strips)
+						if (!TriangleAt(S.Region, PrevBase + S.Out, Base + S.In, PrevBase + S.In, Sign < 0) ||
+							!TriangleAt(S.Region, PrevBase + S.Out, Base + S.Out, Base + S.In, Sign < 0))
+							return Fail(ERenderIssueCode::DegenerateEdge, "RailStrip", F.Station.Value);
 				}
+				else if (Previous)
+				{
+					const auto& Left = Previous->Strips;
+					const auto& Right = Current.Strips;
+					size_t I = 0, J = 0;
+					while (I < Left.size() || J < Right.size())
+					{
+						if (I < Left.size() && J < Right.size())
+						{
+							const auto& P = Previous->Ring[Left[I].In];
+							const auto& Q = Current.Ring[Right[J].In];
+							// End matching strips together. The next Out may have a different
+							// hard-edge normal, UV seam or material region at this position.
+							if (P.W == Q.W && P.Z == Q.Z)
+							{
+								const auto LStrip = Left[I++], RStrip = Right[J++];
+								if (!TriangleAt(LStrip.Region, PrevBase + LStrip.Out, Base + RStrip.In, PrevBase + LStrip.In, Sign < 0) ||
+									!TriangleAt(RStrip.Region, PrevBase + LStrip.Out, Base + RStrip.Out, Base + RStrip.In, Sign < 0))
+									return Fail(ERenderIssueCode::DegenerateEdge, "RailTransition", F.Station.Value);
+								continue;
+							}
+						}
+						const bool AdvanceLeft = J == Right.size() || (I < Left.size() &&
+							Previous->Ring[Left[I].In].Perimeter / Previous->Perimeter <
+							Current.Ring[Right[J].In].Perimeter / Current.Perimeter);
+						const auto A0 = PrevBase + (I < Left.size() ? Left[I].Out : Left.back().In);
+						const auto B0 = Base + (J < Right.size() ? Right[J].Out : Right.back().In);
+						const auto Strip = AdvanceLeft ? Left[I++] : Right[J++];
+						const auto Tip = (AdvanceLeft ? PrevBase : Base) + Strip.In;
+						if (!TriangleAt(Strip.Region, A0, B0, Tip, Sign < 0))
+							return Fail(ERenderIssueCode::DegenerateEdge, "RailTransition", F.Station.Value);
+					}
+				}
+				Previous = &Current;
+				PrevBase = Base;
 			}
+		}
 		for (double Sign : {1., -1.})
 			for (int Cap : {-1, 1})
 			{
@@ -353,7 +397,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 				const auto &F = Cap < 0 ? Frames.front() : Frames.back();
 				const auto Base = Buffer.VertexCount();
 				for (auto S : Strips)
-					if (!Vertex(F, Sign, Ring[S.Out], Cap))
+					if (!Vertex(F, Sign, Ring[S.Out], Cap, Profile.Perimeter))
 						return Fail(ERenderIssueCode::NonFinite, "RailCap", F.Station.Value);
 				for (auto T : Profile.CapTriangles)
 					if (std::max({T[0], T[1], T[2]}) >= Strips.size() ||

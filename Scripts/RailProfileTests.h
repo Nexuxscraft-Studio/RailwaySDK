@@ -71,6 +71,11 @@ inline void TestRailProfile()
     Reduced.Lods[1] = Source.Lods[0];
     Reduced.LodMaxDeviation[1] = 0;
     REQUIRE(Compile(Reduced, Beta) == ERenderStatus::Ok);
+    auto& Shifted = Reduced.Lods[1];
+    std::rotate(Shifted.begin(), Shifted.begin()+2, Shifted.end());
+    REQUIRE(Compile(Reduced, Beta) == ERenderStatus::Ok);
+    REQUIRE(Rail.Lods[0].Ring[0].W == Rail.Lods[1].Ring[0].W);
+    REQUIRE(Rail.Lods[0].Ring[0].Z == Rail.Lods[1].Ring[0].Z);
 
     auto Bed = SyntheticBedA();
     FCompiledSection Output;

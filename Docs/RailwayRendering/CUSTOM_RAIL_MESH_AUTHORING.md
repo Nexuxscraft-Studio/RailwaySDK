@@ -267,3 +267,9 @@ All codes below are `ERenderIssueCode` values (appended to the enum, API_SPECIFI
 ## 7. Synthetic test content
 
 The plugin keeps `CanContainContent: false`. Tests construct transient `URailwayRailMeshDefinition` objects and fill the compiled data from the Python reference's synthetic generators (prism of `SYNTH_RailA`, box, tapered, multi-material, irregular slices), or build a transient static mesh from a `FMeshDescription` in editor tests to exercise Convert. A packaged Shipping test needs cooked content; where it lives (host `/Game/Railway/Test`, a separate test plugin, or generated at cook time) is **owner decision RR-O21**. No real rail model is shipped; all test meshes are synthetic and named `SYNTH_RailMesh*`.
+
+## Additional source LODs in 004.7
+
+Each Additional Source Lods entry selects a static mesh and an authored source model index. An empty mesh reference reuses the main static mesh. The converter reads each source mesh description, checks the common material slot order, length, UV repeat, reference crown and measurement width, and stores its converted streams. Changes to a referenced source or its selected index invalidate the revision. Reconvert and validate before cooking.
+
+The runtime compiler currently certifies exactly matching indexed surfaces or straight extruded strips with matching transverse edges and complete longitudinal coverage. Such strips may have fewer longitudinal rings and a different diagonal. This deliberately conservative test rejects some valid simplified or non-prismatic art even when its visual deviation would be small. Keep the original surface and remove redundant longitudinal rings for compatible authored LODs. The Visual uses the last available source for higher levels. Mesh UV0/UV1 are retained under Imported mode. Source UV2 goes to UV3, leaving UE UV2 reserved.

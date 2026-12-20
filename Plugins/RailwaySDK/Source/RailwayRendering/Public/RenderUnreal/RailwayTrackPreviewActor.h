@@ -22,6 +22,9 @@ enum class ERailwaySyntheticGauge : uint8
 	Broad UMETA(DisplayName="1668 mm")
 };
 
+UENUM()
+enum class ERailwaySurfaceDebug : uint8 { Off, UV, Regions };
+
 UCLASS(ClassGroup=Railway, hidecategories=(Rendering, Physics, Collision, Input, LOD, Cooking))
 class RAILWAYRENDERING_API ARailwayTrackPreviewActor : public AActor
 {
@@ -56,6 +59,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawRailMeshStretchWarnings = false;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawGaugeAnchors = false;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bDrawChunkBoundaries = false;
+	UPROPERTY(EditAnywhere, Category="Railway|Debug", meta=(ClampMin="-1", ClampMax="7"))
+	int32 DebugForcedLod = -1; // -1 selects screen-size switching
+	UPROPERTY(EditAnywhere, Category="Railway|Debug")
+	ERailwaySurfaceDebug SurfaceDebug = ERailwaySurfaceDebug::Off;
 	UPROPERTY(EditAnywhere, Category="Railway|Debug") bool bAutoRegenerate = true;
 	UPROPERTY(VisibleAnywhere, Transient, DuplicateTransient, NonTransactional, Category="Railway|Status") FString Status;
 	UFUNCTION(CallInEditor, Category="Railway") void Regenerate();

@@ -112,9 +112,10 @@ UStaticMesh* BuildTransientStaticMesh(UObject* Outer, TConstArrayView<const FMes
 	TConstArrayView<UMaterialInterface*> Materials, const FRailwayPreviewSampling&, TArray<FText>& OutErrors)
 {
 	check(IsInGameThread());
-	if (!Outer || Lods.Num() != 1 || !Lods[0] || !Lods[0]->Triangles().Num() || Materials.IsEmpty() || Materials.Contains(nullptr))
+	if (!Outer || Lods.IsEmpty() || Lods.Num() > MAX_STATIC_MESH_LODS ||
+		Lods.ContainsByPredicate([](const FMeshDescription* D) { return !D || !D->Triangles().Num(); }) || Materials.IsEmpty() || Materials.Contains(nullptr))
 	{
-		OutErrors.Add(FText::FromString(TEXT("Preview rails require one populated LOD and valid materials.")));
+		OutErrors.Add(FText::FromString(TEXT("Preview rails require populated LODs and valid materials.")));
 		return nullptr;
 	}
 	UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
@@ -126,7 +127,8 @@ UStaticMesh* BuildTransientStaticMesh(UObject* Outer, TConstArrayView<const FMes
 	Params.bCommitMeshDescription = false;
 	Params.bBuildSimpleCollision = false;
 	Params.bAllowCpuAccess = false;
-	Params.PerLODOverrides.AddDefaulted_GetRef().bUseFullPrecisionUVs = true;
+	Params.PerLODOverrides.SetNum(Lods.Num());
+	for (auto& Override : Params.PerLODOverrides) Override.bUseFullPrecisionUVs = true;
 	TArray<const FMeshDescription*> Descriptions;
 	Descriptions.Append(Lods.GetData(), Lods.Num());
 	if (!Mesh->BuildFromMeshDescriptions(Descriptions, Params) || !(Mesh->GetBounds().SphereRadius > 0) ||

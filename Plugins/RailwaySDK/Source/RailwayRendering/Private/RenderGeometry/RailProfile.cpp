@@ -299,6 +299,18 @@ ERenderStatus CompileRailProfile(const FRailProfileDesc &Rail, const FRailInstal
         const double Limit = std::min(Dev, Tolerances[K]);
         if (K && (!Covered(P, Base, Limit) || !Covered(Base, P, Limit)))
             return Fail(R, Code::LodDeviationExceeded, Field);
+        if (K)
+        {
+            // Keep the perimeter seam aligned even if an author cyclically reorders a LOD.
+            auto Start = P.begin();
+            for (auto It = P.begin(); It != P.end(); ++It)
+                if (It->Edge == EProfileEdge::Hard &&
+                    Length(Delta(*It, Base.front())) < Length(Delta(*Start, Base.front())))
+                    Start = It;
+            if (Length(Delta(*Start, Base.front())) > Limit)
+                return Fail(R, Code::LodDeviationExceeded, Field + ".PerimeterSeam");
+            std::rotate(P.begin(), Start, P.end());
+        }
         if (!Triangulate(P, Section))
             return Fail(R, Code::InvalidSettings, Field + ".Caps");
         for (auto &A : P)

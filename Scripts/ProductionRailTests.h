@@ -66,6 +66,7 @@ void CheckProductionMesh(const FTrackAlignment& A, bool Parallel)
 		}
 	}
 	std::puts("RR-S-BED-01..03 synthetic level, shoulders, axes and shared chunks passed");
+	std::puts("RR-S-MESH-04 checking reference distance, perimeter and scaled LOD seams");
 	auto Build=[&](size_t I){
 		FRenderMeshBuffers M;
 		FSamplingStats Stats;
@@ -80,6 +81,40 @@ void CheckProductionMesh(const FTrackAlignment& A, bool Parallel)
 	for (size_t I=0; I<C.size(); ++I)
 	{
 		auto& M=Baseline.emplace_back(Build(I));
+		auto Scaled=V;
+		Scaled.RailTileAlong=2.75;
+		Scaled.RailTileAcross=.375;
+		Scaled.Settings.Lods.push_back({.004, .05235987755982989, 16, .01, 24});
+		FRenderMeshBuffers Reduced;
+		FSamplingStats ReducedStats;
+		FRenderReport ReducedReport;
+		REQUIRE(BuildChunkMesh(A,Scaled,{&C[I],1,true,false},Reduced,ReducedStats,ReducedReport)==Status::Ok);
+		REQUIRE(Reduced.VertexCount()<M.VertexCount());
+		for (const auto& Batch : Reduced.Sections)
+			for (size_t J=Batch.FirstIndex; J<Batch.FirstIndex+Batch.IndexCount; ++J)
+				REQUIRE(Reduced.UV1[2*Reduced.Indices[J]]==Batch.MaterialSlot);
+		const auto& Coarse=Scaled.Rail->Lods[1];
+		const size_t SideVertices=Reduced.VertexCount()/2-(C[I].bFirst+C[I].bLast)*Coarse.Strips.size();
+		for (bool End : {false,true})
+		{
+			const auto& Section=(End ? C[I].bLast : C[I].bFirst) ? Coarse : P;
+			const double D=(End ? C[I].D1 : C[I].D0).Value;
+			for (size_t J=0; J<Section.Ring.size(); ++J)
+			{
+				const size_t K=2*((End ? SideVertices-Section.Ring.size() : 0)+J);
+				const double U=D/Scaled.RailTileAlong-std::floor(C[I].D0.Value/Scaled.RailTileAlong);
+				REQUIRE(std::abs(Reduced.UV0[K]-U)<1e-6*std::max(1.,std::abs(U)));
+				REQUIRE(std::abs(Reduced.UV0[K+1]-Section.Ring[J].Perimeter/Scaled.RailTileAcross)<1e-6);
+				REQUIRE(Reduced.UV1[K]==Section.Ring[J].Region);
+				if (&Section==&P)
+				{
+					const size_t FullSide=M.VertexCount()/2-(C[I].bFirst+C[I].bLast)*P.Strips.size();
+					const size_t Id=(End ? FullSide-P.Ring.size() : 0)+J;
+					for (size_t Axis=0; Axis<3; ++Axis)
+						REQUIRE(Reduced.Positions[3*(K/2)+Axis]==M.Positions[3*Id+Axis]);
+				}
+			}
+		}
 		std::vector<FStation> S;
 		FSamplingStats Stats;
 		REQUIRE(SampleWithBudget(A,C[I].S0,C[I].S1,Points,V.Settings.Lods[0],
@@ -203,6 +238,86 @@ void TestProductionRails()
 	auto A=FTrackAlignmentBuilder::Build(D,{},R);
 	REQUIRE(A);
 	CheckProductionMesh(*A,true);
+	{
+		auto Kilometer = D;
+		Kilometer.Horizontal.back() = {{1,9},EHorizontalElementType::Straight,740,0,0,{},0};
+		Kilometer.Profile.back()={1000,10.45,0};
+		Kilometer.Cant.back()={1000,0};
+		FTrackBuildReport Check;
+		auto LongRoute = FTrackAlignmentBuilder::Build(Kilometer,{},Check);
+		REQUIRE(LongRoute && std::abs(LongRoute->GetHorizontalLength()-1000.)<1e-8);
+		FCompiledTrackVisual LongVisual;
+		LongVisual.Gauge={1,.014,1.05};
+		REQUIRE(CompileRailProfile(SyntheticRailA(),{std::atan(.025),.005},LongVisual.Gauge,
+			{.001,.004},LongVisual.Rail.emplace(),Report)==Status::Ok);
+		std::vector<FChunkRange> Ranges;
+		REQUIRE(PartitionAlignment(*LongRoute,{},Ranges,Report)==Status::Ok && Ranges.size()==5);
+		LongVisual.RailTileAlong=2.75;
+		LongVisual.RailTileAcross=.375;
+		const auto& Outline=LongVisual.Rail->Lods.front();
+		for (const auto& Range : Ranges)
+		{
+			std::vector<FStation> Stations;
+			FChunkMeshRequest Request{&Range,0,true,false};
+			std::vector<FCrossSectionPoint> Samples;
+			for (double Side : {1.,-1.})
+				for (auto Strip : Outline.Strips)
+					for (auto J : {Strip.Out,Strip.In})
+						Samples.push_back({Side*Outline.Ring[J].W,Outline.Ring[J].Z,EAnchor::Track});
+			FSamplingStats Stats;
+			FRenderMeshBuffers Mesh;
+			REQUIRE(BuildChunkMesh(*LongRoute,LongVisual,Request,Mesh,Stats,Report)==Status::Ok);
+			REQUIRE(SampleWithBudget(*LongRoute,Range.S0,Range.S1,Samples,LongVisual.Settings.Lods.front(),
+				Stations,Stats,Report,LongVisual.Settings.MaxStationsPerChunk,true)==Status::Ok);
+			REQUIRE(Stations.size()>=2 && Stations.front().Value==Range.S0.Value && Stations.back().Value==Range.S1.Value);
+			for (size_t I=0; I<Stations.size(); ++I)
+			{
+				const double Distance=LongRoute->StationToDistance(Stations[I]).Value.Value;
+				const double U=Distance/2.75-std::floor(Range.D0.Value/2.75);
+				for (size_t Side=0; Side<2; ++Side)
+					for (size_t J=0; J<Outline.Ring.size(); ++J)
+					{
+						const size_t K=2*((Side*Stations.size()+I)*Outline.Ring.size()+J);
+						REQUIRE(std::abs(Mesh.UV0.at(K)-U)<=1.e-6*std::max(1.,std::abs(U)));
+						REQUIRE(std::abs(Mesh.UV0.at(K+1)-Outline.Ring[J].Perimeter/.375)<=1.e-6);
+					}
+			}
+		}
+		// MATHEMATICS section7 specifies a component-wise bound. At 600 m the two
+		// large local coordinates round in opposite directions. Preserve the
+		// stricter short-route Euclidean check in CheckProductionMesh above.
+		auto Bed = SyntheticBedA();
+		Bed.RegionCount=2;
+		Bed.TopSurface[0].Region=1;
+		Bed.TopSurface[2].Edge=EProfileEdge::Soft;
+		Bed.TileAlong=2.7;
+		LongVisual.TrackbedMaterialBase=2;
+		REQUIRE(CompileTrackbed(Bed,LongVisual.Rail->SeatDepth,.15,LongVisual.Trackbed.emplace(),Report)==Status::Ok);
+		double MaxError=0;
+		for (const auto& Range : Ranges)
+		{
+			FSamplingStats Stats;
+			FRenderMeshBuffers Mesh;
+			REQUIRE(BuildChunkMesh(*LongRoute,LongVisual,{&Range,0,false,true},Mesh,Stats,Report)==Status::Ok);
+			const auto Frame=LongRoute->EvaluateTrackFrame(Range.S1).Value;
+			const auto Level=MakeTrackBasis(Frame.Heading,Frame.Pitch,0);
+			const auto& Ring=LongVisual.Trackbed->Ring;
+			for (size_t J=0; J<Ring.size(); ++J)
+			{
+				const auto& Q=Ring[J];
+				const bool Flat=Q.Anchor==EAnchor::Level;
+				const auto& Basis=Flat ? Level : Frame.Basis;
+				const auto Local=((Flat ? Frame.ReferencePoint : Frame.Origin)-Mesh.Origin)+Basis.R*Q.W+Basis.U*Q.Z;
+				const size_t K=3*(Mesh.VertexCount()-Ring.size()+J);
+				const FTrackVec3 Actual{Mesh.Positions[K],Mesh.Positions[K+1],Mesh.Positions[K+2]};
+				const auto Error=Actual-Local;
+				REQUIRE(std::max({std::abs(Error.X),std::abs(Error.Y),std::abs(Error.Z)})<=1.5e-5);
+				MaxError=std::max(MaxError,Length(Error));
+			}
+		}
+		std::printf("1 km trackbed max endpoint vector error %.12g m\n",MaxError);
+		std::puts("RR-VIS-05 supporting UV checks along 1000 m passed");
+	}
 	// RR-S-BED-04: synthetic formation clears at zero cant and clips at peak cant.
 	for (auto Pivot : {ECantPivot::Centerline, ECantPivot::LowRail})
 	{

@@ -13,6 +13,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
 #include "EngineUtils.h"
 #include "Editor.h"
 #include "FileHelpers.h"
@@ -235,11 +236,43 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 	const FString Output = FPaths::ProjectSavedDir() / TEXT("RailwayGPU");
 	IFileManager::Get().MakeDirectory(*Output, true);
 	enum class EBedView { Default, RailHeight, Section, Overview, Gauges, Example };
+	bool bMixedLods = false;
+	TArray<FColor> UVReference;
 	auto Capture = [&](EPreset Preset, double Station, const TCHAR* Name, bool bOverlay = false, bool bClose = false, bool bComparison = false, EBedView View = EBedView::Default)
 	{
 		A->Preset = Preset;
+		const double Started = FPlatformTime::Seconds();
 		A->Regenerate();
+		const double BuildMs = (FPlatformTime::Seconds() - Started) * 1000;
 		if (!TestNotNull(A->Status, FirstChunkMesh(A))) return;
+		if (A->Visual.IsValid() && FString(Name).StartsWith(TEXT("DA_SYNTH_TrackVisual_")))
+		{
+			UStaticMesh* Mesh = FirstChunkMesh(A)->GetStaticMesh();
+			const auto* Data = Mesh->GetRenderData();
+			TestEqual(TEXT("Saved visual LOD count"), Data->LODResources.Num(), 3);
+			for (int32 Level = 0; Level < Data->LODResources.Num(); ++Level)
+			{
+				const auto& Resource = Data->LODResources[Level];
+				TestTrue(TEXT("Full precision per LOD"), Resource.VertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs());
+				TestEqual(TEXT("Configured screen size"), Data->ScreenSize[Level].Default, A->Visual.Get()->RenderSettings.LodScreenSizes[Level]);
+				AddInfo(FString::Printf(TEXT("RR47 %s LOD%d vertices=%u triangles=%u sections=%d slots=%d bytes=%llu regenerateMs=%.3f"),
+					Name, Level, Resource.GetNumVertices(), Resource.GetNumTriangles(), Resource.Sections.Num(),
+					Mesh->GetStaticMaterials().Num(), (unsigned long long)Mesh->GetResourceSizeBytes(EResourceSizeMode::Exclusive), BuildMs));
+			}
+		}
+		if (bMixedLods)
+		{
+			const auto Ranges = A->Render->GetChunks();
+			if (!TestTrue(TEXT("Adjacent LOD test needs multiple chunks"), Ranges.Num() >= 2)) return;
+			Station = Ranges[1].S0.Value;
+			TInlineComponentArray<UStaticMeshComponent*> Parts(A);
+			for (auto* Part : Parts)
+			{
+				if (Part->IsA<UInstancedStaticMeshComponent>()) continue;
+				const int32 Chunk = A->Render->FindChunkForComponent(Part);
+				if (Chunk >= 0) Part->SetForcedLodModel(Chunk % 2 ? 3 : 1);
+			}
+		}
 		auto Track = A->Render->GetAlignment();
 		const auto Frame = Track->EvaluateTrackFrame(FStation(Station)).Value;
 		const auto Right = Unreal::ToUnrealDirection(Frame.Basis.R);
@@ -276,6 +309,9 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			break;
 		}
 		Camera->SetWorldLocationAndRotation(Eye, (Focus-Eye).Rotation());
+		const bool bUV = A->SurfaceDebug == ERailwaySurfaceDebug::UV;
+		Camera->ShowFlags.SetPostProcessing(!bUV);
+		Camera->ShowFlags.SetAntiAliasing(!bUV);
 		if (bOverlay)
 		{
 			// Default debug thickness (20 cm) hides the entire synthetic head.
@@ -286,7 +322,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			Thickness->SetWithCurrentPriority(Previous);
 		}
 		FAssetCompilingManager::Get().FinishAllCompilation();
-		if (View == EBedView::Example)
+		if (View == EBedView::Example || A->SurfaceDebug != ERailwaySurfaceDebug::Off)
 		{
 			// Prime the material proxies before reading the first example back.
 			A->GetWorld()->SendAllEndOfFrameUpdates();
@@ -300,6 +336,19 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		TArray<FColor> Pixels;
 		if (!TestTrue(TEXT("GPU readback"), Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels) && !Pixels.IsEmpty())) return;
 		TestTrue(TEXT("Non-empty frame"), Pixels.ContainsByPredicate([&](FColor P) { return P.R > Pixels[0].R + 20; }));
+		if (FString(Name) == TEXT("RR47-UV.png")) UVReference = Pixels;
+		if (FString(Name) == TEXT("RR47-UV-Repeat.png") && TestEqual(TEXT("Readback size"), Pixels.Num(), UVReference.Num()))
+		{
+			int32 Changed = 0;
+			for (int32 I = 0; I < Pixels.Num(); ++I)
+			{
+				const auto& P = Pixels[I];
+				const auto& Q = UVReference[I];
+				if (FMath::Abs(int32(P.R)-Q.R) > 4 || FMath::Abs(int32(P.G)-Q.G) > 4) ++Changed;
+			}
+			AddInfo(FString::Printf(TEXT("RR-VIS-05 changed pixels above four codes: %d / %d"), Changed, Pixels.Num()));
+			TestTrue(TEXT("UV phase stable after regeneration"), Changed == 0);
+		}
 		for (auto& Pixel : Pixels) Pixel.A = 255;
 		TArray64<uint8> PNG;
 		FImageUtils::PNGCompressImageArray(1600, 900, Pixels, PNG);
@@ -425,7 +474,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		A->Visual.Reset();
 	}
 	for (const TCHAR* Variant : {TEXT("1000_Ballast"), TEXT("1435_Ballast"), TEXT("1000_CustomRail"),
-		TEXT("1435_CustomRail"), TEXT("1435_Slab"), TEXT("1000_NoBed")})
+		TEXT("1435_CustomRail"), TEXT("1435_Slab"), TEXT("1000_NoBed"), TEXT("1000_Ballast_Wood"), TEXT("1435_Ballast_Concrete")})
 	{
 		const FString Name = FString(TEXT("DA_SYNTH_TrackVisual_")) + Variant;
 		const FString Path = TEXT("/RailwaySDK/Examples/Track/Visuals/") + Name + TEXT(".") + Name;
@@ -479,6 +528,30 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		}
 		AddInfo(FString::Printf(TEXT("%s e=%.9f sleepers=%d clips=%d"), *A->Status, Actual.CantReferenceWidth, Ties.Num(), Clips.Num()));
 	}
+	A->GaugeVariant = ERailwaySyntheticGauge::Metre;
+	A->Visual = LoadObject<URailwayTrackVisualDefinition>(nullptr,
+		TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast"));
+	Capture(EPreset::GaugeVariants, 15, TEXT("RR47-Assembly.png"), false, false, false, EBedView::RailHeight);
+	Capture(EPreset::GaugeVariants, 15, TEXT("RR47-Head.png"), false, true);
+	Capture(EPreset::SynthR60, 85, TEXT("RR47-Cant.png"));
+	Capture(EPreset::Curve1km, 200, TEXT("RR47-Chunks.png"), false, false, false, EBedView::Overview);
+	for (int32 Level = 0; Level < 3; ++Level)
+	{
+		A->DebugForcedLod = Level;
+		Capture(EPreset::Curve1km, 200, *FString::Printf(TEXT("RR47-LOD%d.png"), Level));
+	}
+	A->DebugForcedLod = -1;
+	bMixedLods = true;
+	Capture(EPreset::Curve1km, 200, TEXT("RR47-Mixed.png"), false, true);
+	bMixedLods = false;
+	A->SurfaceDebug = ERailwaySurfaceDebug::UV;
+	Capture(EPreset::Curve1km, 200, TEXT("RR47-UV.png"));
+	Capture(EPreset::Curve1km, 200, TEXT("RR47-UV-Repeat.png"));
+	Capture(EPreset::Curve1km, 15, TEXT("RR47-UV-Start.png"));
+	Capture(EPreset::Curve1km, 985, TEXT("RR47-UV-End.png"));
+	A->SurfaceDebug = ERailwaySurfaceDebug::Regions;
+	Capture(EPreset::GaugeVariants, 15, TEXT("RR47-Regions.png"), false, true);
+	A->SurfaceDebug = ERailwaySurfaceDebug::Off;
 	A->Visual.Reset();
 	A->GaugeVariant = ERailwaySyntheticGauge::Metre;
 	Capture(EPreset::Straight100m, 15, TEXT("Straight100m.png"));

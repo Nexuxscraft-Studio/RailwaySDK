@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 #include "MeshDescription.h"
+#include "StaticMeshResources.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -172,8 +173,8 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 	if (Visual.Sleepers && SleeperSpacingOverrideMeters != 0)
 		Visual.Sleepers->Spacing = SleeperSpacingOverrideMeters;
 	Visual.Settings.PositionScale = 100;
-	Visual.Settings.Lods = {{Settings.ChordError, FMath::DegreesToRadians(Settings.FrameAngle),
-		Settings.MaxSpacing, Settings.MinSpacing, Settings.MaxDepth}};
+	Visual.Settings.Lods[0] = {Settings.ChordError, FMath::DegreesToRadians(Settings.FrameAngle),
+		Settings.MaxSpacing, Settings.MinSpacing, Settings.MaxDepth};
 	std::vector<FChunkRange> Ranges;
 	if (PartitionVisualAlignment(*Input, Visual, Ranges, Report) != ERenderStatus::Ok || Ranges.empty())
 	{
@@ -229,8 +230,36 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 			SkipChunk(Errors[0].ToString());
 			continue;
 		}
-		const FMeshDescription* Lods[] = {&Description};
 		int32 SlotCount = 1;
+		TArray<const FMeshDescription*> Lods{&Description};
+		TArray<FMeshDescription> Coarser;
+		const int32 Count = int32(Visual.Settings.Lods.size());
+		if (Count > MAX_STATIC_MESH_LODS)
+		{
+			SkipChunk(TEXT("Too many static mesh LODs"));
+			continue;
+		}
+		Coarser.SetNum(Count - 1);
+		Request.DebugSamplerCuts = nullptr;
+		for (int32 Level = 1; Level < Count; ++Level)
+		{
+			Request.Lod = Level;
+			FRenderMeshBuffers Reduced;
+			FSamplingStats ReducedStats;
+			FRenderReport ReducedReport;
+			const auto ReducedStatus = BuildChunkMesh(*Input, Visual, Request, Reduced, ReducedStats, ReducedReport);
+			Report.Issues.insert(Report.Issues.end(), ReducedReport.Issues.begin(), ReducedReport.Issues.end());
+			if (ReducedStatus != ERenderStatus::Ok ||
+				!Railway::Rendering::Unreal::ToMeshDescription(Reduced, Coarser[Level - 1], Errors))
+			{
+				SkipChunk(FString::Printf(TEXT("LOD %d generation failed"), Level));
+				break;
+			}
+			for (const auto& Section : Reduced.Sections)
+				SlotCount = FMath::Max(SlotCount, int32(Section.MaterialSlot) + 1);
+			Lods.Add(&Coarser[Level - 1]);
+		}
+		if (Lods.Num() != Count) continue;
 		for (const auto& Section : Buffers.Sections)
 			SlotCount = FMath::Max(SlotCount, int32(Section.MaterialSlot) + 1);
 		TArray<UMaterialInterface*> Materials;
@@ -246,6 +275,10 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 			SkipChunk(Errors[0].ToString());
 			continue;
 		}
+
+		if (Assets && Assets->LodScreenSizes.Num() == Count)
+			for (int32 Level = 0; Level < Count; ++Level)
+				Mesh->GetRenderData()->ScreenSize[Level].Default = Assets->LodScreenSizes[Level];
 
 		auto* Part = NewObject<UStaticMeshComponent>(GetOwner(), NAME_None,
 			RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);

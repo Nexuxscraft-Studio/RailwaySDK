@@ -3,11 +3,60 @@
 #include <cmath>
 #include <limits>
 #include <set>
+#include <map>
 
 namespace Railway::Rendering
 {
 using namespace Track;
 using EMeshCode = ERenderIssueCode;
+
+// A chunk can cut a supplied mesh at any longitudinal coordinate. Certify the
+// entire surface for extruded strips, including LODs with fewer source rings.
+// For non-prismatic art only identical triangle geometry is certified here.
+static bool SameRailSurface(const FRailMeshLodDesc& Base, const FRailMeshLodDesc& Other, double LengthMeters)
+{
+	if (Base.Positions == Other.Positions && Base.Indices == Other.Indices) return true;
+	using Point = std::array<float, 2>;
+	using Edge = std::array<Point, 2>;
+	using Span = std::array<float, 2>;
+	using Surface = std::set<Edge>;
+	auto Extract = [LengthMeters](const FRailMeshLodDesc& Level, Surface& Out)
+	{
+		std::map<Edge, std::map<Span, unsigned>> Strips;
+		for (size_t I = 0; I < Level.Indices.size(); I += 3)
+		{
+			const auto Vertex = [&](size_t K) { return Level.Positions[Level.Indices[I + K]]; };
+			const auto A = Vertex(0), B = Vertex(1), C = Vertex(2);
+			const auto X = std::minmax({A[0], B[0], C[0]});
+			const auto P = std::minmax({Point{A[1], A[2]}, Point{B[1], B[2]}, Point{C[1], C[2]}});
+			if (X.first == X.second || P.first == P.second) return false;
+			unsigned Corners = 0;
+			for (auto V : {A,B,C})
+			{
+				const Point Q{V[1], V[2]};
+				if ((V[0] != X.first && V[0] != X.second) || (Q != P.first && Q != P.second)) return false;
+				Corners |= 1u << (2 * (V[0] == X.second) + (Q == P.second));
+			}
+			auto& Pair = Strips[{P.first, P.second}][{X.first, X.second}];
+			Pair |= 1u << (15u ^ Corners);
+		}
+		for (const auto& [Side, Intervals] : Strips)
+		{
+			float End = 0;
+			for (const auto& [Range, Mask] : Intervals)
+			{
+				// The two missing corners must be diagonally opposite.
+				if (Range[0] != End || (Mask != 258u && Mask != 20u)) return false;
+				End = Range[1];
+			}
+			if (End != LengthMeters) return false;
+			Out.insert(Side);
+		}
+		return true;
+	};
+	Surface A, B;
+	return Extract(Base, A) && Extract(Other, B) && A == B;
+}
 
 static ERenderStatus InvalidMesh(FRenderReport &Report, EMeshCode Code, double Value = 0, double Limit = 0)
 {
@@ -167,6 +216,9 @@ ERenderStatus CompileRailMesh(const FRailMeshDesc &M, const FRailInstallDesc &In
 			}
 		}
 	}
+	for (size_t K = 1; K < M.Lods.size(); ++K)
+		if (!SameRailSurface(M.Lods.front(), M.Lods[K], L))
+			return Fail(EMeshCode::LodDeviationExceeded);
 	if (M.bGaugeExplicit)
 		Face = M.GaugeFaceLateral;
 	if (!std::isfinite(Face + Bottom))

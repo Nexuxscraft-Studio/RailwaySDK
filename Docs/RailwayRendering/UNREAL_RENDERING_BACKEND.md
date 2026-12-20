@@ -129,3 +129,11 @@ Further rules agreed with RailwayPhysics:
 - RailwayPhysics and RailwayVehicle must not call `DeriveGaugeParams` or the cant-pivot inference of RailwayRendering; they use RailwayTrack host data or a future RailwayTrack accessor (RR-O08).
 - Rail joints and welds are authored track data on the reference distance d, owned by RailwayTrack markers or definitions; rendering only consumes them (RR-O11).
 - The host actor transform is the single route-to-world source for rendering, debug drawing and vehicles.
+
+## 004.7 implementation
+
+The renderer samples each render setting independently. A preview sampling override controls level zero. Later levels use the data asset tolerances. The nearest available profile or converted source at or below the requested index is used. Missing coarse source geometry therefore keeps the last supplied source and can still benefit from reduced subdivision. Runtime automatic source reduction is disabled. Internal profile boundaries use LOD0 rings on both sides. A transition joins unequal ring sizes by perimeter order. Matching strip endpoints retain their incoming hard-edge attributes. The perimeter seam is aligned during profile compilation.
+
+Static mesh descriptions share material indices across levels. All levels request full precision UVs. The component assigns the visual screen sizes before attaching the new transient mesh. The default thresholds are 1, 0.25 and 0.0625. Sleeper and fastener ISM/HISM batches use the source static mesh LODs. A named fastener override creates a separate batch per definition. Shared geometry with identical overrides can still produce repeated batches.
+
+For authoring, visual evidence and constraints see [004.7 validation](BUILD004_07_VALIDATION.md).
