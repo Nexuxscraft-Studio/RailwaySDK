@@ -83,7 +83,7 @@ if ($IncludeTrack) {
 }
 if ($IncludeRendering) {
     if ('Railway.Rendering.Editor.ProfileImport' -notin $Passed.fullTestPath) { throw 'Missing or failed profile import test' }
-    foreach ($Case in 'MODULE-01', 'ACTOR-01', 'ACTOR-02', 'ACTOR-03', 'MESH-01', 'DEF-01') {
+    foreach ($Case in 'MODULE-01', 'ACTOR-01', 'ACTOR-02', 'ACTOR-03', 'MESH-01', 'DEF-01', 'ISM-01') {
         if ("Railway.Rendering.RR-UE-$Case" -notin $Passed.fullTestPath) { throw "Missing or failed rendering test $Case" }
     }
 }

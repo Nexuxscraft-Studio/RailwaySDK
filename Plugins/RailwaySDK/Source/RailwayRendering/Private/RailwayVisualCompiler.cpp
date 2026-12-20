@@ -323,7 +323,11 @@ Railway::Rendering::FCompiledTrackVisualPtr CompileTrackVisual(const URailwayTra
 			else Resolver.Material(Bed->Materials[I], FString::Printf(TEXT("Trackbed.Materials[%d]"), I));
 		}
 	}
-	if (Sleeper) Resolver.Material(Sleeper->MaterialOverride, TEXT("Sleeper.MaterialOverride"));
+	if (Sleeper)
+	{
+		Resolver.Assets.SleeperMaterialIndex = Resolver.Assets.Materials.Num();
+		Resolver.Material(Sleeper->MaterialOverride, TEXT("Sleeper.MaterialOverride"));
+	}
 	// RR-D07 retains usable geometry for a width error. Consumers must inspect the report.
 	for (const auto& Issue : OutReport.Issues)
 		if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Error && Issue.Code != Railway::Rendering::ERenderIssueCode::RailWidthMismatch)

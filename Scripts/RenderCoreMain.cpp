@@ -160,6 +160,7 @@ void Mesh(const FTrackAlignment& A, double G, double X)
 #include "ProductionRailTests.h"
 #include "CustomRailTests.h"
 #include "RenderNetworkBenchmark.h"
+#include "PlacementTests.h"
 int main(int argc, char** argv)
 {
 	if (argc==2 && std::string(argv[1])=="--network") { BenchmarkNetwork(); return 0; }
@@ -175,6 +176,7 @@ int main(int argc, char** argv)
 				auto A=FTrackAlignmentBuilder::Build(Synth(G,X,Pivot),{},R);
 				REQUIRE(A);
 				Mesh(*A,G,X);
+				if (!X && Pivot==ECantPivot::Centerline) TestPlacement(*A,G);
 				if (G==1 && !X && Pivot==ECantPivot::Centerline) Sample(*A,false,true);
 			}
 	auto D=Synth(1,0,ECantPivot::Centerline);

@@ -1,5 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "RailwayVisualCompiler.h"
+#include "RenderGeometry/Placement.h"
+#include "TrackUnreal/RailwayTrackConversion.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "RailwayVisualDefinitions.h"
 #include "RenderUnreal/RailwayTrackPreviewActor.h"
 #include "Engine/AssetManager.h"
@@ -21,17 +24,10 @@ T* Fixture(const TCHAR* Name)
 	Asset->Provenance.bSynthetic = true;
 	return Asset;
 }
-}
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayVisualTest, "Railway.Rendering.RR-UE-DEF-01",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FRailwayVisualTest::RunTest(const FString&)
+static URailwayTrackVisualDefinition* MakeVisual()
 {
 	using namespace Railway::Rendering;
-	using namespace RailwayVisualTests;
-	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
-	auto* Actor = World->SpawnActor<ARailwayTrackPreviewActor>();
 	auto* Rail = Fixture<URailwayRailProfileDefinition>(TEXT("SYNTH_RailA"));
 	const auto Profile = SyntheticRailA();
 	Rail->MaterialRegionNames = {TEXT("RunningBand"), TEXT("Steel")};
@@ -76,6 +72,82 @@ bool FRailwayVisualTest::RunTest(const FString&)
 	Visual->SeatPadThicknessMeters = .005;
 	Visual->SleeperSpacingMeters = .65;
 
+	return Visual;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayInstanceTest, "Railway.Rendering.RR-UE-ISM-01",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayInstanceTest::RunTest(const FString&)
+{
+	using namespace Railway::Rendering;
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	auto* Actor = World->SpawnActor<ARailwayTrackPreviewActor>();
+	auto* Visual = RailwayVisualTests::MakeVisual();
+	auto* Sleeper = Visual->Sleeper.Get();
+	Sleeper->AnchorOffsetMeters = FVector(.01, .02, .075);
+	Sleeper->AssetToTrackRotation = FRotator(0, 90, 0);
+	Actor->Visual = Visual;
+	Actor->Preset = ERailwayPreviewPreset::Curve1km;
+	FRenderReport Report;
+	FRailwayResolvedVisualAssets Assets;
+	const auto Snapshot = CompileTrackVisual(Visual, {1, .014, 1.05}, Report, Assets);
+	if (!Snapshot) return false;
+	for (bool bHierarchy : {false, true})
+	{
+		Actor->bUseHISM = bHierarchy;
+		Actor->Regenerate();
+		auto* Render = Actor->Render.Get();
+		if (!TestTrue(Actor->Status, Render->GetState() == ERailwayRenderState::Ready)) return false;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Actor);
+		const auto Chunks = Render->GetChunks();
+		TestEqual(TEXT("Two batches per chunk"), Parts.Num(), 2 * Chunks.Num());
+		for (auto* Part : Parts)
+		{
+			TestEqual(TEXT("Hierarchy"), Part->IsA<UHierarchicalInstancedStaticMeshComponent>(), bHierarchy);
+			const int32 Index = Render->FindChunkForComponent(Part);
+			if (!Chunks.IsValidIndex(Index)) return false;
+			std::vector<FRenderInstance> Items, Clips;
+			if (PlaceSleepers(*Render->GetAlignment(), *Snapshot, Chunks[Index], Items, Report) != ERenderStatus::Ok) return false;
+			const bool bSleeper = Part->ComponentHasTag(TEXT("RailwaySleeper"));
+			if (!bSleeper && PlaceFasteners(*Snapshot, Items, Clips, Report) != ERenderStatus::Ok) return false;
+			const auto& Reference = bSleeper ? Items : Clips;
+			if (!TestEqual(TEXT("Count"), Part->GetInstanceCount(), int32(Reference.size()))) return false;
+			for (int32 I = 0; I < Part->GetInstanceCount(); ++I)
+			{
+				FTransform Local;
+				if (!Part->GetInstanceTransform(I, Local)) return false;
+				const FTransform Route = Local * Part->GetRelativeTransform();
+				const FVector Anchor = bSleeper ? Sleeper->AnchorOffsetMeters * 100. : FVector::ZeroVector;
+				const FQuat Orientation = bSleeper ? Sleeper->AssetToTrackRotation.Quaternion() : FQuat::Identity;
+				if (!TestTrue(TEXT("Anchor position"), Route.TransformPosition(Anchor).Equals(
+						Railway::Track::Unreal::ToUnrealPosition(Reference[I].Position), 1.e-3)) ||
+					!TestTrue(TEXT("Asset axes"), Route.GetRotation().Equals(
+						Railway::Track::Unreal::ToUnrealRotation(Reference[I].Basis) * Orientation, 1.e-6))) return false;
+			}
+		}
+	}
+	Actor->bShowSleepers = false;
+	Actor->Regenerate();
+	TInlineComponentArray<UInstancedStaticMeshComponent*> Remaining(Actor);
+	return TestEqual(TEXT("Fasteners only"), Remaining.Num(), Actor->Render->GetChunks().Num());
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayVisualTest, "Railway.Rendering.RR-UE-DEF-01",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayVisualTest::RunTest(const FString&)
+{
+	using namespace Railway::Rendering;
+	using namespace RailwayVisualTests;
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	auto* Actor = World->SpawnActor<ARailwayTrackPreviewActor>();
+	auto* Visual = RailwayVisualTests::MakeVisual();
+	auto* Rail = Visual->RailProfile.Get();
+	auto* Bed = Visual->Trackbed.Get();
+	auto* Sleeper = Visual->Sleeper.Get();
+	auto* Clip = Visual->Fasteners[0].Get();
 	URailwayDefinition* Assets[] = {Rail, Sleeper, Clip, Bed, Visual};
 	for (auto* Asset : Assets)
 	{

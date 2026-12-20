@@ -62,6 +62,11 @@ public:
 	bool bUseSettingsOverride = false;
 	UPROPERTY(EditAnywhere, Category="Railway|Rendering")
 	bool bShowRails = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowSleepers = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bShowFasteners = true;
+	UPROPERTY(EditAnywhere, Category="Railway|Visual") bool bUseHISM = false;
+	// Zero uses the spacing from the visual definition.
+	UPROPERTY(EditAnywhere, Category="Railway|Visual", meta=(ClampMin="0")) double SleeperSpacingOverrideMeters = 0;
 
 #if WITH_EDITOR
 	void WatchDefinitions(class URailwayTrackVisualDefinition* Definition);
@@ -79,6 +84,9 @@ private:
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, TextExportTransient)
 	TArray<TObjectPtr<UStaticMeshComponent>> ChunkMeshComponents;
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional, TextExportTransient)
+	TArray<TObjectPtr<UStaticMeshComponent>> InstanceComponents;
+	TArray<int32> InstanceChunkIndices;
 	std::shared_ptr<const Railway::Track::FTrackAlignment> Input;
 	TOptional<FRailwayAlignmentData> Source;
 	TArray<Railway::Rendering::FChunkRange> Chunks;

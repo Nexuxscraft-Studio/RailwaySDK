@@ -15,6 +15,9 @@ struct RAILWAYRENDERING_API FRailwayResolvedVisualAssets
 	// Rail regions, trackbed regions, then sleeper override. Null slots use the mesh default.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	UPROPERTY(Transient)
+	int32 SleeperMaterialIndex = INDEX_NONE;
 };
 
 RAILWAYRENDERING_API Railway::Rendering::FRailProfileDesc DescribeRailProfile(const URailwayRailProfileDefinition& Profile);

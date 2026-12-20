@@ -2,10 +2,12 @@
 #include "RenderUnreal/RailwayTrackPreviewActor.h"
 #include "RailwayVisualDefinitions.h"
 #include "Misc/CommandLine.h"
+#include "AssetCompilingManager.h"
 #include "Misc/Parse.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "TrackUnreal/RailwayTrackDebugDraw.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -29,6 +31,7 @@ using EPreset = ERailwayPreviewPreset;
 static UStaticMeshComponent* FirstChunkMesh(FPreview* A)
 {
 	TInlineComponentArray<UStaticMeshComponent*> Meshes(A);
+	Meshes.RemoveAll([](UStaticMeshComponent* Mesh) { return Mesh->IsA<UInstancedStaticMeshComponent>(); });
 	if (Meshes.IsEmpty() || Meshes.Num() != A->Render->GetChunks().Num()) return nullptr;
 	UStaticMeshComponent* First = nullptr;
 	for (auto* Part : Meshes)
@@ -238,9 +241,9 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 		auto Track = A->Render->GetAlignment();
 		const auto Frame = Track->EvaluateTrackFrame(FStation(Station)).Value;
 		const auto Right = Unreal::ToUnrealDirection(Frame.Basis.R);
-		const FVector Focus = Unreal::ToUnrealPosition(Frame.Origin) + Right*(bClose ? 52.5 : bComparison ? 105. : 0.);
-		const FVector Eye = Focus - Unreal::ToUnrealDirection(Frame.Basis.T)*(bClose ? 42. : bComparison ? 510. : 950.)
-			+ Right*(bClose ? 36. : bComparison ? 0. : 185.) + FVector(0,0,bClose ? 20. : bComparison ? 240. : 180.);
+		const FVector Focus = Unreal::ToUnrealPosition(Frame.Origin) + Right*(bClose ? 52.5 : bComparison ? 105. : 0.) - FVector(0,0,bClose ? 7. : 0.);
+		const FVector Eye = Focus - Unreal::ToUnrealDirection(Frame.Basis.T)*(bClose ? 23. : bComparison ? 510. : 950.)
+			+ Right*(bClose ? 24. : bComparison ? 0. : 185.) + FVector(0,0,bClose ? 14. : bComparison ? 240. : 180.);
 		Camera->SetWorldLocationAndRotation(Eye, (Focus-Eye).Rotation());
 		if (bOverlay)
 		{
@@ -251,6 +254,7 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			Unreal::DrawTrackDebug(A->GetWorld(), *Track, A->GetActorTransform());
 			Thickness->SetWithCurrentPriority(Previous);
 		}
+		FAssetCompilingManager::Get().FinishAllCompilation();
 		A->GetWorld()->SendAllEndOfFrameUpdates();
 		Camera->CaptureScene();
 		TArray<FColor> Pixels;
@@ -273,10 +277,51 @@ bool FRailwayPreviewCaptureTest::RunTest(const FString&)
 			A->Visual = Procedural;
 			Capture(EPreset::Straight100m, 15, TEXT("SYNTH_ProceduralStraight.png"));
 			Capture(EPreset::SynthR60, 85, TEXT("SYNTH_ProceduralCurve.png"));
+			if (FParse::Param(FCommandLine::Get(), TEXT("RailwayInstances")))
+			{
+				Capture(EPreset::Straight100m, 15, TEXT("RR-VIS-03-Foot.png"), false, true);
+				TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(A);
+				int32 Ties = 0, Clips = 0;
+				for (auto* Part : Parts)
+				{
+					if (Part->ComponentHasTag(TEXT("RailwaySleeper")))
+					{
+						Ties += Part->GetInstanceCount();
+						TestTrue(TEXT("Nanite resources"), Part->GetStaticMesh()->HasValidNaniteData());
+					}
+					if (Part->ComponentHasTag(TEXT("RailwayFastener"))) Clips += Part->GetInstanceCount();
+				}
+				TestEqual(TEXT("100m sleeper count"), Ties, 161);
+				TestEqual(TEXT("Paired clip assembly per rail"), Clips, 322);
+				auto* Mode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.Visualize"));
+				if (TestNotNull(TEXT("Nanite visualization"), Mode))
+				{
+					const FString Old = Mode->GetString();
+					Mode->SetWithCurrentPriority(TEXT("Triangles"));
+					Camera->ShowFlags.SetVisualizeNanite(true);
+					Capture(EPreset::Straight100m, 15, TEXT("RR-GPU-03.png"));
+					Camera->ShowFlags.SetVisualizeNanite(false);
+					Mode->SetWithCurrentPriority(*Old);
+				}
+				for (bool Hierarchical : {false, true})
+				{
+					A->bUseHISM = Hierarchical;
+					A->SleeperSpacingOverrideMeters = .7;
+					Capture(EPreset::Curve1km, 200, Hierarchical ? TEXT("HISM.png") : TEXT("ISM.png"));
+				}
+				A->bUseHISM = false;
+				A->SleeperSpacingOverrideMeters = 0;
+			}
 			A->Visual = Imported;
 			Capture(EPreset::Straight100m, 15, TEXT("SYNTH_ImportedStraight.png"));
 			Capture(EPreset::SynthR60, 85, TEXT("SYNTH_ImportedCurve.png"));
 			Capture(EPreset::GradeAndCant, 58, TEXT("SYNTH_ImportedCant.png"));
+			if (FParse::Param(FCommandLine::Get(), TEXT("RailwayInstances")))
+			{
+				Capture(EPreset::GradeAndCant, 100, TEXT("RR-VIS-03-Crest.png"));
+				Capture(EPreset::GradeAndCant, 200, TEXT("RR-VIS-03-Sag.png"));
+				Capture(EPreset::Curve1km, 250, TEXT("RR-VIS-03-Clothoid.png"));
+			}
 			const double Length = Rail->Compiled.SegmentLength;
 			const double Boundary = FMath::CeilToDouble(12. / Length) * Length;
 			Capture(EPreset::Straight100m, Boundary, TEXT("SYNTH_ImportedSegmentSeam.png"), false, true);

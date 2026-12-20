@@ -192,6 +192,10 @@ void ARailwayTrackPreviewActor::Regenerate()
 	Render->SettingsOverride = Sampling;
 	Render->bUseSettingsOverride = true;
 	Render->bShowRails = bShowRails;
+	Render->bShowSleepers = bShowSleepers;
+	Render->bShowFasteners = bShowFasteners;
+	Render->bUseHISM = bUseHISM;
+	Render->SleeperSpacingOverrideMeters = SleeperSpacingOverrideMeters;
 	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Diagnostics, &Assets);
 	Status = Render->GetState() == ERailwayRenderState::Error ? Render->GetLastError() :
 		FString::Printf(TEXT("Ready | %s | gauge %.3f m | %s"), Compiled && Compiled->RailMesh ? TEXT("Custom Static Mesh") : Compiled ? TEXT("Procedural Profile") : TEXT("SYNTH_RailBox"), D.GaugeMeters,
