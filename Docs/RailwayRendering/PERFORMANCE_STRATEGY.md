@@ -55,6 +55,37 @@ Reference machine: the 003.10 benchmark machine class (8-core desktop, release b
 | PT-09 | Memory, resident chunks within 2 km radius | ≤ 32 MB track meshes + instance data | ~20 chunks × ~1.5 MB; the fast build's CPU copy (UE-F10) may double this, measured with PT-05 |
 | PT-10 | Editor component re-registration per rebuilt chunk | ≤ 0.5 ms per chunk (game thread) | unmeasured; measured with B-1KM in 004.2 |
 
+## 3a. Custom rail meshes (Build 004.4 extension, all unmeasured)
+
+Cost model per chunk and rail (CUSTOM_RAIL_MESH_DEFORMATION §6.5):
+
+| Term | Estimate | Notes |
+|---|---|---|
+| segments per chunk | `N_seg = L_chunk / L_e + 1` | 201 for 1 m segments on a 200 m chunk |
+| source vertices mapped | `N_seg·V_src` | one frame evaluation per distinct vertex station, shared by both rails; a prism has only 2 distinct stations per segment plus cut planes |
+| cut vertices | `≤ 2·E·P` per segment (E longitudinal edges, P cut planes in the segment) | P = 0 on straights with segments shorter than Δ_max; grows with curvature |
+| frame evaluations | distinct stations (segment boundaries + cut planes + source slices) | ~ `N_seg·(slices + P)`; each ≈ 0.75 µs (RailwayTrack 003.10 measurement, PERFORMANCE_STRATEGY §1) plus one `EvaluateFrameRates` |
+| station inversions | one `DistanceToStation` per distinct non-plane station | the dominant cost for dense source slicing; cutting at sampler stations avoids inversions there |
+
+| ID | Scenario | Target | Rationale |
+|---|---|---|---|
+| PT-CM-01 | Core mesh-rail generation, one 200 m curved chunk, M-MED, both rails, LOD0, one worker | ≤ 10 ms | ~400 boundary + ~800 plane stations × ~2 µs (frame + rates + inverse) + ~60 k vertices × ~60 ns ≈ 6 ms |
+| PT-CM-02 | Same with M-HIGH (≈ 1,000 vertices per segment) | ≤ 40 ms | vertex mapping dominates; candidate for worker parallelism per segment (004.8) |
+| PT-CM-03 | Editor conversion of a 10,000-vertex source segment | ≤ 1 s | one-time authoring cost |
+| PT-CM-04 | Memory of compiled arrays per mesh definition (M-HIGH) | ≤ 0.2 MB | ~60 bytes per source vertex plus indices |
+| PT-CM-05 | Game-thread finalization per chunk (mesh rail) | as PT-03 scaled by vertex count | fast build cost is linear in vertices (to measure) |
+
+Benchmark tiers of synthetic source meshes (generated in tests, no real models):
+
+| Tier | Source segment | Purpose |
+|---|---|---|
+| M-LOW | box section, 1 m, 16 vertices | lower bound, overhead of the segment pipeline |
+| M-MED | prism of synthetic rail A, 1 m, 56 vertices | equivalence and direct comparison with procedural rails |
+| M-HIGH | prism of a 64-vertex synthetic outline with 8 internal slices, 3 m, ≈ 1,000 vertices | typical detailed artist mesh |
+| M-STRESS | 10,000 vertices, 12 m, irregular slices, 3 material slots | budgets, cut-plane limits, chunk splitting |
+
+Each tier runs on B-100M, B-1KM, B-10KM, B-50KM and B-100KM with the metrics of §5 plus: segments per chunk, cut planes per segment (mean, max), vertex growth factor (output / source vertices), distinct stations per chunk, station inversions per chunk. Comparison: the same route and LOD with the procedural profile (M-MED vs procedural rail A). No results exist yet; the Python prototype's counts (57,650 vertices for both rails over 290 m with M-MED) are not timings.
+
 ## 4. Game-thread budget in streaming mode
 
 Finalization runs from a per-frame queue: process completed chunk results in priority order (distance to the nearest streaming source) until the frame budget (default 2 ms, setting) is used; a single chunk is never split across frames, so the budget may be exceeded by one chunk. Destruction of released chunks is deferred and also budgeted. Statistics: `stat RailwayRendering` group (004.8) with queue length, finalization ms, generated chunks per second.
@@ -90,4 +121,4 @@ Standalone core benchmarks run through `Scripts/Benchmark-RenderCore.ps1` (004.1
 
 ## 6. Optimizations deferred until measured
 
-SIMD vertex generation, chunk mesh reuse for identical straights, GPU-side extrusion, frame caches across LODs (LOD1 stations are not a subset of LOD0 stations by construction), RailwayTrack frame/projection optimizations (owner deferral), HISM by default, Nanite for runtime meshes (impossible, UE-F2).
+SIMD vertex generation, chunk mesh reuse for identical straights, GPU-side extrusion, frame caches across LODs (LOD1 stations are not a subset of LOD0 stations by construction), RailwayTrack frame/projection optimizations (owner deferral), HISM by default, Nanite for runtime meshes (impossible, UE-F2). For mesh rails (004.4): caching deformed straight segments for reuse (only valid for identical frames, i.e. exact straights without grade change), per-segment parallelism inside one chunk, SIMD vertex mapping, runtime `UStaticMesh` reads (rejected, RR-D26).

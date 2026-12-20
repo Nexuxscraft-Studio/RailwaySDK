@@ -1,12 +1,12 @@
 # RailwayRendering — data definitions
 
-Build 004.3 implements the five classes below. See [owner approvals](DECISIONS.md) and [editor instructions](EDITOR_QUICKSTART.md).
+Build 004.3 implements the five classes below. See [owner approvals](DECISIONS.md) and [editor instructions](EDITOR_QUICKSTART.md). The Build 004.4 architecture extension adds a sixth class, `URailwayRailMeshDefinition` (§3a), and three additive visual fields (§7); both are proposals pending owner approval.
 
 ## 1. Placement and layering (RR-D12)
 
 | Layer | Module | Contents |
 |---|---|---|
-| UE Primary Data Assets (authoring, discovery, field validation) | **RailwayDefinitions** | five new `URailwayDefinition` subclasses below |
+| UE Primary Data Assets (authoring, discovery, field validation) | **RailwayDefinitions** | five `URailwayDefinition` subclasses below (a sixth, the rail mesh, proposed for 004.4) |
 | Engine-independent descriptors (compile input) | **RailwayRendering** `RenderGeometry/` | `FRailProfileDesc`, `FSleeperLayoutDesc`, `FTrackbedSectionDesc`, … (plain C++20) |
 | Compiled immutable snapshot (generation input) | **RailwayRendering** `RenderGeometry/` | `FCompiledTrackVisual` |
 | Geometric validation (polygon simplicity, gauge face, LOD deviation) | **RailwayRendering** compiler; editor validator in **RailwayRenderingEditor** | diagnostics with field paths |
@@ -83,6 +83,16 @@ JSON:
 
 CAD exports (DXF, STEP) are not parsed by the SDK. They are converted externally to CSV/JSON, keeping provenance. Unknown `version` values are rejected.
 
+## 3a. Rail mesh — `URailwayRailMeshDefinition` (Build 004.4 extension)
+
+Imported 3D rail segment, converted in the editor into compiled arrays. Full field list, authoring contract, conversion steps and validation codes: [CUSTOM_RAIL_MESH_AUTHORING.md](CUSTOM_RAIL_MESH_AUTHORING.md) §2.3–§6. Summary:
+
+- Direct `URailwayDefinition` subclass, own primary asset type (RR-O17), `SchemaVersion = 1`.
+- Editor-only `SourceMesh` (`TSoftObjectPtr<UStaticMesh>`, `WITH_EDITORONLY_DATA`); cooked builds contain only the compiled arrays.
+- Converted frame = profile frame: ξ forward, u field side of the right rail, v up, metres, origin at the running-surface reference point of the segment start.
+- Field validation in RailwayDefinitions stays load-free: distinct axes, finite positive scale, segment length range only when overridden, tolerances > 0, `MaxSegmentStretchRatio` in (0, 0.5] (default 0.05), stretch ratios `0 < min < 1 < max`, material slot names unique and non-`None`, provenance rule (§2).
+- Compiled data is bulk-serialized with a `CompiledFormatVersion`; the mesh origin follows the profile crown convention (§3); the asset is visual-only and never a contact profile (RR-O14).
+
 ## 4. Sleeper — `URailwaySleeperDefinition`
 
 | Field | Type | Unit / meaning |
@@ -137,7 +147,7 @@ Supported concepts: ballast bed with shoulders and slopes (track-attached should
 
 | Field | Type | Meaning |
 |---|---|---|
-| `RailProfile` | `TSoftObjectPtr<URailwayRailProfileDefinition>` | required for rails |
+| `RailProfile` | `TSoftObjectPtr<URailwayRailProfileDefinition>` | required in `ProceduralProfile` mode (004.4: ignored but kept in `CustomStaticMesh` mode) |
 | `RailMaterials` | `TMap<FName, TSoftObjectPtr<UMaterialInterface>>` | by profile region name |
 | `RailInclinationRadians` | `double` | β, MATHEMATICS §2.4. No built-in default. The synthetic visual with `SYNTH_RailA` uses β = atan(1/40), t_pad = 5 mm, matching the Python reference (RR-O04 decides other presets) |
 | `SeatPadThicknessMeters` | `double` | t_pad |
@@ -150,6 +160,11 @@ Supported concepts: ballast bed with shoulders and slopes (track-attached should
 | `MaxRailWidthMismatchMeters` | `double` | τ_e warning, default 0.002 |
 | `MaxRailWidthErrorMeters` | `double` | τ_e,err error, 0 → max(0.010, 0.01·e) (MATHEMATICS §2.4) |
 | `Provenance` | `FRailwayDataProvenance` | |
+| `RailGeometryMode` (004.4) | `ERailwayRailGeometryMode` | `ProceduralProfile` (default, existing behaviour) or `CustomStaticMesh` |
+| `RailMesh` (004.4) | `TSoftObjectPtr<URailwayRailMeshDefinition>` | required in `CustomStaticMesh` mode |
+| `RailMeshMaterials` (004.4) | `TMap<FName, TSoftObjectPtr<UMaterialInterface>>` | override by mesh material slot name |
+
+The three 004.4 fields are additive with defaults that reproduce the existing behaviour; `SchemaVersion` stays 1 and existing assets need no resave (RR-D22, owner approval RR-O18). In mesh mode `RailProfile` and `RailMaterials` are ignored but kept.
 
 `FRailwayTrackRenderSettings` defaults are MATHEMATICS §4.4 and CHUNKING_AND_STREAMING §2.
 
@@ -166,7 +181,7 @@ TSoftObjectPtr<URailwayTrackVisualDefinition> VisualDefinition;
 
 ### 7.2 Registration
 
-Add five primary asset types to the development host's `Config/DefaultGame.ini` under `/Game/Railway`, as Build 002 did for its nine types. This is a project-format change and was approved in 004.3 (RR-O03).
+Add five primary asset types to the development host's `Config/DefaultGame.ini` under `/Game/Railway`, as Build 002 did for its nine types. This is a project-format change and was approved in 004.3 (RR-O03). The 004.4 extension needs a sixth entry for `RailwayRailMeshDefinition`; that is a new project-format change and requires owner approval (RR-O17).
 
 ## 8. Determinism of variants and future visual ranges
 
@@ -190,7 +205,7 @@ struct FFastenerDesc { FInstanceAssetDesc Asset; std::vector<std::array<double,2
 }
 ```
 
-The adapter fills these from the UE assets on the game thread (meters stay meters; asset-local centimetre offsets in meshes are converted with `Railway::Units::ToMeters`).
+Build 004.4 adds `FRailMeshDesc` / `FRailMeshLodDesc` (API_SPECIFICATION §3.1a). The adapter fills these from the UE assets on the game thread (meters stay meters; asset-local centimetre offsets in meshes are converted with `Railway::Units::ToMeters`).
 
 ## 10. Synthetic presets (004.2)
 

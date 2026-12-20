@@ -42,16 +42,26 @@ Gate for starting 004.2: owner approval of 004.1, and the formal owner acceptanc
 - **Acceptance.** Invalid profiles rejected with field paths; synthetic visual compiles; Python and C++ agree on w0 and ring counts.
 - **Not included.** Mesh generation changes beyond using the compiled profile.
 
-### 004.4 — Production rail mesh with chunking
+### 004.4 — Production Rail Mesh Generation, Custom Static Mesh Deformation & Shared Chunking
 
-- **Goal.** Correct, chunked rail meshes from compiled profiles.
-- **Scope.** Ring layout, vertices, indices, winding, analytic normals, tangents, binormal signs, UV0/UV1, caps, sections; `PartitionAlignment` full rules; chunk origins; `HashChunk`; `BuildChunkMesh` (rails); `ToMeshDescription`; one static mesh component per chunk; `IFrameSource` internal; spike RR-O09.
-- **Dependencies.** 004.3.
-- **Modules.** RailwayRendering.
-- **Interfaces.** API_SPECIFICATION §3.3, §3.5, §3.7, §4.1, §7 (internal).
-- **Tests.** RR-S-MESH-01..07, RR-S-SEAM-01..03, RR-S-CHUNK-01..04, RR-S-HASH-01, RR-S-LARGE-01, RR-S-DET-01, RR-UE-MESHDESC-01/02, RR-UE-WINDING-01, RR-UE-DET-01, RR-GPU-02.
-- **Acceptance.** All seam tests exact; GPU close-up shows no cracks or shading seams on the synthetic arc; PT-01 measured and reported.
-- **Not included.** Sleepers, trackbed, LOD chain, materials beyond a default.
+Expanded by the Build 004.4 architecture extension (owner decision: both procedural and imported 3D rails; approval of the scope is RR-O20). Specification: ARCHITECTURE §3a, [CUSTOM_RAIL_MESH_DEFORMATION.md](CUSTOM_RAIL_MESH_DEFORMATION.md), [CUSTOM_RAIL_MESH_AUTHORING.md](CUSTOM_RAIL_MESH_AUTHORING.md), RR-D21…D35.
+
+- **Goal.** Correct, chunked rail meshes from compiled profiles **and** from converted static mesh segments, through one chunk system and one output path.
+- **Internal steps** (recommended as stacked PRs — 004.4.1 first, then 004.4.2, then 004.4.3/004.4.4 in parallel, then 004.4.5 — because the full scope is large; a single PR with commits in this order is acceptable if the owner prefers):
+
+| Step | Content | Files (indicative) | Tests |
+|---|---|---|---|
+| 004.4.1 Shared chunking and procedural production rails | original 004.4 scope: ring layout, indices, winding, analytic normals, tangents, binormal signs, UV0/UV1, caps, sections; `PartitionAlignment` full rules; chunk origins; `HashChunk`; `BuildChunkMesh` (rails); `ToMeshDescription`; one static mesh component per chunk; `IFrameSource` internal; spike RR-O09 | `RenderGeometry/Extrusion.*`, `Chunking.*`, `RenderHash.*`, `RenderUnreal/RailwayRenderMeshBuilder.*`, render component | RR-S-MESH-01..07, RR-S-SEAM-01..03, RR-S-CHUNK-01..04, RR-S-HASH-01, RR-S-LARGE-01, RR-S-DET-01, RR-UE-MESHDESC-01/02, RR-UE-WINDING-01, RR-UE-DET-01 |
+| 004.4.2 Rail mesh data contract | `URailwayRailMeshDefinition`, enums, compiled LOD structs, visual definition fields (RR-D22), field validation, `FRailMeshDesc`, `FRenderMeshBuffers` optional channels, rail variant in `FCompiledTrackVisual`, hash extension | RailwayDefinitions `RailwayVisualDefinitions.h/.cpp` (or new `RailwayRailMeshDefinition.h/.cpp`), `RenderGeometry/RailMesh.h`, `MeshBuffers.h`, `Extrusion.h`, `RenderHash.*`, `Config/DefaultGame.ini` (only after RR-O17) | RR-S-CM-DEF-01, RR-UE-CM-DEF-01, existing RR-UE-DEF-01 unchanged |
+| 004.4.3 Editor conversion | `CloneMeshDescription` reader, axis/unit conversion with mirror handling, validation codes, gauge slice, seam canonicalization and seam flags, crown reference point detection, `IDetailCustomization` buttons, ToolMenus entries (Convert, Create Rail Mesh Definition), conversion library, transactions, cheap out-of-date check, cook guard; new editor dependencies `PropertyEditor`, `MeshDescription`, `StaticMeshDescription` | RailwayRenderingEditor `RailMeshConversion.*`, details customization, validator, Build.cs | RR-UE-CM-CONV-01..04 |
+| 004.4.4 Deformation core | `CompileRailMesh`, segment grid, station mapping, slab decomposition, deformation and Jacobian, admissibility, UV modes, caps, budgets, bounding-box point set for the sampler | `RenderGeometry/RailMesh.*`, `RailMeshDeform.*`, `Sampling.*` (point set input only) | RR-S-CM-* (VALIDATION_AND_TESTS §4a) |
+| 004.4.5 Integration, preview and evidence | `BuildChunkMesh` dispatch, materials per mesh slot, preview debug toggles, automatic preview refresh on definition changes (editor), synthetic transient mesh definitions, benchmarks M-LOW…M-STRESS, cooked/packaged custom-mesh test (content location RR-O21) | render component, preview actor, `Scripts/Test-RenderCore.ps1` | RR-UE-CM-*, RR-GPU-CM-01/02, RR-PERF-CM, RR-UE-CM-SHIP-01 |
+
+- **Dependencies.** 004.3; RR-O12 resolved (RailwayTrack running-surface wording) and RR-O17/O18/O19/O20/O24 approved before 004.4.2. Steps 004.4.2–004.4.5 depend on 004.4.1 (chunking, buffers, mesh builder). 004.4.3 and 004.4.4 are file-disjoint after 004.4.2 and may run in parallel worktrees.
+- **Modules.** RailwayRendering, RailwayRenderingEditor, RailwayDefinitions (additive class and fields), host `Config/DefaultGame.ini` (RR-O17).
+- **Interfaces.** API_SPECIFICATION §3.1, §3.1a, §3.2, §3.3, §3.5, §3.7, §4.1, §4.2, §7 (internal).
+- **Acceptance.** All procedural seam tests exact; all mesh seam tests exact (bit-identical seam vertices, watertight over seams and segment boundaries); C++ equals the Python reference within the stated tolerances; synthetic mesh rail on SynthR60 shows no cracks or shading seams in a GPU close-up; existing procedural visual assets render unchanged (backward compatibility test); cooked build loads compiled mesh data without the source mesh (RR-UE-CM-COOK-01); PT-01 and PT-CM-01 measured and reported.
+- **Not included.** Variable segment sequences, start/end meshes, mesh LOD generation (004.7), runtime `UStaticMesh` access, Nanite for deformed meshes, sleepers/fasteners (004.5), trackbed (004.6), streaming (004.8).
 
 ### 004.5 — Sleepers & fasteners
 
@@ -61,6 +71,7 @@ Gate for starting 004.2: owner approval of 004.1, and the formal owner acceptanc
 - **Tests.** RR-S-SLEEPER-01..03, RR-UE-ISM-01, RR-GPU-03, RR-VIS-03, RR-PERF (PT-02, PT-03).
 - **Acceptance.** No duplicate/missing instances across 1,000 random partitions; instance transforms match core.
 - **Not included.** Turnout sleepers, per-range layouts.
+- **Interface note (004.4 extension).** Sleeper seat height, foot centre and fastener seats use H_seat, w0 and foot centre from either rail source; nothing else changes. Discrete fastening features modelled into a rail mesh are not coordinated with the sleeper grid (RR-O22).
 - **Overlap note.** 004.5 and 004.6 both touch `BuildChunk` orchestration and the render component's component lists; they are not file-disjoint and must be serialized or coordinated by the lead (AGENTS.md).
 
 ### 004.6 — Trackbed
@@ -71,6 +82,7 @@ Gate for starting 004.2: owner approval of 004.1, and the formal owner acceptanc
 - **Tests.** RR-S-BED-01..03, RR-VIS-01.
 - **Acceptance.** Shoulders follow cant, toes level, no seams.
 - **Not included.** Landscape deformation, terrain blending, cross-section transitions.
+- **Interface note (004.4 extension).** The trackbed shares the chunk station list; with a mesh rail that list comes from the mesh's bounding-box point set plus the trackbed points (one list per chunk and LOD, as before).
 
 ### 004.7 — Materials, UVs & LOD
 
@@ -80,6 +92,7 @@ Gate for starting 004.2: owner approval of 004.1, and the formal owner acceptanc
 - **Tests.** RR-S-MESH-04, RR-S-LOD-02, RR-VIS-04, RR-VIS-05.
 - **Acceptance.** Texture density constant along 1 km; LOD switches without visible cracks.
 - **Not included.** Material library, production textures.
+- **Interface note (004.4 extension).** Adds mesh rail LODs from `AdditionalSourceLods` (RR-O23) with the existing crack rule, per-slot material parameters for mesh rails and `TrackDistance` tile settings.
 
 ### 004.8 — Streaming, async generation & partial updates
 
@@ -89,6 +102,7 @@ Gate for starting 004.2: owner approval of 004.1, and the formal owner acceptanc
 - **Tests.** RR-S-DET-01 (threads), RR-UE-ACTOR-02/03 (partial), RR-PERF B-10KM…B-100KM generation and fly-through.
 - **Acceptance.** Identical results sync vs async; unchanged chunks untouched after local edits; PT-06/PT-07 measured.
 - **Not included.** World Partition chunk actors, HLOD, bake tool.
+- **Interface note (004.4 extension).** Mesh definitions load asynchronously by soft reference; the compiled mesh arrays are immutable and shared by workers like `FCompiledTrackVisual`; slab decomposition is pure core code and runs on workers.
 
 ### 004.9 — Visual validation, Shipping & editor robustness
 
@@ -97,12 +111,14 @@ Gate for starting 004.2: owner approval of 004.1, and the formal owner acceptanc
 - **Dependencies.** 004.2–004.8.
 - **Tests.** RR-UE-SHIP-01, RR-UE-ACTOR-02, RR-GPU-01..03, RR-VIS-01..05.
 - **Acceptance.** Packaged Shipping renders synthetic track and exits cleanly; all visual checklist items documented with captures.
+- **Interface note (004.4 extension).** The Shipping smoke map includes a synthetic mesh rail visual (RR-UE-CM-SHIP-01 repeated) and the cook dependency check for source meshes.
 
 ### 004.10 — Final integration, benchmarks & QA
 
 - **Goal.** Close Build 004.
 - **Scope.** `Benchmark-RenderCore.ps1`, full RR-PERF runs, review register, documentation reconciliation, RailwayQA final review, Codex/Claude cross-review.
 - **Acceptance.** All tests pass or are explicitly NOT RUN with reasons; targets reported as met/missed; no open Critical/High findings.
+- **Interface note (004.4 extension).** Benchmarks cover both rail sources (RR-PERF and RR-PERF-CM tiers).
 
 ## 3. Dependency graph
 
@@ -116,4 +132,4 @@ Gate for starting 004.2: owner approval of 004.1, and the formal owner acceptanc
 
 ## 4. Out of scope for all of Build 004
 
-Full track editor, network topology, TrackRules implementation, turnouts, vehicle physics/simulation, geodata and landscape generation, real Selketalbahn data, production 3D assets, HSB material library, RailwayTrack performance optimization, bake tool and World Partition chunk actors.
+Full track editor, network topology, runtime reading of `UStaticMesh` render data for rail deformation, Nanite for deformed meshes, TrackRules implementation, turnouts, vehicle physics/simulation, geodata and landscape generation, real Selketalbahn data, production 3D assets, HSB material library, RailwayTrack performance optimization, bake tool and World Partition chunk actors.

@@ -1,6 +1,6 @@
 # RailwayRendering — mesh generation
 
-Status: Build 004.1 specification (proposed, pending owner approval). Formulas are in [MATHEMATICS.md](MATHEMATICS.md) and are not repeated here. This document fixes the algorithmic steps, data layout and failure handling that Codex implements in 004.2–004.8.
+Status: Build 004.1 specification (proposed, pending owner approval). Formulas are in [MATHEMATICS.md](MATHEMATICS.md) and are not repeated here. This document fixes the algorithmic steps, data layout and failure handling that Codex implements in 004.2–004.8. Rails from imported 3D meshes (Build 004.4 extension) follow §2a and §3a; their mathematics is in [CUSTOM_RAIL_MESH_DEFORMATION.md](CUSTOM_RAIL_MESH_DEFORMATION.md).
 
 ## 1. Pipeline per rebuild
 
@@ -35,6 +35,15 @@ PartitionAlignment ──► FChunkRange[]   (station chunks, cached D0/D1, orig
 
 Synthetic rail A (16 outline vertices: 10 hard including vertex 0, 6 soft of which 2 sit on material-region changes) yields 28 ring entries per rail (10 hard × 2 + 2 region splits × 2 + 4 soft single entries). Its LOD1 outline yields 26, synthetic bed A (6 hard vertices, open) yields 10. Values from the prototype.
 
+## 2a. Rail mesh compilation (004.4 extension, once per visual + gauge)
+
+1. Convert the mesh definition's `CompiledLods` into `FRailMeshDesc` (adapter, game thread).
+2. Re-validate: finite values, index range, triangle count, segment extent, seam loops, slot indices (codes CUSTOM_RAIL_MESH_AUTHORING §6).
+3. Gauge face at −d_G on the reference slice (or explicit), w0, `H_seat` over all vertices, foot centre (CUSTOM_RAIL_MESH_DEFORMATION §4.3).
+4. Inclined bounding-box corners (u', v') for the sampler point set, sampled with `ε_s = 0.9·ε` (diagonal-edge reserve, CUSTOM_RAIL_MESH_DEFORMATION §6.1); `MaxRadius` from these corners and the trackbed.
+5. Repeat plan per visual range (`PlanRailMeshRepeat`): anchor, λ, first/last segment index; `SegmentStretchExceeded` check.
+6. Precompute per source triangle its ξ range and canonical edge keys; precompute `SourceSlices`.
+
 ## 3. Rings and vertices
 
 For each station s_i of the chunk's station list (canonical `ETrackSide::After`, MATHEMATICS §9):
@@ -53,6 +62,21 @@ for each ring entry (w, z, n, dir, p, anchor) of each section:
 ```
 
 Vertex order: section-major, then ring-major, then entry order: `index = sectionBase + i·entryCount + j`. This makes ring i of a section a contiguous block, which the seam tests rely on.
+
+## 3a. Mesh rail chunk generation (004.4 extension)
+
+Per chunk, LOD and rail side (right σ = +1, left σ = −1), after the shared station list is known:
+
+1. Segment indices `k` with `[d_k, d_{k+1}]` overlapping `[D_c, D_{c+1}]` (enumeration like the sleeper grid, MATHEMATICS §8.1, from the repeat plan).
+2. Per segment: piece bounds, seam/clip planes, interior planes from the station list, snapping, plane budget (CUSTOM_RAIL_MESH_DEFORMATION §6.3).
+3. Slab decomposition of the source triangles whose ξ range overlaps the piece; crossing vertices keyed by (canonical edge, plane); fan triangulation from the canonical vertex.
+4. Vertex mapping with a per-(segment, key) cache: station from plane override, canonical boundary or `DistanceToStation`; frames and rates sorted by station and evaluated in batches; position, Jacobian normal, tangent, binormal sign (deformation §4, §5); UVs (§9); colours.
+5. Admissibility μ at every distinct station from the four inclined bounding-box corners (once per station, both rails); errors stop the chunk.
+6. Left rail: reverse triangle winding (deformation §5.5).
+7. Caps on the first/last chunk of the range (deformation §7.4).
+8. Sections: one per mesh material slot, in slot order, for both rails together (right rail triangles first, then left, per slot), so the section list is a pure function of the mesh.
+
+Vertex order: segments in increasing k, per segment the source triangle order, per triangle the slab order; first occurrence of a key allocates the vertex. The order is a function of inputs only, which makes buffers deterministic (§10).
 
 ## 4. Indices
 
@@ -95,6 +119,8 @@ Per chunk, LOD k uses its own station list (ε_k, θ_k, Δ_max,k) and the rail p
 | Per-vertex GPU data (static mesh, full-precision UVs) | ~36 bytes (12 position, 8 packed tangent basis, 8 UV0 float, 8 UV1 float) — estimate, measure in 004.10 |
 | CPU copy | the fast build keeps a CPU copy of vertex/index data (UNREAL_RENDERING_BACKEND UE-F10), roughly doubling resident mesh memory; measured in PT-05 |
 | Prototype LOD0 density | 7,458 vertices per 100 m chunk for synthetic rail A + bed A at ε = 1 mm with R = 60–120 m curves (MATHEMATICS §11) |
+| Mesh rails (004.4) | core constants: `MaxSourceVerticesPerSegment` 65,536 and 20,000 per metre (conversion), cut planes per segment piece `max(64, ceil(16·L_s/m))` with uniform dropping, `MaxSegmentsPerChunk` 20,000; predicted chunk vertices `N_seg·(V_src + 2·E·P̄)` with P̄ from breakpoint curvature (CUSTOM_RAIL_MESH_DEFORMATION §6.5) feed the existing split rule, which stops at 25 m chunk length or depth 4. Prototype: 1 m prism segments of synthetic rail A (56 vertices) on SYNTH-R60 give 57,650 vertices for both rails over 290 m (CUSTOM_RAIL_MESH_DEFORMATION §12) |
+| Extra channels (004.4) | +8 bytes per extra UV channel, +4 bytes for colours, only when the mesh has them |
 
 ## 9. Failure handling
 
@@ -103,6 +129,9 @@ Per chunk, LOD k uses its own station list (ε_k, θ_k, Δ_max,k) and the rail p
 | Alignment build errors | no rendering; report forwarded with element IDs; debug drawing disabled |
 | Gauge source mismatch | error, no rails/sleepers (trackbed still allowed) |
 | Profile invalid | error, no rails; sleepers/trackbed still generated if their inputs are valid |
+| Rail mesh missing, not converted or invalid (004.4) | error, no rails; sleepers/trackbed still generated (they use w0/H_seat only if the mesh compiled) |
+| `InvertedDeformation` / `DeformationNearSingular` (004.4) | error for that chunk, with station and rail; other chunks proceed |
+| Cut-plane budget reached (004.4) | `ToleranceNotMet` warning; coarser geometry kept |
 | `ToleranceNotMet` | warning with station; geometry still produced |
 | Track query status ≠ Ok inside a chunk | error for that chunk; other chunks proceed |
 | Budget exceeded | split (vertices) or error (instances) |

@@ -17,6 +17,32 @@ Status: Build 004.1 investigation and recommendation (proposed, pending owner ap
 | UE-F9 | Static-mesh UVs are stored as half floats unless `FBuildMeshDescriptionsLODParams::bUseFullPrecisionUVs` is true (default false); the fast build applies it per LOD through `PerLODOverrides`. | `StaticMesh.h` |
 | UE-F10 | The fast build assigns LOD screen sizes `0.75^k` itself and sets `bNeedsCPUAccess = true` on the built LOD resources, so a CPU copy of vertex/index data is kept regardless of `bAllowCpuAccess`. | `StaticMesh.cpp` (fast-build branch of `BuildFromMeshDescriptions`) |
 | UE-F11 | `DataValidation` (`UEditorValidatorBase`, `UEditorValidatorSubsystem`) is a plugin, not an engine module. | `Plugins/Editor/DataValidation` |
+| UE-F12 | Source models and their `FMeshDescription` are editor-only: `SourceModels` sits in `WITH_EDITORONLY_DATA`; `UStaticMesh::GetMeshDescription(int32 LodIndex)` is declared inside `#if WITH_EDITORONLY_DATA`. Cooked builds keep CPU copies of LOD vertex data only if `bAllowCPUAccess` is set: `bNeedsCPUAccess = !FPlatformProperties::RequiresCookedData() \|\| bMeshCPUAcces`. `bAllowCPUAccess` is an `EditAnywhere` per-asset flag. `GetMeshDescription` is a const accessor that may create and cache the description on the fly; `CloneMeshDescription(LodIndex, Out)` (~1665) returns a copy, which the converter uses so the source asset is never modified. Nanite meshes may have a separate `HiResSourceModel` (~682, `GetHiResMeshDescription` ~1714). Details-panel `CallInEditor` buttons run inside an `FScopedTransaction` (`PropertyCustomizationHelpers.cpp` ~419) but do not call `Modify()`. (Build 004.4) | `Source/Runtime/Engine/Classes/Engine/StaticMesh.h` (`SourceModels` ~670–677, `GetMeshDescription` ~1652–1657, `bAllowCPUAccess` ~1443, `GetSourceModel` ~1996); `Source/Runtime/Engine/Private/StaticMesh.cpp` ~983–989 |
+| UE-F13 | For Nanite meshes the classic `FStaticMeshLODResources` are a *fallback* mesh built from `FMeshNaniteSettings` (`FallbackTarget` Auto / PercentTriangles / RelativeError), not necessarily the source geometry. When cooking for a Nanite platform that strips fallbacks, the fallback is removed unless `GenerateFallback == Enabled` or `bAllowCPUAccess` is set (`ShouldStripNaniteFallbackMesh`). (Build 004.4) | `Source/Runtime/Engine/Classes/Engine/EngineTypes.h` (`FMeshNaniteSettings` ~3287, fallback enums ~3229–3425); `StaticMesh.cpp` ~221–230 (also requires `!TargetPlatform->HasEditorOnlyData()`) |
+| UE-F14 | The cvar `r.Nanite.Cook.ZeroFallbackAttributes` (with a path filter) can zero fallback vertex attributes at cook time for matching packages. Runtime reads of fallback attributes are therefore not reliable in cooked builds. (Build 004.4) | `StaticMesh.cpp` ~242–250 |
+| UE-F15 | Classic LOD render data stores tangents as 8-bit unless `bUseHighPrecisionTangentBasis` and UVs as half floats unless `bUseFullPrecisionUVs` (`FMeshBuildSettings` and `FBuildMeshDescriptionsLODParams`). `FMeshBuildSettings` also controls `bRecomputeNormals`, `bRecomputeTangents`, `bUseMikkTSpace`, `bRemoveDegenerates`, which change the render data relative to the source. (Build 004.4) | `EngineTypes.h` `FMeshBuildSettings` ~2949ff; `StaticMesh.h` ~1859, ~1864 |
+| UE-F16 | Editor-side tangent tools on `FMeshDescription`: `FStaticMeshOperations::ComputeTriangleTangentsAndNormals`, `ComputeTangentsAndNormals`, `RecomputeNormalsAndTangentsIfNeeded`, `ComputeMikktTangents`. Triangles are iterated via `FMeshDescription::Triangles()`. (Build 004.4) | `Source/Runtime/StaticMeshDescription/Public/StaticMeshOperations.h` ~66–80; `Source/Runtime/MeshDescription/Public/MeshDescription.h` ~146–147 |
+| UE-F17 | Classic render data access: `FStaticMeshLODResources` (`Sections`, `VertexBuffers`, `IndexBuffer`), `FStaticMeshSection` (material index, first index, triangle count, vertex range), `FRawStaticIndexBuffer::Is32Bit/GetArrayView`, position/static-mesh vertex buffer accessors. Static mesh LODs can be streamed out (`FStaticMeshStreamOut`) unless `NeverStream`. `GetPhysicsTriMeshData` warns when CPU access is missing in cooked builds. (Build 004.4) | `Source/Runtime/Engine/Public/StaticMeshResources.h` ~198–216, ~419–483; `Source/Runtime/Engine/Public/RawIndexBuffer.h` ~254, ~310; `Rendering/StaticMeshVertexBuffer.h`, `PositionVertexBuffer.h`; `StaticMesh.cpp` ~9816, ~9932–9960; `Source/Runtime/Engine/Classes/Engine/StreamableRenderAsset.h` ~371 |
+
+UE-F12…F17 were read in the local UE 5.9.0 sources during the Build 004.4 architecture extension (line numbers approximate, may shift with hotfixes). None was compiled or executed.
+
+## 1a. Source data for custom rail meshes (Build 004.4, RR-D26)
+
+| Criterion | A: runtime read of `UStaticMesh` LOD render data | **B: editor conversion from `FMeshDescription` into own serialized arrays** | C: runtime `FMeshDescription` |
+|---|---|---|---|
+| available in cooked Shipping | only with `bAllowCPUAccess` on every source mesh (UE-F12); author error → no rails in Shipping only | **yes, plain UPROPERTY arrays** | no (UE-F12) |
+| Nanite source meshes | fallback may be reduced, stripped or zeroed (UE-F13/F14) | **unaffected: reads source description** | — |
+| precision | 8-bit tangents, half UVs by default (UE-F15) | **float32 positions, normals, tangents, UVs** | full |
+| build-setting side effects | recomputed normals/tangents, removed degenerates, welded vertices (UE-F15) | **reads authored wedges; recompute only if missing, explicit** | full |
+| LOD streaming | LODs may be streamed out (UE-F17) | **not applicable** | — |
+| validation time | at runtime (late, per level load) | **at authoring (Convert, data validation)** | — |
+| memory | GPU + CPU copy of the source mesh | **compact bulk data in the definition; source mesh expected not to be cooked unless referenced elsewhere (to verify, RR-UE-CM-COOK-01)** | — |
+| complexity | render-buffer decoding, section mapping | **conversion + versioning (`ConverterVersion`, `SourceContentHash`)** | — |
+| decision | rejected as default; possible later optional fast path | **chosen** | impossible |
+
+Output of deformed meshes uses the existing path (§4): `FRenderMeshBuffers` → `ToMeshDescription` → transient fast-build `UStaticMesh`. Deformed rails are runtime meshes: **no Nanite** (UE-F2), classic LODs (004.7), no collision (RR-D10). Extra UV channels (UV3; UV2 stays the editor highlight channel) and linear vertex colours are created in the mesh description only if the buffer carries them (API_SPECIFICATION §3.5); `bUseFullPrecisionUVs` applies to all channels.
+
+**To verify in 004.4 (RR-UE-CM-COOK-01).** That an editor-only `TSoftObjectPtr<UStaticMesh>` inside `WITH_EDITORONLY_DATA` does not pull the source mesh into the cook when nothing else references it. Evidence: the cooked asset registry / cook dependency output for a test map. Until verified, the documentation states it as expected behaviour, not as a fact.
 
 ## 2. Candidate technologies
 
@@ -66,6 +92,7 @@ Scores: ++ strong, + adequate, ○ limited, − unsuitable. "Rails" means contin
 - Sleeper and fastener **source assets** may be Nanite-enabled static meshes. ISM rendering of Nanite meshes is the expected UE path; confirm on UE 5.9 with a GPU capture in 004.5 (RR-GPU-03). Fall back to classic LODs per asset if a project disables Nanite.
 - Baked rails/trackbed use Nanite after the 004.9 spike confirms that chunk boundary vertices remain crack-free under Nanite simplification (RR-O05). Until then, baked mode keeps classic LODs.
 - Thin rails: Nanite's handling of long thin geometry at distance (aliasing, shadow) is a visual risk recorded for RR-VIS tests, not a blocker.
+- Custom rail meshes (004.4): the *source* static mesh may be Nanite-enabled for other uses; conversion reads its `FMeshDescription` (§1a). The deformed runtime rail is never Nanite. A baked export of deformed rails (Build 005+) could enable Nanite under the same RR-O05 conditions as procedural rails.
 
 ## 6. Threading boundaries
 
@@ -98,5 +125,7 @@ Further rules agreed with RailwayPhysics:
 - Vehicle visuals (wheels, bogies) are placed from RailwayTrack frames and running-surface points, never by tracing track meshes.
 - The visual rail profile is visual-only. A physical wheel–rail contact profile, if Build 009 needs one, is a separate definition (RR-O14).
 - Audio may use the core sleeper query (`PlaceSleepers` positions) for rhythmic effects; physics may not.
+- Rail mesh segment boundaries (Build 004.4) are neither joints nor an acoustic rhythm source; neither sleeper nor rail-segment positions may be used by physics. Joints come only from RR-O11 track data.
+- RailwayPhysics and RailwayVehicle must not call `DeriveGaugeParams` or the cant-pivot inference of RailwayRendering; they use RailwayTrack host data or a future RailwayTrack accessor (RR-O08).
 - Rail joints and welds are authored track data on the reference distance d, owned by RailwayTrack markers or definitions; rendering only consumes them (RR-O11).
 - The host actor transform is the single route-to-world source for rendering, debug drawing and vehicles.

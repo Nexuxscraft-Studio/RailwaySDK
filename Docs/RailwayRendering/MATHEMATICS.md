@@ -4,6 +4,8 @@ Status: Build 004.1 specification (proposed, pending owner approval). Formulas i
 
 Conventions are inherited unchanged from RailwayTrack ([COORDINATE_SYSTEM.md](../RailwayTrack/COORDINATE_SYSTEM.md), [MATHEMATICS.md](../RailwayTrack/MATHEMATICS.md)): route-local X forward, Y right, Z up, metres, radians, `double`; component cross product; `Cross(T, R) = U`. RailwayRendering never re-derives plan, profile, cant or frame geometry. It only combines values returned by `FTrackAlignment` queries.
 
+Imported 3D rail meshes (Build 004.4 extension, proposed) reuse §2.3, §2.4, §3, §4, §6, §7 and §9 unchanged; their deformation map, Jacobian normals, segment repetition and slicing are specified in [CUSTOM_RAIL_MESH_DEFORMATION.md](CUSTOM_RAIL_MESH_DEFORMATION.md). No formula in this document changes.
+
 ## 1. Notation
 
 | Symbol | Meaning | Source | Unit |
