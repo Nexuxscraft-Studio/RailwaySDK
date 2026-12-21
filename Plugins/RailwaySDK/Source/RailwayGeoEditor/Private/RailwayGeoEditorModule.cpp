@@ -1,4 +1,6 @@
 #include "Modules/ModuleManager.h"
+#include "GeoVectorCommands.h"
+#include "ToolMenus.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
 #include "GeoUnreal/RailwayGeoSubsystem.h"
@@ -37,4 +39,34 @@ FAutoConsoleCommand CheckHosts(TEXT("Railway.Geo.CheckSelected"),
     FConsoleCommandWithArgsDelegate::CreateStatic(CheckSelectedHosts));
 }
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, RailwayGeoEditor)
+namespace
+{
+class FRailwayGeoEditorModule final : public IModuleInterface
+{
+public:
+    virtual void StartupModule() override
+    {
+        if (IsRunningCommandlet()) return;
+        UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([this]
+        {
+            FToolMenuOwnerScoped Owner(this);
+            UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Tools");
+            FToolMenuSection& Section = Menu->FindOrAddSection("Railway", NSLOCTEXT("RailwayGeo", "RailwaySection", "Railway"));
+            Section.AddMenuEntry("RailwayGeoVectorImport", NSLOCTEXT("RailwayGeo", "VectorImport", "Import Geo Vector Reference..."),
+                NSLOCTEXT("RailwayGeo", "VectorImportTip", "Import KML, KMZ, GeoJSON, GPX or CSV reference geometry into a GeoSource and draw it."),
+                FSlateIcon(), FUIAction(FExecuteAction::CreateStatic(&RailwayGeoVector::OpenImportWindow)));
+        }));
+    }
+
+    virtual void ShutdownModule() override
+    {
+        if (UObjectInitialized() && UToolMenus::TryGet())
+        {
+            UToolMenus::UnRegisterStartupCallback(this);
+            UToolMenus::UnregisterOwner(this);
+        }
+    }
+};
+}
+
+IMPLEMENT_MODULE(FRailwayGeoEditorModule, RailwayGeoEditor)

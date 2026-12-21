@@ -1,0 +1,4 @@
+id,name,lon,lat,h
+staA,"Station A",11.005,51.002,201
+staB,"Station B",11.012,51.006,
+staZero,"Zero height",11.008,51.001,0

@@ -1,0 +1,2 @@
+<?xml version="1.0"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><NetworkLink><name>remote</name><Link><href>http://example.invalid/x.kml</href></Link></NetworkLink><Placemark id="p"><Point><coordinates>11,51</coordinates></Point></Placemark></Document></kml>

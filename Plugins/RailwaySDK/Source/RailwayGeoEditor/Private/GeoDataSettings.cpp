@@ -1,0 +1,60 @@
+#include "GeoDataSettings.h"
+#include "HAL/FileManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
+
+namespace
+{
+bool IsValidKey(FName Key)
+{
+	const FString K = Key.ToString();
+	if (Key.IsNone() || K.IsEmpty()) return false;
+	for (TCHAR C : K)
+		if (!FChar::IsAlnum(C) && C != '_' && C != '-') return false;
+	return true;
+}
+
+FString Normalize(const FString& Directory)
+{
+	FString Full = FPaths::ConvertRelativePathToFull(Directory);
+	FPaths::NormalizeDirectoryName(Full);
+	FPaths::CollapseRelativeDirectories(Full);
+	return Full.IsEmpty() ? Full : Full + TEXT("/");
+}
+}
+
+FString URailwayGeoDataSettings::ResolveDataRoot(FName Key)
+{
+	if (!IsValidKey(Key)) return {};
+	FString Found;
+	const TCHAR* Cursor = FCommandLine::Get();
+	FString Token;
+	const FString Prefix = TEXT("-RailwayGeoDataRoot=") + Key.ToString() + TEXT("=");
+	while (FParse::Token(Cursor, Token, false))
+	{
+		Token.TrimQuotesInline();
+		if (Token.StartsWith(Prefix, ESearchCase::IgnoreCase)) Found = Token.Mid(Prefix.Len());
+	}
+	if (Found.IsEmpty())
+	{
+		if (const FDirectoryPath* Path = GetDefault<URailwayGeoDataSettings>()->DataRoots.Find(Key)) Found = Path->Path;
+	}
+	if (Found.IsEmpty()) return {};
+	const FString Full = Normalize(Found);
+	return IFileManager::Get().DirectoryExists(*Full) ? Full : FString();
+}
+
+bool URailwayGeoDataSettings::SetDataRoot(FName Key, const FString& AbsoluteDirectory, bool bSave)
+{
+	const FString Full = Normalize(AbsoluteDirectory);
+	if (!IsValidKey(Key) || !IFileManager::Get().DirectoryExists(*Full)) return false;
+	auto* Settings = GetMutableDefault<URailwayGeoDataSettings>();
+	Settings->DataRoots.FindOrAdd(Key).Path = Full;
+	if (bSave) Settings->SaveConfig(); // Saved/Config/.../EditorPerProjectUserSettings.ini, never the shared defaults
+	return true;
+}
+
+FString URailwayGeoDataSettings::Redacted(FName Key, const FString& RelativePath)
+{
+	return FString::Printf(TEXT("<DataRoot:%s>/%s"), *Key.ToString(), *RelativePath);
+}

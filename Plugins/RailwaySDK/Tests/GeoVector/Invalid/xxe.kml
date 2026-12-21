@@ -1,0 +1,3 @@
+<?xml version="1.0"?>
+<!DOCTYPE kml [<!ENTITY x SYSTEM "file:///c:/windows/win.ini">]>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>&x;</name><Point><coordinates>11,51</coordinates></Point></Placemark></kml>

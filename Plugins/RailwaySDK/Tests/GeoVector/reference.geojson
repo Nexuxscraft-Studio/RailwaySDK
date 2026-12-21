@@ -1,0 +1,257 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "ref",
+   "properties": {
+    "name": "Reference line",
+    "category": "reference"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      11.0,
+      51.0,
+      200.0
+     ],
+     [
+      11.004,
+      51.003,
+      202.5
+     ],
+     [
+      11.01,
+      51.004,
+      205.0
+     ],
+     [
+      11.016,
+      51.008,
+      207.0
+     ],
+     [
+      11.02,
+      51.012,
+      210.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "branches",
+   "properties": {
+    "name": "Branches"
+   },
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [
+     [
+      [
+       11.002,
+       51.0
+      ],
+      [
+       11.003,
+       51.001
+      ]
+     ],
+     [
+      [
+       11.004,
+       51.0
+      ],
+      [
+       11.005,
+       51.0015
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "staA",
+   "properties": {
+    "name": "Station A"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     11.005,
+     51.002,
+     201.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "staB",
+   "properties": {
+    "name": "Station B"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     11.012,
+     51.006
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "staZero",
+   "properties": {
+    "name": "Zero height"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     11.008,
+     51.001,
+     0.0
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "area",
+   "properties": {
+    "name": "Area with hole",
+    "nested": {
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       11.001,
+       51.009
+      ],
+      [
+       11.007,
+       51.009
+      ],
+      [
+       11.007,
+       51.013
+      ],
+      [
+       11.001,
+       51.013
+      ],
+      [
+       11.001,
+       51.009
+      ]
+     ],
+     [
+      [
+       11.003,
+       51.01
+      ],
+      [
+       11.003,
+       51.012
+      ],
+      [
+       11.005,
+       51.012
+      ],
+      [
+       11.005,
+       51.01
+      ],
+      [
+       11.003,
+       51.01
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "multi",
+   "properties": {
+    "name": "Points and area"
+   },
+   "geometry": {
+    "type": "GeometryCollection",
+    "geometries": [
+     {
+      "type": "MultiPoint",
+      "coordinates": [
+       [
+        11.005,
+        51.002
+       ],
+       [
+        11.012,
+        51.006
+       ]
+      ]
+     },
+     {
+      "type": "MultiPolygon",
+      "coordinates": [
+       [
+        [
+         [
+          11.001,
+          51.009
+         ],
+         [
+          11.007,
+          51.009
+         ],
+         [
+          11.007,
+          51.013
+         ],
+         [
+          11.001,
+          51.013
+         ],
+         [
+          11.001,
+          51.009
+         ]
+        ],
+        [
+         [
+          11.003,
+          51.01
+         ],
+         [
+          11.003,
+          51.012
+         ],
+         [
+          11.005,
+          51.012
+         ],
+         [
+          11.005,
+          51.01
+         ],
+         [
+          11.003,
+          51.01
+         ]
+        ]
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

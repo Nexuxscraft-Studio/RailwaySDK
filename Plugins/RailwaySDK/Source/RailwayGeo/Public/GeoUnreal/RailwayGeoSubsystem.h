@@ -8,6 +8,7 @@
 
 class ARailwayRouteAnchor;
 class URailwayRouteDefinition;
+class URailwayGeoDefinition;
 
 /** Snapshot of the registered origin group. Input heights are always in VerticalCrs. */
 struct FRailwayGeoFrame
@@ -44,6 +45,8 @@ public:
 	bool HasOtherAnchor(FName Id, const ARailwayRouteAnchor* Anchor) const;
 	static bool ValidateRoute(const URailwayRouteDefinition* Route, const FTransform& Placement,
 		bool& bLandscape, FText& OutError);
+	/** World-independent snapshot (EDITOR_INTEGRATION §2 MakeRouteFrame). Null for local, custom or unsupported CRS. */
+	static TSharedPtr<const FRailwayGeoFrame> MakeGeoFrame(const URailwayGeoDefinition& Geo, FText& OutError);
 
 	TOptional<FTransform> GetRouteToWorld(FName Id) const;
 	TOptional<FVector> RouteToWorldCm(FName Id, const Railway::Geo::FGeoVec3& RouteM) const;
