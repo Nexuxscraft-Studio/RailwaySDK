@@ -46,8 +46,8 @@ void Print(const FString& Text, bool bWarning = false)
 	Text.ParseIntoArrayLines(Lines);
 	for (const FString& L : Lines)
 	{
-		if (bWarning) UE_LOG(LogRailwayGeoVectorCmd, Warning, TEXT("%s"), *L);
-		else UE_LOG(LogRailwayGeoVectorCmd, Display, TEXT("%s"), *L);
+		if (bWarning) { UE_LOG(LogRailwayGeoVectorCmd, Warning, TEXT("%s"), *L); }
+		else { UE_LOG(LogRailwayGeoVectorCmd, Display, TEXT("%s"), *L); }
 	}
 }
 

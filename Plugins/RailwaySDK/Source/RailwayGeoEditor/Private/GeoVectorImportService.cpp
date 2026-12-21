@@ -41,13 +41,13 @@ void WriteReport(const URailwayGeoSourceDefinition& Source, const TArray<FRailwa
 
 // Copies an import result into a GeoSource (template or candidate).
 void ApplyOutput(URailwayGeoSourceDefinition& Target, const Railway::Geo::FVectorImportOutput& Out, const FRailwayVectorSettings& Settings,
-	const FString& RelativePath)
+	FString RelativePath) // by value: callers pass Target.Files[0].RelativePath, which Reset() frees
 {
 	Target.Kind = ERailwayGeoSourceKind::VectorReference;
 	Target.HorizontalCrs = Out.HorizontalCrs;
 	Target.VerticalCrs = Out.VerticalCrs;
 	Target.Files.Reset();
-	Target.Files.Add({RelativePath, Out.Sha256, Out.SizeBytes});
+	Target.Files.Add({MoveTemp(RelativePath), Out.Sha256, Out.SizeBytes});
 	Target.Settings.InitializeAs<FRailwayVectorSettings>(Settings);
 	Target.BoundsInSourceCrs = Out.SourceBounds;
 	Target.SettingsHash = Out.SettingsHash;

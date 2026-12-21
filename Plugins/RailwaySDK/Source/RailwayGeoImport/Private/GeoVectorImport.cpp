@@ -322,7 +322,7 @@ FHeightPlan PlanHeights(EVectorHeightMode Mode, const FRailwayVectorSettings& S,
             Policy.bRequireHeight = true;
             Policy.Gcg2016Path = GridPath;
             Policy.Gcg2016Sha256 = S.GeoidGridSha256;
-            const auto Op = Registry.Create(Epsg(bEtrs ? TEXT("4937") : TEXT("4979"), ERailwayCrsKind::Geographic3D),
+            auto Op = Registry.Create(Epsg(bEtrs ? TEXT("4937") : TEXT("4979"), ERailwayCrsKind::Geographic3D),
                 Epsg(Route2DCode(Geo) + TEXT("+") + Route.Code, ERailwayCrsKind::None), Policy);
             if (!Op.Value)
             {
@@ -351,7 +351,7 @@ FHeightPlan PlanHeights(EVectorHeightMode Mode, const FRailwayVectorSettings& S,
     }
     FCrsOperationPolicy Policy;
     Policy.bRequireHeight = true;
-    const auto Op = Registry.Create(Epsg(Route2DCode(Geo) + TEXT("+") + P.SourceVertical.Code, ERailwayCrsKind::None),
+    auto Op = Registry.Create(Epsg(Route2DCode(Geo) + TEXT("+") + P.SourceVertical.Code, ERailwayCrsKind::None),
         Epsg(Route2DCode(Geo) + TEXT("+") + Route.Code, ERailwayCrsKind::None), Policy);
     if (!Op.Value)
     {
@@ -767,7 +767,8 @@ TOptional<FVectorCorridorRegion> BuildVectorCorridor(const FRailwayVectorData& D
         {
             TArray<FVector2D>& Quad = R.SegmentQuadsMeters.AddDefaulted_GetRef();
             for (const auto& V : Q) Quad.Add(FVector2D(V.X, V.Y));
-            Quad.Add(Quad[0]);
+            const FVector2D First = Quad[0];
+            Quad.Add(First);
         }
         R.CentrelinesMeters.Add(MoveTemp(Line));
     }
@@ -796,7 +797,8 @@ TOptional<FVectorCorridorRegion> BuildVectorCorridor(const FRailwayVectorData& D
             R.GeographicBoundsDegrees += LonLat;
         }
     }
-    R.GeographicEnvelopeDegrees.Add(R.GeographicEnvelopeDegrees[0]);
+    const FVector2D Closing = R.GeographicEnvelopeDegrees[0];
+    R.GeographicEnvelopeDegrees.Add(Closing);
     return R;
 }
 }

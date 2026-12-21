@@ -316,7 +316,7 @@ bool FGeoVectorPolicyTest::RunTest(const FString&)
 	BadRows.bSkipInvalidFeatures = true;
 	const auto Skipped = ImportVectorFile(Dir / TEXT("Invalid/bad_rows.csv"), BadRows, *Geo);
 	TestTrue(TEXT("Explicit skip keeps valid rows and reports the rest"), Skipped.Status == EGeoImportStatus::Ok &&
-		!Skipped.Data.IsEmpty() && HasRule(Skipped.Diagnostics, TEXT("CSV-NUMBER"), ERailwayGeoDiagnosticSeverity::Warning));
+		!Skipped.Data.IsEmpty() && HasRule(Skipped.Diagnostics, TEXT("CSV-NUMBER-SKIPPED"), ERailwayGeoDiagnosticSeverity::Warning));
 	FRailwayVectorSettings Legacy = BaseSettings();
 	Legacy.bConfirmLegacyGeoJsonCrs = true;
 	const auto LegacyOk = ImportVectorFile(Dir / TEXT("Invalid/legacy_crs.geojson"), Legacy, *Geo);
@@ -542,11 +542,13 @@ bool FGeoVectorPersistenceTest::RunTest(const FString&)
 	TestEqual(TEXT("Settings change"), FGeoVectorImportService::Reimport(*Source, &Dense, false, Diagnostics, Error), ERailwayVectorReimport::Updated);
 	TestTrue(TEXT("Densified by reimport"), Source->VectorData.Features[0].Parts[0].Rings[0].RouteMeters.Num() > Before.Num());
 	FString Text;
-	FFileHelper::LoadFileToString(Text, *(DataDir / TEXT("line_utm32.csv")));
-	FFileHelper::SaveStringToFile(Text + TEXT("\n"), *(DataDir / TEXT("line_utm32.csv")));
+	TestTrue(TEXT("Read source copy"), FFileHelper::LoadFileToString(Text, *(DataDir / TEXT("line_utm32.csv"))));
+	TestTrue(TEXT("Edit source copy"), FFileHelper::SaveStringToFile(Text + TEXT("\n"), *(DataDir / TEXT("line_utm32.csv"))));
 	const FString OldSha = Source->Files[0].Sha256;
-	TestEqual(TEXT("File change"), FGeoVectorImportService::Reimport(*Source, &Dense, false, Diagnostics, Error), ERailwayVectorReimport::Updated);
+	const ERailwayVectorReimport Changed = FGeoVectorImportService::Reimport(*Source, &Dense, false, Diagnostics, Error);
+	TestTrue(TEXT("File change [") + Rules(Diagnostics) + TEXT("] ") + Error.ToString(), Changed == ERailwayVectorReimport::Updated);
 	TestNotEqual(TEXT("Hash updated"), Source->Files[0].Sha256, OldSha);
+	TestEqual(TEXT("Manifest path survives reimport"), Source->Files[0].RelativePath, FString(TEXT("line_utm32.csv")));
 	// A failing reimport keeps the previous data untouched.
 	const FString GoodSha = Source->Files[0].Sha256;
 	const int32 GoodCount = Source->VectorData.Features[0].Parts[0].Rings[0].RouteMeters.Num();

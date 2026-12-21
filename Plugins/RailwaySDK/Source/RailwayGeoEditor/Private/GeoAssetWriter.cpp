@@ -107,6 +107,7 @@ private:
         {
             auto* Package = CreatePackage(*Names[I]);
             auto* Asset = DuplicateObject<URailwayDefinition>(Templates[I], Package, Templates[I]->DefinitionId);
+            Asset->ClearFlags(RF_Transient); // templates may live in the transient package with RF_Transient
             Asset->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
             Assets.Add(Asset);
         }
