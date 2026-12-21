@@ -99,28 +99,37 @@ bool URailwayGeoSubsystem::RegisterAnchor(ARailwayRouteAnchor* Anchor, FText& Ou
 		return false;
 	}
 
-	// Never infer a datum for local, custom or unsupported geographic systems.
-	TSharedPtr<const FRailwayGeoFrame> Geography;
-	const auto& Geo = *Route->Geo.Get();
-	const auto& Crs = Geo.GeographicCrs;
-	const bool bGrs = Crs.Code == TEXT("4258") || Crs.Code == TEXT("4937");
-	const bool bWgs = Crs.Code == TEXT("4326") || Crs.Code == TEXT("4979");
-	if (Geo.bHasGeographicReference && Crs.Authority == TEXT("EPSG") && (bGrs || bWgs))
+	TSharedPtr<const FRailwayGeoFrame> Geography = MakeGeoFrame(*Route->Geo.Get(), OutError);
+	if (!Geography && !OutError.IsEmpty())
 	{
-		using namespace Railway::Geo;
-		const auto Frame = FRouteFrame::Create({true, bGrs ? FEllipsoid::Grs80() : FEllipsoid::Wgs84(),
-			FMath::DegreesToRadians(Geo.LatitudeDegrees), FMath::DegreesToRadians(Geo.LongitudeDegrees),
-			Geo.ElevationMeters, Geo.HeadingRadians, Geo.RouteProjectionScaleFactor});
-		if (!Frame.IsOk())
-		{
-			OutError = FText::FromString(TEXT("Invalid geographic route frame."));
-			return false;
-		}
-		Geography = MakeShared<FRailwayGeoFrame>(FRailwayGeoFrame{Frame.Value(), Crs, Geo.VerticalCrs,
-			Geo.ComputeOriginGroupHash(), Geo.HeadingRadians});
+		return false;
 	}
 	Routes.Add(Route->DefinitionId, FEntry{Anchor, Anchor->Route.ToSoftObjectPath(), bLandscape, Geography});
 	return true;
+}
+
+TSharedPtr<const FRailwayGeoFrame> URailwayGeoSubsystem::MakeGeoFrame(const URailwayGeoDefinition& Geo, FText& OutError)
+{
+	OutError = FText::GetEmpty();
+	// Never infer a datum for local, custom or unsupported geographic systems.
+	const auto& Crs = Geo.GeographicCrs;
+	const bool bGrs = Crs.Code == TEXT("4258") || Crs.Code == TEXT("4937");
+	const bool bWgs = Crs.Code == TEXT("4326") || Crs.Code == TEXT("4979");
+	if (!Geo.bHasGeographicReference || Crs.Authority != TEXT("EPSG") || !(bGrs || bWgs))
+	{
+		return nullptr;
+	}
+	using namespace Railway::Geo;
+	const auto Frame = FRouteFrame::Create({true, bGrs ? FEllipsoid::Grs80() : FEllipsoid::Wgs84(),
+		FMath::DegreesToRadians(Geo.LatitudeDegrees), FMath::DegreesToRadians(Geo.LongitudeDegrees),
+		Geo.ElevationMeters, Geo.HeadingRadians, Geo.RouteProjectionScaleFactor});
+	if (!Frame.IsOk())
+	{
+		OutError = FText::FromString(TEXT("Invalid geographic route frame."));
+		return nullptr;
+	}
+	return MakeShared<FRailwayGeoFrame>(FRailwayGeoFrame{Frame.Value(), Crs, Geo.VerticalCrs,
+		Geo.ComputeOriginGroupHash(), Geo.HeadingRadians});
 }
 
 void URailwayGeoSubsystem::UnregisterAnchor(ARailwayRouteAnchor* Anchor)

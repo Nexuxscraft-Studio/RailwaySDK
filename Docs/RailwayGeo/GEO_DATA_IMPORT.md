@@ -1,6 +1,6 @@
 # RailwayGeo — geodata import
 
-Status: Build 005.1 specification (proposed). Implementation: vector formats 005.4, rasters 005.5, point clouds 005.6. All readers live in the UncookedOnly module `RailwayGeoImport`.
+Status: Build 005.1 specification (proposed); vector formats implemented in Build 005.4 (see §11). Implementation: vector formats 005.4, rasters 005.5, point clouds 005.6. All readers live in the UncookedOnly module `RailwayGeoImport`.
 
 ## 1. Format matrix
 
@@ -45,7 +45,7 @@ Bounds (source CRS), CRS (horizontal, vertical, epoch), units, sample convention
 | Point | point feature |
 | LineString / LinearRing | polyline |
 | Polygon (outer/inner boundaries) | polygon with holes |
-| MultiGeometry | flattened into features with a shared group id |
+| MultiGeometry | one multi-part feature (`GeometryCollection` or `Multi*` kind); 005.4 deviation, see §11 |
 | `gx:Track`, `gx:MultiTrack` | polyline + timestamps (optional) |
 | altitudeMode `clampToGround` / `relativeToGround` / `clampToSeaFloor` / `relativeToSeaFloor` | 2D reference (altitudes ignored or relative to an unknown surface → not used) |
 | altitudeMode `absolute` | altitude kept as EGM96 height (EPSG:5773; OGC KML 2.2: relative to sea level, WGS 84 EGM96 geoid), class `Approximate`; explicit conversion required before profile use (test GEO-T-KML-07) |
@@ -85,3 +85,17 @@ Every import creates or updates a `URailwayGeoSourceDefinition` whose `Provenanc
 ## 10. Reimport
 
 See DATA_DEFINITIONS §8 (reimport) and §6.1 (manifest). Import is deterministic given identical files, options and importer version; the settings hash is stored.
+
+## 11. Build 005.4 implementation notes
+
+Implemented and tested: [quickstart](VECTOR_IMPORT_QUICKSTART.md), [validation](BUILD005_04_VALIDATION.md).
+
+- Readers are engine-free C++ in `RailwayGeoImport/ImportCore` (no `FXmlFile`, no UE JSON, own bounded XML/JSON/CSV tokenizers and a minimal ZIP reader). Raw deflate is injected: zlib via `FCompression` in UE, optional zlib in the standalone test. This keeps all format code fuzzable outside the engine (GEO-T-SEC).
+- All formats produce one format-independent `FGeoVectorDataset`: stable ids (duplicates become `id~2`, `id~3` with a warning; `SourceId` keeps the original), geometry kind, parts, rings with holes, optional per-vertex height (`std::optional`, never 0 as a stand-in), times, attributes, folder path, source location, bounds, stated CRS with evidence, height mode and diagnostics with rule ids.
+- MultiGeometry/GeometryCollection stay **one** feature with several parts instead of flattened features with a group id. Ids stay stable on reimport, and the folder path already serves as the filter key. Nested GeometryCollections are flattened into parts with an info diagnostic.
+- KMZ main document: `doc.kml`, else the first root `.kml`, else the first `.kml`. Other entries are listed as embedded resources and never imported.
+- Transformation only via `ICrsTransformer` (005.3) to the route 2D CRS (4258 or 4326), then `FRouteFrame::FromGeographic`. CSV needs an explicit CRS. KML/GPX/GeoJSON are fixed to WGS 84 and refuse a conflicting assignment. WGS 84 ↔ ETRS89 needs explicit acceptance of EPSG:1149 with its stated accuracy.
+- Densification (default 10 m, 0 = off): the route-frame length of each segment gives the subdivision count; inserted vertices are interpolated linearly in the **source CRS** and transformed like the originals. A straight source-CRS segment (lon/lat or UTM) is therefore followed in the route frame instead of being reduced to its chord. Inserted vertices carry `DensifiedFlag`; originals stay bit-identical to a run without densification.
+- Results are stored on the `URailwayGeoSourceDefinition` (`VectorData`, editor-only data) with RouteGeo, origin group hash, transform descriptions, accuracy and diagnostics. An origin change makes the data out of date until reimport. Drawing refuses stale data.
+- Corridor regions (`BuildVectorCorridor`) give route-frame capsules and a densified geographic envelope for the raster and point-cloud builds 005.5/005.6.
+- Limitation (005.4): text formats are read whole (≤ 256 MB) and tokenised before the feature/coordinate limits apply, so peak memory can exceed the file size several times; there is no progress or cancellation yet. §6 streaming and §8 bounded memory remain targets for the vector readers.

@@ -233,9 +233,43 @@ void URailwayGeoSourceDefinition::ValidateFields(TArray<FText>& Errors) const
 		for (TCHAR C : Entry.Sha256) Valid &= FChar::IsHexDigit(C);
 		if (!Valid) Errors.Add(FText::FromString(TEXT("Invalid RelativePath, Sha256 or SizeBytes.")));
 	}
+	// A vector source without used heights has no vertical CRS (Kind None, nothing else set).
+	const bool bNoVertical = Kind == ERailwayGeoSourceKind::VectorReference && VerticalCrs.Kind == ERailwayCrsKind::None &&
+		VerticalCrs.Authority.IsEmpty() && VerticalCrs.Code.IsEmpty() && VerticalCrs.Wkt2.IsEmpty();
 	if (!ValidCrs(HorizontalCrs) || HorizontalCrs.Kind == ERailwayCrsKind::Vertical ||
-		!ValidCrs(VerticalCrs) || VerticalCrs.Kind != ERailwayCrsKind::Vertical)
+		(!bNoVertical && (!ValidCrs(VerticalCrs) || VerticalCrs.Kind != ERailwayCrsKind::Vertical)))
 		Errors.Add(FText::FromString(TEXT("Invalid source CRS.")));
+	if (Kind != ERailwayGeoSourceKind::VectorReference && !VectorData.IsEmpty())
+		Errors.Add(FText::FromString(TEXT("VectorData requires Kind VectorReference.")));
+	if (Kind == ERailwayGeoSourceKind::VectorReference)
+	{
+		const auto& V = VectorData;
+		if (V.IsEmpty() || V.RouteGeo.IsNull() || V.OriginGroupHash.IsEmpty())
+			Errors.Add(FText::FromString(TEXT("VectorReference needs imported features, RouteGeo and OriginGroupHash.")));
+		TSet<FString> Ids;
+		bool bShape = true, bFinite = true;
+		for (const auto& F : V.Features)
+		{
+			bool bDuplicate = false;
+			Ids.Add(F.FeatureId, &bDuplicate);
+			bShape &= !F.FeatureId.IsEmpty() && !bDuplicate && !F.Parts.IsEmpty();
+			for (const auto& Part : F.Parts)
+			{
+				bShape &= !Part.Rings.IsEmpty() && (Part.Type == ERailwayVectorPartType::Polygon || Part.Rings.Num() == 1);
+				for (const auto& Ring : Part.Rings)
+				{
+					const int32 N = Ring.SourceCoordinates.Num();
+					bShape &= N > 0 && Ring.VertexFlags.Num() == N && Ring.RouteMeters.Num() == N &&
+						(Ring.Times.IsEmpty() || Ring.Times.Num() == N) && (Part.Type != ERailwayVectorPartType::Point || N == 1);
+					for (int32 I = 0; I < N && bFinite; ++I)
+						bFinite = !Ring.SourceCoordinates[I].ContainsNaN() && !Ring.RouteMeters[I].ContainsNaN() &&
+							FMath::IsFinite(Ring.SourceCoordinates[I].GetAbsMax()) && FMath::IsFinite(Ring.RouteMeters[I].GetAbsMax());
+				}
+			}
+		}
+		if (!bShape) Errors.Add(FText::FromString(TEXT("VectorData has empty, duplicate or inconsistent features.")));
+		if (!bFinite) Errors.Add(FText::FromString(TEXT("VectorData contains non-finite coordinates.")));
+	}
 	const auto& P = Provenance;
 	if (P.Provider.IsEmpty() || P.ProductName.IsEmpty() || P.LicenseId.IsEmpty() || P.Attribution.IsEmpty() ||
 		P.LicenseIdScheme > ERailwayLicenseIdScheme::Proprietary || P.SourceUrl.Contains(TEXT("@")) ||

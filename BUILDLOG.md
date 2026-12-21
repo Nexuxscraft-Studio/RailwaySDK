@@ -493,3 +493,23 @@ runs exited normally via WM_CLOSE. The original automated commands are disabled
 in stock Shipping. Independent review led to projected CRS validation and
 horizontal-only handling of 3D geographic sources in the probe. No runtime
 changes. [Reproduction and limitations](Docs/RailwayGeo/BUILD005_03_VALIDATION.md).
+
+## Build 005.4 — Vector data import (2026-12-21)
+
+Draft on feature/build005-04-vector-import from f2df087 (005.3 merged, PR #31).
+KML, KMZ, GeoJSON, GPX and CSV readers in an engine-free ImportCore produce one
+format-independent model, transformed only through the 005.3 `ICrsTransformer`
+into the route frame and stored on `URailwayGeoSourceDefinition::VectorData`
+(editor-only). The editor workflow covers a window, console commands, atomic import and save,
+reimport, drawing on all matching anchors and corridor regions. No tracks are created
+(GEO-D11) and there is no new Blueprint interface. Results: Python fixtures byte-identical,
+standalone ImportCore 9614 checks with zlib (max 6.3e-10 m vs Python), GeoReference
+47/47, GeoCore, TrackCore and RenderCore passed, Development Editor and Win64 Shipping
+linked, UE automation 78/78. Practical GUI import of all formats on two anchors,
+with screenshots. DataValidation 0 errors. Shipping packaging exit 0, no importer, editor or
+PROJ content. Independent QA found no critical issues; 7 of 11 findings were fixed.
+Packaging ran before the final QA fixes and was not repeated. Real data, EGM96
+and bounded-memory streaming are open. See [validation](Docs/RailwayGeo/BUILD005_04_VALIDATION.md),
+[review](Docs/RailwayGeo/REVIEWS/BUILD005_04_REVIEW.md) and
+[quickstart](Docs/RailwayGeo/VECTOR_IMPORT_QUICKSTART.md).
+

@@ -67,3 +67,24 @@ GEO-O03 option A works on UE 5.9 Win64 x64 via the installed static archives
 and offline engine database solely in RailwayGeoImport. Reassess portability
 before 005.10. GEO-O11 notices are in the plugin. Editor redistribution still
 requires owner review. No grid redistribution or change to GEO-O10.
+
+## Build 005.4 implementation record
+
+Local implementation decisions within GEO-D08/D11 and GEO_DATA_IMPORT. None of
+them changes an approved owner decision.
+
+- Vector results live on `URailwayGeoSourceDefinition::VectorData` (editor-only
+  data, Kind `VectorReference`) and are not stored in a separate asset type. VectorReference sources
+  may leave `VerticalCrs` empty (Kind None) for 2D data.
+- KML MultiGeometry and GeoJSON GeometryCollection stay one multi-part feature. This deviates
+  from the "flatten with group id" row in GEO_DATA_IMPORT §5.
+- Duplicate source ids become `id~N` with a warning. The original stays in `SourceId`.
+- Densification counts by route-frame length and interpolates in the source CRS.
+  Original vertices are unchanged and flagged apart from inserted ones.
+- Readers, ZIP and XML parsing are engine-free and own code (no `FXmlFile`,
+  `FZipArchiveReader` or UE JSON) so that GEO-T-SEC fuzzing runs standalone.
+- An empty GeoSource display name defaults to its id.
+- Open for the owner: real KML/GPX samples and licences, EGM96 grid supply for
+  KML absolute altitudes, and whether WGS 84 ↔ ETRS89 at 1 m should stay an
+  explicit per-import acceptance.
+

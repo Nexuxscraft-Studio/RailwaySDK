@@ -14,10 +14,55 @@ public:
     bool CreateRouteSet(const FString& Folder, const URailwayGeoDefinition& Geo,
         const URailwayTerrainDefinition& Terrain, const URailwayRouteDefinition& Route, FText& Error) override
     {
-        Error = FText::FromString(TEXT("Invalid or occupied route package path."));
+        const URailwayDefinition* Templates[] = {&Geo, &Terrain, &Route};
+        return Publish(Folder, Templates, [](TArray<URailwayDefinition*>& Assets, FText& OutError)
+        {
+            auto* NewGeo = CastChecked<URailwayGeoDefinition>(Assets[0]);
+            auto* NewTerrain = CastChecked<URailwayTerrainDefinition>(Assets[1]);
+            auto* NewRoute = CastChecked<URailwayRouteDefinition>(Assets[2]);
+            NewTerrain->Geo = NewGeo;
+            NewRoute->Geo = NewGeo;
+            NewRoute->Terrain = NewTerrain;
+            if (!ValidateAll(Assets, OutError)) return false;
+            OutError = FText::FromString(TEXT("Cannot lock origin or reuse an existing terrain manifest."));
+            return NewTerrain->RuntimeData.IsNull() && NewGeo->LockOrigin();
+        }, nullptr, Error);
+    }
+
+    URailwayGeoSourceDefinition* CreateGeoSource(const FString& Folder, const URailwayGeoSourceDefinition& Source, FText& Error) override
+    {
+        const URailwayDefinition* Templates[] = {&Source};
+        TArray<URailwayDefinition*> Created;
+        if (!Publish(Folder, Templates, [](TArray<URailwayDefinition*>& Assets, FText& OutError) { return ValidateAll(Assets, OutError); },
+            &Created, Error))
+            return nullptr;
+        return CastChecked<URailwayGeoSourceDefinition>(Created[0]);
+    }
+
+private:
+    static bool ValidateAll(const TArray<URailwayDefinition*>& Assets, FText& Error)
+    {
+        TArray<FText> Errors;
+        for (const auto* Asset : Assets)
+        {
+            if (!Asset->Validate(Errors))
+            {
+                Error = FText::Join(FText::FromString(TEXT("\n")), Errors);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Duplicates the templates into new packages, lets Prepare link and validate them, stages all
+    // package files and publishes them by rename. Any failure removes every staged or published file
+    // and releases the package names immediately (GEO-T-ED-01).
+    static bool Publish(const FString& Folder, TArrayView<const URailwayDefinition* const> Templates,
+        TFunctionRef<bool(TArray<URailwayDefinition*>&, FText&)> Prepare, TArray<URailwayDefinition*>* OutAssets, FText& Error)
+    {
+        Error = FText::FromString(TEXT("Invalid or occupied package path."));
         if (!IsInGameThread() || !Folder.StartsWith(TEXT("/Game/"))) return false;
         TArray<FString> Names;
-        const URailwayDefinition* Templates[] = {&Geo, &Terrain, &Route};
         for (const auto* Template : Templates)
         {
             const FString Name = Folder / Template->DefinitionId.ToString();
@@ -62,26 +107,11 @@ public:
         {
             auto* Package = CreatePackage(*Names[I]);
             auto* Asset = DuplicateObject<URailwayDefinition>(Templates[I], Package, Templates[I]->DefinitionId);
+            Asset->ClearFlags(RF_Transient); // templates may live in the transient package with RF_Transient
             Asset->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
             Assets.Add(Asset);
         }
-        auto* NewGeo = CastChecked<URailwayGeoDefinition>(Assets[0]);
-        auto* NewTerrain = CastChecked<URailwayTerrainDefinition>(Assets[1]);
-        auto* NewRoute = CastChecked<URailwayRouteDefinition>(Assets[2]);
-        NewTerrain->Geo = NewGeo;
-        NewRoute->Geo = NewGeo;
-        NewRoute->Terrain = NewTerrain;
-        TArray<FText> Errors;
-        for (const auto* Asset : Assets)
-        {
-            if (!Asset->Validate(Errors))
-            {
-                Error = FText::Join(FText::FromString(TEXT("\n")), Errors);
-                return false;
-            }
-        }
-        Error = FText::FromString(TEXT("Cannot lock origin or reuse an existing terrain manifest."));
-        if (!NewTerrain->RuntimeData.IsNull() || !NewGeo->LockOrigin()) return false;
+        if (!Prepare(Assets, Error)) return false;
         FSavePackageArgs Args;
         Args.TopLevelFlags = RF_Public | RF_Standalone;
         Args.SaveFlags = SAVE_KeepDirty;
@@ -108,6 +138,7 @@ public:
             FAssetRegistryModule::AssetCreated(Asset);
             Asset->GetOutermost()->SetDirtyFlag(false);
         }
+        if (OutAssets) *OutAssets = Assets;
         Error = FText::GetEmpty();
         return true;
     }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
+  <Document>
+    <name>Synthetic KML</name>
+    <description>Synthetic RailwaySDK test data, not survey data.</description>
+    <Folder><name>Strecke</name>
+      <Placemark id="ref"><name>Reference line</name>
+        <description><![CDATA[<b>Synthetic</b> reference line]]></description>
+        <ExtendedData><Data name="category"><value>reference</value></Data></ExtendedData>
+        <LineString><altitudeMode>absolute</altitudeMode><coordinates>11,51,200 11.004,51.003,202.5 11.01,51.004,205 11.016,51.008,207 11.02,51.012,210</coordinates></LineString>
+      </Placemark>
+      <Placemark id="branches"><name>Branches</name>
+        <MultiGeometry>
+          <LineString><coordinates>11.002,51 11.003,51.001</coordinates></LineString>
+          <LineString><coordinates>11.004,51 11.005,51.0015</coordinates></LineString>
+        </MultiGeometry>
+      </Placemark>
+    </Folder>
+    <Folder>
