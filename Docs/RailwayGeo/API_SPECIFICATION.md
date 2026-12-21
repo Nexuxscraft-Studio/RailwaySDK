@@ -217,3 +217,30 @@ These names are referenced in the specification; their full declaration is part 
 | `FRailwayTerrainSourceUse`, `FRailwayCorridorSpec`, `FRailwayTerrainLevel` | RailwayDefinitions | fields as in DATA_DEFINITIONS §5 | 005.5 |
 | `FRailwayLandscapeSettings` | RailwayDefinitions | quads per section, sections, components per block, Z policy per seam group, material | 005.7 |
 | `URailwayTerrainStreamer`, `RequestHeights` | GeoUnreal | tile streamer and async batch height query (TERRAIN_STREAMING §5) | 005.8 |
+
+## 005.3 native entry points
+
+On the game thread obtain URailwayGeoSubsystem for the correct world and use
+GetRouteFrame(DefinitionId). Its shared immutable snapshot contains the route
+frame, both CRS references, heading and computed origin-group hash. RegisterRoute
+again after native route or definition edits, including referenced asset changes.
+A held snapshot describes its registration, even after subsequent edits.
+The anchor transform itself is read live. Local and custom unsupported references
+retain placement but return no geographic snapshot. Supported geographic EPSG
+codes are 4258/4937 (GRS80) and 4326/4979 (WGS84). Only their horizontal
+coordinates enter TM. The independent physical vertical CRS always governs Z.
+
+GeographicToWorldCm takes FGeoPoint (radians and route height in metres).
+WorldToGeographic returns that point, grid factors and unit vectors in world
+axes. Grid north uses route angle −heading, true north uses −heading − γ.
+Use Frame.FromGeographic / ToGeographic for route metres. In uncooked code
+use ICrsTransformer::Make(), Describe and Create in CrsTransformer.h.
+TransformInPlace uses X longitude degrees, Y latitude degrees for normalized
+geographic input, or X easting, Y northing in projected units. Convert angles
+at this boundary. For example convert 25832+7837 to 4258+7837 before entering
+an ETRS89/DHHN2016 frame. Set bRequireHeight for 3D operations. For matching
+physical heights a 2D horizontal transform preserves Z. Never pass ellipsoidal
+height straight to a physical frame. HeadingFromGridBearing accepts radians
+at a base-datum point in ETRS89 or WGS84 UTM or DHDN GK 2–5. Add convergence
+once, before storing HeadingRadians. Test availability via Create and inspect
+Status before use. See [policy and resources](THIRD_PARTY_DEPENDENCIES.md).

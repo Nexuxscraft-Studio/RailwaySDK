@@ -21,3 +21,22 @@ Railway.Geo.ResolveCrs /Game/Railway/Old.Old /Game/Railway/Confirmed.Confirmed
 ```
 
 This fills only missing geographic and vertical assignments, in a transaction. Check the displayed origin, document the height source, validate and explicitly save. Reopen to verify. Leave unknown references unresolved until authoritative metadata is available. The command does not reproject coordinates or unlock the origin. A local-only legacy route needs a separately authored local Geo definition and an explicit relink.
+
+## 005.3 geographic probe
+
+Follow steps 1–4 with an identity anchor, geographic reference enabled, origin
+51° N, 9° E, H = 200 m assigned by user, heading 0 rad, Ellipsoid scale 1.
+Set Authority EPSG and Resolution AssignedByUser on both references. Use code
+4258 with Geographic2D and code 7837 with Vertical and Normal respectively.
+Select just that anchor and run in the Output Log
+
+    Railway.Geo.Probe 51.01 9.02 205 25832
+
+Arguments are latitude and longitude in degrees, physical height in the route
+datum in metres and an optional projected EPSG code. The action re-registers
+the anchor, validates its origin lock and prints local metres, live world cm,
+the inverse geographic point, grid factors and north vectors. The optional
+projection is a separate horizontal round trip in native CRS units. No assets
+are edited. The synthetic example returns (1112.674141, 1403.651737, 5) m,
+(111267.414, 140365.174, 500) cm and UTM (501403.090276, 5650937.117203) m.
+This example exercises coordinate arithmetic only. It has no surveyed height.

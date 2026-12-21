@@ -66,3 +66,20 @@ struct FHeightTransformRef {   // how a source height was or will be converted
 ## 6. Existing `VerticalDatum` string migration
 
 Schema 1 stores a free string. Migration to schema 2 (DATA_DEFINITIONS §3.2) maps only exact `EPSG:<int>` tokens (state `MigratedFromToken`, confirmed by the editor validator through the registry) and leaves anything else `Unresolved`; the original text is kept in `LegacyVerticalDatumText`. Names such as "NHN" or "DHHN2016" are **not** mapped in runtime code ("m ü. NHN" is used for both DHHN92 and DHHN2016, and country tables do not belong in reusable modules); an editor-only migration tool may suggest candidates from a data table for user confirmation. `ElevationMeters` keeps its value and is interpreted in the resolved CRS.
+
+## 005.3 offline grid registration
+
+The [PROJ catalog](https://cdn.proj.org/) lists de_bkg_gcg2016.tif for EPSG:10283
+to 7837. That realization and resource are not automatically substituted for
+the installed database operation. For the explicit ETRS89 grid path, obtain the
+licensed BKG ASCII node list and record version, attribution and source digest.
+Use Python 3 to run the following outside the content tree.
+
+    python Scripts/Convert-GCG2016.py GCG2016v2023.txt local-grid.bin
+
+Pass the output filename and printed SHA-256 to FCrsOperationPolicy as documented
+in [dependencies](THIRD_PARTY_DEPENDENCIES.md). The converter checks regular
+north-to-south rows and west-to-east columns using the [BKG ASCII specification,
+§6.2](https://sgx.geodatenzentrum.de/web_public/gdz/dokumentation/eng/quasigeoid_eng.pdf).
+It preserves 999999 as missing. Unknown accuracy, incomplete coverage and absent
+grids must remain visible to callers. No grid is included.

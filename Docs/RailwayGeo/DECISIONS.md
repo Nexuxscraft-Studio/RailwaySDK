@@ -56,3 +56,14 @@ Details (specifying sections): D01/D02 → [COORDINATE_SYSTEMS §4](COORDINATE_S
 | GEO-O17 | **Approved by owner for 005.2.**  Approve the route placement contract GEO-D21 (no independent moving/rotating of a georeferenced track host) with `ARailwayRouteAnchor` as the owner of `RouteToWorld` ([EDITOR_INTEGRATION §1](EDITOR_INTEGRATION.md)); the association of track hosts with an anchor is a later, separate change request to RailwayTrack/RailwayRendering | approved | no (host integration separate) |
 
 Critical/High review findings were fixed in the documents; the contracts they depend on were approved by the owner for Build 005.2: GEO-O01/O02 (definition contract, incl. DEF-REV-1…7, CORE-REV-2, QA-REV-3), GEO-O17 (placement contract, incl. TRK-REV-1, REN-REV-1, EDT-REV-1). See [REVIEWS/BUILD005_01_REVIEW.md](REVIEWS/BUILD005_01_REVIEW.md).
+
+## Build 005.3 implementation record
+
+GEO-D01/D02/D07 retain local TM, physical H − H0 and the stored K0. Compute
+GroundAtOrigin only from independently sourced ellipsoidal origin height with
+ComputeGroundScaleFactor and record ScaleFactorSource before LockOrigin.
+Loading never recalculates K0. GEO-O07 remains an authoring default decision.
+GEO-O03 option A works on UE 5.9 Win64 x64 via the installed static archives
+and offline engine database solely in RailwayGeoImport. Reassess portability
+before 005.10. GEO-O11 notices are in the plugin. Editor redistribution still
+requires owner review. No grid redistribution or change to GEO-O10.
