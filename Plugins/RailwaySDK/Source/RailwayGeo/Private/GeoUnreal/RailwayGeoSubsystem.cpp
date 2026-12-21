@@ -98,7 +98,28 @@ bool URailwayGeoSubsystem::RegisterAnchor(ARailwayRouteAnchor* Anchor, FText& Ou
 		OutError = FText::FromString(FString::Printf(TEXT("Duplicate route anchor for %s."), *Route->DefinitionId.ToString()));
 		return false;
 	}
-	Routes.Add(Route->DefinitionId, FEntry{Anchor, Anchor->Route.ToSoftObjectPath(), bLandscape});
+
+	// Never infer a datum for local, custom or unsupported geographic systems.
+	TSharedPtr<const FRailwayGeoFrame> Geography;
+	const auto& Geo = *Route->Geo.Get();
+	const auto& Crs = Geo.GeographicCrs;
+	const bool bGrs = Crs.Code == TEXT("4258") || Crs.Code == TEXT("4937");
+	const bool bWgs = Crs.Code == TEXT("4326") || Crs.Code == TEXT("4979");
+	if (Geo.bHasGeographicReference && Crs.Authority == TEXT("EPSG") && (bGrs || bWgs))
+	{
+		using namespace Railway::Geo;
+		const auto Frame = FRouteFrame::Create({true, bGrs ? FEllipsoid::Grs80() : FEllipsoid::Wgs84(),
+			FMath::DegreesToRadians(Geo.LatitudeDegrees), FMath::DegreesToRadians(Geo.LongitudeDegrees),
+			Geo.ElevationMeters, Geo.HeadingRadians, Geo.RouteProjectionScaleFactor});
+		if (!Frame.IsOk())
+		{
+			OutError = FText::FromString(TEXT("Invalid geographic route frame."));
+			return false;
+		}
+		Geography = MakeShared<FRailwayGeoFrame>(FRailwayGeoFrame{Frame.Value(), Crs, Geo.VerticalCrs,
+			Geo.ComputeOriginGroupHash(), Geo.HeadingRadians});
+	}
+	Routes.Add(Route->DefinitionId, FEntry{Anchor, Anchor->Route.ToSoftObjectPath(), bLandscape, Geography});
 	return true;
 }
 
@@ -186,4 +207,38 @@ bool URailwayGeoSubsystem::ValidatePlacement(FName Id, const FTransform& ActualW
 	}
 	OutError = FText::FromString(TEXT("Missing route or actor placement inconsistent with RouteToWorld."));
 	return false;
+}
+
+TSharedPtr<const FRailwayGeoFrame> URailwayGeoSubsystem::GetRouteFrame(FName Id) const
+{
+	if (!GetRouteToWorld(Id)) return {};
+	return Routes.FindChecked(Id).Geography;
+}
+
+TOptional<FVector> URailwayGeoSubsystem::GeographicToWorldCm(FName Id, const Railway::Geo::FGeoPoint& Point) const
+{
+	if (const auto Geo = GetRouteFrame(Id))
+	{
+		const auto Local = Geo->Frame.FromGeographic(Point);
+		if (Local.IsOk()) return RouteToWorldCm(Id, Local.Value());
+	}
+	return {};
+}
+
+TOptional<FRailwayWorldGeography> URailwayGeoSubsystem::WorldToGeographic(FName Id, const FVector& WorldCm) const
+{
+	const auto Geo = GetRouteFrame(Id);
+	const auto Local = WorldCmToRoute(Id, WorldCm);
+	if (!Geo || !Local) return {};
+	const auto Point = Geo->Frame.ToGeographic(*Local);
+	const auto Factors = Geo->Frame.Distortion(*Local);
+	if (!Point.IsOk() || !Factors.IsOk()) return {};
+
+	const auto Placement = GetRouteToWorld(Id);
+	const auto North = [&](double Angle)
+	{
+		return Placement->TransformVectorNoScale(FVector(FMath::Cos(Angle), -FMath::Sin(Angle), 0));
+	};
+	return FRailwayWorldGeography{Point.Value(), Factors.Value(),
+		North(Geo->HeadingRad + Factors.Value().ConvergenceRad), North(Geo->HeadingRad)};
 }

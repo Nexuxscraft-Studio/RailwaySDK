@@ -2,12 +2,30 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "GeoCore/GeoTypes.h"
+#include "GeoCore/RouteFrame.h"
+#include "RailwayGeoDefinitionTypes.h"
 #include "RailwayGeoSubsystem.generated.h"
 
 class ARailwayRouteAnchor;
 class URailwayRouteDefinition;
 
+/** Snapshot of the registered origin group. Input heights are always in VerticalCrs. */
+struct FRailwayGeoFrame
+{
+	Railway::Geo::FRouteFrame Frame;
+	FRailwayCrsReference GeographicCrs;
+	FRailwayCrsReference VerticalCrs;
+	FString OriginGroupHash;
+	double HeadingRad;
+};
+
+struct FRailwayWorldGeography
+{
+	Railway::Geo::FGeoPoint Geographic;
+	Railway::Geo::FGridFactors Factors;
+	FVector TrueNorthWorld;
+	FVector GridNorthWorld;
+};
 /** World-local, game-thread registry. No second placement is stored for anchored routes. */
 UCLASS()
 class RAILWAYGEO_API URailwayGeoSubsystem : public UWorldSubsystem
@@ -15,6 +33,10 @@ class RAILWAYGEO_API URailwayGeoSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	TSharedPtr<const FRailwayGeoFrame> GetRouteFrame(FName Id) const;
+	TOptional<FVector> GeographicToWorldCm(FName Id, const Railway::Geo::FGeoPoint& Point) const;
+	TOptional<FRailwayWorldGeography> WorldToGeographic(FName Id, const FVector& WorldCm) const;
+
 	virtual void Deinitialize() override;
 
 	bool RegisterAnchor(ARailwayRouteAnchor* Anchor, FText& OutError);
@@ -35,6 +57,7 @@ private:
 		TWeakObjectPtr<ARailwayRouteAnchor> Anchor;
 		FSoftObjectPath RoutePath;
 		bool bLandscape;
+		TSharedPtr<const FRailwayGeoFrame> Geography;
 	};
 
 	TMap<FName, FEntry> Routes;

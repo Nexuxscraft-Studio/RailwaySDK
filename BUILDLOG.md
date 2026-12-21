@@ -471,3 +471,25 @@ UE 5.9 Development Editor and Win64 Shipping linked. 70/70 Railway automation te
 - Publication failures at files two and three exposed stale package names. Failed packages now release names before GC. Retries passed and the test obstruction survived.
 - Win64 Shipping cook, Pak, IoStore, archive and NullRHI startup passed. A separate probe verified cooked route registration and metre-to-centimetre conversion. DataValidation reported zero errors and warnings on valid content. GeoCore passed MSVC x64/x86 and clang-cl x64 comparisons.
 - Build 005.1 skips unknown custom versions in the Asset Registry yet permits direct load. The explicit schema marker now makes its direct validation reject new assets. **Do not resave migrated route content using 005.1 or earlier.** The 005.2 migration and resave were rerun with two real schema-1 packages.
+
+## Build 005.3 — Coordinate systems and georeferencing (2026-12-21)
+
+Draft on feature/build005-03-georeferencing from aa05584. PR #30 verified in
+master. GeoCore a392428, uncooked PROJ and notices 97264c0, live anchor queries,
+editor probe, grid converter and tests 0a07cef. MSVC 19.44.35230 x64 on Ryzen
+7 5700X measured 0.392598 s per million route round trips. Independent QA max
+route XY error 6.287e-9 m. Python 47/47, UE 72/72, standalone regressions,
+Development Editor, Shipping and targeted packaging passed. Packaged process
+required manual stop. Real grid accuracy and redistribution remain open.
+See [validation](Docs/RailwayGeo/BUILD005_03_VALIDATION.md) and
+[review](Docs/RailwayGeo/REVIEWS/BUILD005_03_REVIEW.md).
+
+### Build 005.3 follow-up for draft PR #31
+
+UE 5.9 Development Editor rebuilt. All 72 Railway automation tests passed with
+the optional BKG controls enabled. GCG2016/2023 bilinear versus official gintbs
+at 5,904 positions gave 3.505 mm maximum and 0.3945 mm RMS. Two stock Shipping
+runs exited normally via WM_CLOSE. The original automated commands are disabled
+in stock Shipping. Independent review led to projected CRS validation and
+horizontal-only handling of 3D geographic sources in the probe. No runtime
+changes. [Reproduction and limitations](Docs/RailwayGeo/BUILD005_03_VALIDATION.md).

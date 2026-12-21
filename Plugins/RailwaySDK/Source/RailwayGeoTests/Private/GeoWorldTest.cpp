@@ -126,15 +126,18 @@ bool FGeoWorldTest::RunTest(const FString&)
         Route->DefinitionId = TEXT("SyntheticRoute502");
         Geo->DisplayName = Terrain->DisplayName = Route->DisplayName = FText::FromString(TEXT("Synthetic"));
         Geo->OriginHeightSource = ERailwayOriginHeightSource::AssignedByUser;
-        Geo->GeographicCrs.Authority = TEXT("TEST");
-        Geo->GeographicCrs.Code = TEXT("Horizontal");
+        Geo->GeographicCrs.Authority = TEXT("EPSG");
+        Geo->GeographicCrs.Code = TEXT("4258");
+        Geo->LatitudeDegrees = 51.;
+        Geo->LongitudeDegrees = 9.;
+        Geo->ElevationMeters = 200.;
         Geo->GeographicCrs.Kind = ERailwayCrsKind::Geographic2D;
         Geo->GeographicCrs.Resolution = ERailwayCrsResolution::AssignedByUser;
         Geo->VerticalCrs = Geo->GeographicCrs;
-        Geo->VerticalCrs.Code = TEXT("Physical");
+        Geo->VerticalCrs.Code = TEXT("7837");
         Geo->VerticalCrs.Kind = ERailwayCrsKind::Vertical;
         Geo->VerticalCrs.HeightKind = ERailwayHeightKind::Normal;
-        TestTrue(TEXT("CRS labelled"), FGeoCoordinateDisplay::Origin(*Geo).ToString().Contains(TEXT("TEST:Physical")));
+        TestTrue(TEXT("CRS labelled"), FGeoCoordinateDisplay::Origin(*Geo).ToString().Contains(TEXT("EPSG:7837")));
         FText Error;
         auto& Writer = IGeoAssetWriter::Get();
         Terrain->DisplayName = FText::GetEmpty();
@@ -174,6 +177,8 @@ bool FGeoWorldTest::RunTest(const FString&)
         GEditor->SelectActor(*It, true, false);
         TestTrue(TEXT("Selected host command"), IConsoleManager::Get().ProcessUserConsoleInput(
             TEXT("Railway.Geo.CheckSelected SyntheticRoute502"), *GLog, World));
+        TestTrue(TEXT("Selected geographic probe"), IConsoleManager::Get().ProcessUserConsoleInput(
+            TEXT("Railway.Geo.Probe 51.01 9.02 205 25832"), *GLog, World));
         GEditor->SelectNone(false, true);
     }
 
