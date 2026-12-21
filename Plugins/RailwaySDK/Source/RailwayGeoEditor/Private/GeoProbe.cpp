@@ -57,12 +57,24 @@ void ProbeGeography(const TArray<FString>& Args)
 	if (Args.Num() == 4)
 	{
 		auto Transformer = ICrsTransformer::Make();
-		auto Target = Geo->GeographicCrs;
+		auto Source = Geo->GeographicCrs;
+		// Height here is physical and belongs to the route, never to the EPSG 3D ellipsoid.
+		if (Source.Code == TEXT("4937")) Source.Code = TEXT("4258");
+		if (Source.Code == TEXT("4979")) Source.Code = TEXT("4326");
+		Source.Kind = ERailwayCrsKind::Geographic2D;
+		Source.Wkt2.Reset();
+		auto Target = Source;
 		Target.Kind = ERailwayCrsKind::Projected;
 		Target.Code = Args[3];
 		Target.Wkt2.Reset();
-		auto Forward = Transformer->Create(Geo->GeographicCrs, Target);
-		auto Inverse = Transformer->Create(Target, Geo->GeographicCrs);
+		const auto Info = Transformer->Describe(Target);
+		if (Info.Status != EGeoImportStatus::Ok || Info.Value.Descriptor.Kind != "Projected")
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Expected a projected EPSG code, received %s."), *Target.Code);
+			return;
+		}
+		auto Forward = Transformer->Create(Source, Target);
+		auto Inverse = Transformer->Create(Target, Source);
 		FGeoVec3 XY{Lon, Lat, Height};
 		if (!Forward.Value || !Inverse.Value ||
 			Forward.Value->TransformInPlace(MakeArrayView(&XY, 1)) != EGeoImportStatus::Ok)

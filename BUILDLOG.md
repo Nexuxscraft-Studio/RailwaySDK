@@ -483,3 +483,13 @@ Development Editor, Shipping and targeted packaging passed. Packaged process
 required manual stop. Real grid accuracy and redistribution remain open.
 See [validation](Docs/RailwayGeo/BUILD005_03_VALIDATION.md) and
 [review](Docs/RailwayGeo/REVIEWS/BUILD005_03_REVIEW.md).
+
+### Build 005.3 follow-up for draft PR #31
+
+UE 5.9 Development Editor rebuilt. All 72 Railway automation tests passed with
+the optional BKG controls enabled. GCG2016/2023 bilinear versus official gintbs
+at 5,904 positions gave 3.505 mm maximum and 0.3945 mm RMS. Two stock Shipping
+runs exited normally via WM_CLOSE. The original automated commands are disabled
+in stock Shipping. Independent review led to projected CRS validation and
+horizontal-only handling of 3D geographic sources in the probe. No runtime
+changes. [Reproduction and limitations](Docs/RailwayGeo/BUILD005_03_VALIDATION.md).

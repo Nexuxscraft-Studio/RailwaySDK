@@ -102,7 +102,6 @@ contains west, north, positive longitude and latitude steps (four doubles, degre
 width and height (two int32), then float32 anomalies in metres from north-west in row
 order. 999999 marks missing data, as specified by [BKG §6.2](https://sgx.geodatenzentrum.de/web_public/gdz/dokumentation/eng/quasigeoid_eng.pdf).
 The operation applies H = h − ζ using FRasterView bilinear interpolation. This differs
-from BKG spline interpolation. AccuracyM returns −1 (unknown) pending real control
-points. Do not assign the published 2 cm EPSG method accuracy to these results.
+from BKG spline interpolation. AccuracyM returns −1 (unknown). See [BKG model comparisons](BUILD005_03_VALIDATION.md). Do not assign the published 2 cm EPSG method accuracy to these results.
 Other vertical operations depend on available non-ballpark PROJ operations and grids.
 No online grid retrieval is performed.

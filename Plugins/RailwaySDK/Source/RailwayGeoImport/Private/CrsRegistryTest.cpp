@@ -4,6 +4,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayCrsTest, "Railway.Geo.CrsRegistry",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -76,6 +77,57 @@ bool FRailwayCrsTest::RunTest(const FString&)
         && FMath::Abs(Sample[0].Z - 61.) < 1e-8);
     TestTrue(TEXT("Inverse height"), Ellipsoid.Value && Ellipsoid.Value->TransformInPlace(Sample) == EGeoImportStatus::Ok
         && FMath::Abs(Sample[0].Z - 100.) < 1e-8);
+    // Optional real BKG controls stay outside the repository and cooked data.
+    FString Directory;
+    if (FParse::Value(FCommandLine::Get(), TEXT("GeoGcgControls="), Directory))
+    {
+        Policy.Gcg2016Path = Directory / TEXT("grid.bin");
+        Policy.Gcg2016Sha256 = TEXT("523f861e2d28aae7f4eed832f89e0340117c7bf0b865fc63a515fee560a794b9");
+        auto Down = Registry->Create(Ref(TEXT("4937")), Ref(TEXT("4258+7837")), Policy);
+        auto Up = Registry->Create(Ref(TEXT("4258+7837")), Ref(TEXT("4937")), Policy);
+        if (!TestTrue(TEXT("Registered BKG 2023 Germany grid"), Down.Value && Up.Value)) return false;
+
+        TArray<FString> Inputs, Oracle;
+        if (!TestTrue(TEXT("BKG control files"), FFileHelper::LoadFileToStringArray(Inputs, *(Directory / TEXT("input.txt"))) &&
+            FFileHelper::LoadFileToStringArray(Oracle, *(Directory / TEXT("oracle.txt"))) &&
+            Inputs.Num() == 5904 && Oracle.Num() == Inputs.Num())) return false;
+
+        TArray<FGeoVec3> Batch;
+        TArray<double> Expected;
+        for (int32 I = 0; I < Inputs.Num(); ++I)
+        {
+            TArray<FString> Point, Row;
+            Inputs[I].ParseIntoArrayWS(Point);
+            Oracle[I].ParseIntoArrayWS(Row);
+            double Lat, Lon, BkgLat, BkgLon, Zeta;
+            if (Point.Num() != 2 || Row.Num() != 3 ||
+                !LexTryParseString(Lat, *Point[0]) || !LexTryParseString(Lon, *Point[1]) ||
+                !LexTryParseString(BkgLat, *Row[0]) || !LexTryParseString(BkgLon, *Row[1]) ||
+                !LexTryParseString(Zeta, *Row[2]) || !FMath::IsFinite(Zeta) ||
+                !(FMath::Abs(Lat-BkgLat) < 1e-7 && FMath::Abs(Lon-BkgLon) < 1e-7))
+            {
+                AddError(FString::Printf(TEXT("Invalid or mismatched BKG control %d"), I+1));
+                return false;
+            }
+            Batch.Add(FGeoVec3{Lon, Lat, 100.});
+            Expected.Add(100. - Zeta);
+        }
+        if (!TestTrue(TEXT("BKG forward"), Down.Value->TransformInPlace(Batch) == EGeoImportStatus::Ok)) return false;
+        double MaxError = 0., SumSquares = 0., MaxInverse = 0.;
+        int32 Worst = 0;
+        for (int32 I = 0; I < Batch.Num(); ++I)
+        {
+            const double Error = FMath::Abs(Batch[I].Z - Expected[I]);
+            SumSquares += Error * Error;
+            if (Error > MaxError) { MaxError = Error; Worst = I; }
+        }
+        if (!TestTrue(TEXT("BKG inverse"), Up.Value->TransformInPlace(Batch) == EGeoImportStatus::Ok)) return false;
+        for (const auto& P : Batch) MaxInverse = FMath::Max(MaxInverse, FMath::Abs(P.Z - 100.));
+        AddInfo(FString::Printf(TEXT("BKG controls %d max %.12g m at %s RMS %.12g m inverse %.12g m"),
+            Batch.Num(), MaxError, *Inputs[Worst], FMath::Sqrt(SumSquares / Batch.Num()), MaxInverse));
+        TestTrue(TEXT("B3 sample comparison only"), MaxError <= 0.02);
+        TestTrue(TEXT("BKG height round trip"), MaxInverse < 1e-8);
+    }
     return true;
 }
 #endif

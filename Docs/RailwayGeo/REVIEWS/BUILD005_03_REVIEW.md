@@ -23,5 +23,17 @@ grid ordering, hash validation and cooked manifests. The [notices](../THIRD_PART
 cover the installed dependency set. Owner items are editor distribution terms
 (GEO-O11), future platform supply (GEO-O03), wizard scale default (GEO-O07)
 and grid distribution (GEO-O10). No approval to distribute grids is assumed.
-Vertical testing uses synthetic data. Missing resources fail closed.
-A second independent editor integration review and clean Shipping exit remain open.
+Missing resources fail closed.
+
+## Follow-up review
+
+Independent review confirmed the registration refresh and identified an
+unvalidated projection target and a 3D-to-2D mismatch in the probe. The probe
+now requires a projected target and uses the matching horizontal components
+of 4937 and 4979 for XY. Physical height stays separate. The standard 4258
+probe was exercised in the reload suite. The two 3D branches were reviewed
+but not driven through the editor. The reviewer also recommended testing
+Germany-wide vertical controls without a single UTM zone. That run and two
+clean WM_CLOSE exits passed. See [measurements](../BUILD005_03_VALIDATION.md).
+The bilinear comparison against BKG references supports the tested use cases.
+Independent survey validation and owner distribution decisions remain separate.
