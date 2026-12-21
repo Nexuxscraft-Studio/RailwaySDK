@@ -1,6 +1,6 @@
 # RailwayGeo — third-party libraries
 
-Status: Build 005.1 research (proposed). **Nothing was installed or integrated.** Licence identifiers were read on 2026-12-20 from the GitHub licence API / LICENSE files of the upstream repositories; they must be re-checked for the exact version at integration time. This is technical due diligence, not legal advice; the owner decides (GEO-O03…O05, GEO-O11).
+Status: Build 005.3 integrates the UE-supplied PROJ toolchain for Win64 x64 only. The comparison below is the original Build 005.1 research. Licence identifiers were read on 2026-12-20 from the GitHub licence API / LICENSE files of the upstream repositories; they must be re-checked for the exact version at integration time. This is technical due diligence, not legal advice; the owner decides (GEO-O03…O05, GEO-O11).
 
 ## 1. Comparison
 
@@ -73,3 +73,36 @@ Rationale: smallest Shipping footprint, no database or grid files in cooked buil
 | Thüringen DGM1 / ALS | TLBG / GDI-Th | sources disagree (CC BY 4.0 vs dl-de/by-2-0 vs dl-de/zero-2-0) | confirm on Geoportal Thüringen |
 
 Links: [SELKETALBAHN_REFERENCE §2](SELKETALBAHN_REFERENCE.md); assessment: §3.
+
+## 7. Build 005.3 integration and notices (GEO-O03 / GEO-O11)
+
+Reviewed the installed UE 5.9 GeoReferencing overlay-x64-windows notices before linking.
+The exact PROJ 9.1.1 header version is checked at compile time. PROJ has MIT-style
+permission including commercial derivatives with the notice retained. SQLite is public
+domain. Include the MIT notice for nlohmann-json as well. The three installed notice
+texts are preserved under Plugins/RailwaySDK/ThirdParty/{proj,sqlite3,nlohmann-json}/LICENSE.
+For any editor binary distribution, ship all three alongside the SDK. No engine
+archives, EPSG database, third-party grids or binaries are redistributed by this change.
+The owner still reviews distribution terms including UE licensing and data rights before release.
+
+RailwayGeoImport links the same installed proj.lib and sqlite3.lib as the standalone
+probe via Build.cs. This avoids enabling the GeoReferencing runtime plugin and staging
+its database. Windows system libraries include bcrypt for SHA-256. Unsupported targets
+return TransformUnavailable. Each operation owns an offline context pointing only to
+Engine/Plugins/Runtime/GeoReferencing/Resources/PROJ. A missing database fails closed.
+Operations are single-threaded, use visualization XY in CRS units, and preserve ancillary
+Z for 2D calls. AxisToSI exposes the conversion factors in registry order. Set
+bRequireHeight for heights. Always provide an area when selecting regional operations.
+Ballpark operations are disabled. ETRS89/WGS84 requires explicit acceptance of an
+approximate source with positive accuracy. Dynamic epochs are unsupported.
+
+For ETRS89 EPSG:4937 to/from EPSG:4258+7837 or EPSG:25832+7837, supply
+Gcg2016Path and Gcg2016Sha256 in FCrsOperationPolicy. The local little-endian grid
+contains west, north, positive longitude and latitude steps (four doubles, degrees),
+width and height (two int32), then float32 anomalies in metres from north-west in row
+order. 999999 marks missing data, as specified by [BKG §6.2](https://sgx.geodatenzentrum.de/web_public/gdz/dokumentation/eng/quasigeoid_eng.pdf).
+The operation applies H = h − ζ using FRasterView bilinear interpolation. This differs
+from BKG spline interpolation. AccuracyM returns −1 (unknown) pending real control
+points. Do not assign the published 2 cm EPSG method accuracy to these results.
+Other vertical operations depend on available non-ballpark PROJ operations and grids.
+No online grid retrieval is performed.
