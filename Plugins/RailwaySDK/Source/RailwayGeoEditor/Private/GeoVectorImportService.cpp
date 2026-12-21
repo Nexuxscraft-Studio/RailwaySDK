@@ -153,7 +153,8 @@ URailwayGeoSourceDefinition* FGeoVectorImportService::Import(const FRailwayVecto
 	}
 	auto* Template = NewObject<URailwayGeoSourceDefinition>(GetTransientPackage(), NAME_None, RF_Transient);
 	Template->DefinitionId = Request.DefinitionId;
-	Template->DisplayName = Request.DisplayName;
+	// The display name defaults to the id so console and window imports need no extra field.
+	Template->DisplayName = Request.DisplayName.IsEmptyOrWhitespace() ? FText::FromName(Request.DefinitionId) : Request.DisplayName;
 	Template->Provenance = Request.Provenance;
 	Template->DataRoot = Request.DataRoot;
 	ApplyOutput(*Template, Out, Request.Settings, Relative);
