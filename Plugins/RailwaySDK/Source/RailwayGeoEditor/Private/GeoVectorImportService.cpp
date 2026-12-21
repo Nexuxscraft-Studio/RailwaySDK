@@ -28,9 +28,16 @@ bool IsSafeRelative(const FString& Path)
 		!Path.Contains(TEXT("//")) && !(TEXT("/") + Path + TEXT("/")).Contains(TEXT("/../"));
 }
 
+// Saved-relative report path per target package, so sources with the same id in different folders never share a report.
+FString ReportKeyFor(const FString& PackageName)
+{
+	return TEXT("RailwayGeo/Reports") / PackageName.Replace(TEXT("."), TEXT("_")) + TEXT(".txt");
+}
+
+// Written only for assets that exist (after a successful publish or reimport).
 void WriteReport(const URailwayGeoSourceDefinition& Source, const TArray<FRailwayGeoDiagnostic>& Diagnostics, FString& OutKey)
 {
-	OutKey = TEXT("RailwayGeo/Reports/") + Source.DefinitionId.ToString() + TEXT(".txt");
+	OutKey = ReportKeyFor(Source.GetOutermost()->GetName());
 	FString Text = FString::Printf(TEXT("RailwayGeo vector import report\nSource %s\nFile %s\nSHA-256 %s\nImporter %d\n\n"),
 		*Source.DefinitionId.ToString(), *URailwayGeoDataSettings::Redacted(Source.DataRoot, Source.Files.IsEmpty() ? FString() : Source.Files[0].RelativePath),
 		Source.Files.IsEmpty() ? TEXT("") : *Source.Files[0].Sha256, Railway::Geo::VectorImporterVersion);
@@ -52,6 +59,13 @@ void ApplyOutput(URailwayGeoSourceDefinition& Target, const Railway::Geo::FVecto
 	Target.BoundsInSourceCrs = Out.SourceBounds;
 	Target.SettingsHash = Out.SettingsHash;
 	Target.ImporterVersion = Railway::Geo::VectorImporterVersion;
+	// Clear an accuracy that a previous approximate import stated, so it cannot outlive the approximation.
+	if (Target.VectorData.bApproximate && Target.bHasStatedHorizontalAccuracy &&
+		Target.StatedHorizontalAccuracyMeters == Target.VectorData.HorizontalAccuracyMeters)
+	{
+		Target.bHasStatedHorizontalAccuracy = false;
+		Target.StatedHorizontalAccuracyMeters = 0.0;
+	}
 	Target.VectorData = Out.Data;
 	if (Out.Data.bApproximate && !Target.bHasStatedHorizontalAccuracy && Out.Data.HorizontalAccuracyMeters > 0)
 	{
@@ -168,11 +182,18 @@ URailwayGeoSourceDefinition* FGeoVectorImportService::Import(const FRailwayVecto
 			TEXT("The GeoSource would be invalid. No asset was created."));
 		return nullptr;
 	}
-	FString ReportKey;
-	WriteReport(*Template, OutDiagnostics, ReportKey);
-	Template->ImportReportKey = ReportKey;
+	// The key is known before publishing; the file is written only once the asset exists, so a refused
+	// import (e.g. an occupied name) never overwrites the report of an existing source.
+	Template->ImportReportKey = ReportKeyFor(Folder / Request.DefinitionId.ToString());
 	URailwayGeoSourceDefinition* Created = IGeoAssetWriter::Get().CreateGeoSource(Folder, *Template, OutError);
 	Template->MarkAsGarbage();
+	if (Created)
+	{
+		FString Written;
+		WriteReport(*Created, OutDiagnostics, Written);
+		if (Written != Created->ImportReportKey)
+			UE_LOG(LogRailwayGeoVector, Warning, TEXT("Import report for %s could not be written."), *Created->GetPathName());
+	}
 	if (Created)
 		UE_LOG(LogRailwayGeoVector, Display, TEXT("Imported %d feature(s) from %s into %s."), Created->VectorData.Features.Num(),
 			*URailwayGeoDataSettings::Redacted(Request.DataRoot, Relative), *Created->GetPathName());
@@ -320,7 +341,11 @@ int32 FGeoVectorImportService::Draw(UWorld* World, const URailwayGeoSourceDefini
 					const FColor Color = Part.Type == ERailwayVectorPartType::Point ? FColor::Magenta :
 						Part.Type == ERailwayVectorPartType::LineString ? FColor(255, 140, 0) : (R == 0 ? FColor::Green : FColor::Red);
 					TArray<FVector> W;
-					for (const FVector& P : Ring.RouteMeters) W.Add(ToWorld(*Registry, RouteId, P, bOk));
+					bool bRing = true;
+					for (const FVector& P : Ring.RouteMeters) W.Add(ToWorld(*Registry, RouteId, P, bRing));
+					bOk &= bRing;
+					// Never draw towards the world origin for vertices that left the domain.
+					if (W.IsEmpty() || !bRing) continue;
 					if (Part.Type == ERailwayVectorPartType::Point)
 					{
 						const FVector P = W[0];
@@ -334,8 +359,9 @@ int32 FGeoVectorImportService::Draw(UWorld* World, const URailwayGeoSourceDefini
 			}
 			if (!F.Parts.IsEmpty() && !F.Parts[0].Rings.IsEmpty() && !F.Parts[0].Rings[0].RouteMeters.IsEmpty())
 			{
-				const FVector Label = ToWorld(*Registry, RouteId, F.Parts[0].Rings[0].RouteMeters[0], bOk) + FVector(0, 0, 1800);
-				DrawDebugString(World, Label, F.Name.IsEmpty() ? F.FeatureId : F.Name, nullptr, FColor::White, bPersistent ? 1.0e7f : Duration, true, 1.2f);
+				bool bLabel = true;
+				const FVector Label = ToWorld(*Registry, RouteId, F.Parts[0].Rings[0].RouteMeters[0], bLabel) + FVector(0, 0, 1800);
+				if (bLabel) DrawDebugString(World, Label, F.Name.IsEmpty() ? F.FeatureId : F.Name, nullptr, FColor::White, bPersistent ? 1.0e7f : Duration, true, 1.2f);
 			}
 		}
 		if (bOk) ++Drawn;

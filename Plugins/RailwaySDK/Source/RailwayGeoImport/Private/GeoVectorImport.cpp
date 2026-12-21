@@ -465,7 +465,7 @@ FVectorFileProbe ProbeVectorFile(const FString& Path, const FRailwayVectorSettin
         {
             ++Out.FeatureCount;
             Out.KindCounts.FindOrAdd(static_cast<ERailwayVectorGeometryKind>(F.Kind))++;
-            Out.FeaturesWithHeights += F.HeightMode != EVectorHeightMode::None;
+            Out.FeaturesWithHeights += F.HeightMode != EVectorHeightMode::None && F.HeightMode != EVectorHeightMode::Ignored;
             if (F.HeightMode == EVectorHeightMode::Egm96) Out.EffectiveVerticalCrs = Epsg(TEXT("5773"), ERailwayCrsKind::Vertical, ERailwayHeightKind::Orthometric);
             if ((F.HeightMode == EVectorHeightMode::LocalUnspecified || F.HeightMode == EVectorHeightMode::AssignedVerticalCrs) && IsSet(Settings.VerticalCrs))
                 Out.EffectiveVerticalCrs = Settings.VerticalCrs;
@@ -557,6 +557,8 @@ FVectorImportOutput ImportVectorFile(const FString& Path, const FRailwayVectorSe
     FRailwayCrsReference UsedVertical;
     bool bEllipsoidalSource = false;
 
+    const FGeoVectorReadLimits Limits;
+    uint64 TotalVertices = 0;
     for (const auto& F : Read.Data.Features)
     {
         FRailwayVectorFeature& U = Out.Data.Features.AddDefaulted_GetRef();
@@ -569,7 +571,6 @@ FVectorImportOutput ImportVectorFile(const FString& Path, const FRailwayVectorSe
         U.HeightMode = static_cast<ERailwayVectorHeightMode>(F.HeightMode);
         U.SourceLocation = UTF8_TO_TCHAR(F.Location.c_str());
         for (const auto& A : F.Attributes) U.Attributes.Add({UTF8_TO_TCHAR(A.first.c_str()), UTF8_TO_TCHAR(A.second.c_str())});
-        bEllipsoidalSource |= F.HeightMode == EVectorHeightMode::EllipsoidalWgs84;
         FHeightPlan* Plan = Plans.Find(static_cast<uint8>(F.HeightMode));
         if (!Plan)
         {
@@ -581,6 +582,7 @@ FVectorImportOutput ImportVectorFile(const FString& Path, const FRailwayVectorSe
                 if (!Plan->bEllipsoidal) UsedVertical = Plan->SourceVertical;
             }
         }
+        bEllipsoidalSource |= F.HeightMode == EVectorHeightMode::EllipsoidalWgs84 && Plan->bUse;
         for (const auto& Part : F.Parts)
         {
             FRailwayVectorPart& UP = U.Parts.AddDefaulted_GetRef();
@@ -621,6 +623,13 @@ FVectorImportOutput ImportVectorFile(const FString& Path, const FRailwayVectorSe
                         const int32 N = static_cast<int32>(SubdivisionCount(FVector2D::Distance(FVector2D(Route[I - 1]), FVector2D(Route[I])),
                             Settings.DensifyStepMeters));
                         Counts.Add(N);
+                        TotalVertices += N;
+                        if (TotalVertices > Limits.MaxCoordinates)
+                        {
+                            D.Error(TEXT("VEC-LIMIT"), FString::Printf(TEXT("Densification of '%s' exceeds the limit of %llu vertices; increase the densify step."),
+                                *U.FeatureId, Limits.MaxCoordinates), EGeoImportStatus::LimitExceeded);
+                            return Finish();
+                        }
                         for (int32 K = 1; K < N; ++K)
                         {
                             const double T = double(K) / N;

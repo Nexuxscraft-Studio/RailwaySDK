@@ -137,7 +137,20 @@ void CheckRing(const FGeoVectorFeature& F, const FGeoVectorRing& Ring, bool bGeo
             return;
         }
     }
-    const auto P = Planar(Ring);
+    auto P = Planar(Ring);
+    // Repeated consecutive positions are common in exports: reported, kept in the data, and
+    // ignored only for the topology test (a zero-length edge is not a self-intersection).
+    const std::size_t Before = P.size();
+    P.erase(std::unique(P.begin(), P.end(), [](const FPlanarPoint& L, const FPlanarPoint& R) { return L.X == R.X && L.Y == R.Y; }), P.end());
+    if (P.size() != Before)
+        Issues.Add(ESeverity::Warning, EGeoImportStatus::Ok, "VEC-DUPLICATE-VERTEX",
+                   "Polygon ring of '" + F.Id + "' contains consecutive duplicate positions (kept unchanged).", F.Location);
+    if (P.size() < 4)
+    {
+        Issues.Add(ESeverity::Error, EGeoImportStatus::FormatError, "VEC-RING-DEGENERATE",
+                   "Polygon ring of '" + F.Id + "' has fewer than three distinct positions.", F.Location);
+        return;
+    }
     if (C.size() > Limits.MaxPolygonCheckVertices)
         Issues.Add(ESeverity::Info, EGeoImportStatus::Ok, "VEC-RING-UNCHECKED",
                    "Self-intersection test skipped for a ring of '" + F.Id + "' above the vertex budget.", F.Location);
@@ -290,7 +303,8 @@ void ValidateVectorDataset(FGeoVectorDataset& Data, const FGeoVectorReadOptions&
     for (std::size_t Index = 0; Index < Data.Features.size(); ++Index)
     {
         auto& F = Data.Features[Index];
-        if (!Options.PathFilter.empty() && F.Path.rfind(Options.PathFilter, 0) != 0)
+        if (!Options.PathFilter.empty() && (F.Path.rfind(Options.PathFilter, 0) != 0 ||
+            (F.Path.size() > Options.PathFilter.size() && Options.PathFilter.back() != '/' && F.Path[Options.PathFilter.size()] != '/')))
         {
             ++Filtered;
             continue;

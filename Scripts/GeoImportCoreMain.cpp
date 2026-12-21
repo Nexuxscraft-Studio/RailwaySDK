@@ -306,6 +306,21 @@ int main(int argc, char** argv)
     const std::string Flat = R"({"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[0,0],[1,1],[2,2],[0,0]]]}})";
     REQUIRE(HasError(ReadGeoJson(Flat, Default), "VEC-RING-SELFINTERSECTION")); // collinear spike
     REQUIRE(HasError(ReadGeoJson(R"({"type":"LineString","coordinates":[[1,1],[1,1]]})", Default), "VEC-LINE-DEGENERATE"));
+    // QA 005.4: a repeated consecutive vertex in a ring is reported, kept, and not a self-intersection.
+    const auto Repeat = ReadGeoJson(R"({"type":"Polygon","coordinates":[[[0,0],[10,0],[10,0],[10,10],[0,10],[0,0]]]})", Default);
+    REQUIRE(!Repeat.HasErrors() && HasRule(Repeat, "VEC-DUPLICATE-VERTEX", FGeoImportIssue::ESeverity::Warning) &&
+            Repeat.Features.size() == 1 && Repeat.Features[0].Parts[0].Rings[0].Coords.size() == 6);
+    REQUIRE(HasError(ReadGeoJson(R"({"type":"Polygon","coordinates":[[[0,0],[1,0],[1,0],[0,0]]]})", Default), "VEC-RING-DEGENERATE"));
+    // QA 005.4: the path filter matches whole folders, not text prefixes.
+    {
+        FGeoVectorReadOptions Folder = Default;
+        Folder.PathFilter = "Document/Strecke"; // an unnamed Document is labelled "Document"
+        const auto Filtered = ReadKml("<kml><Document><Folder><name>Strecke</name><Placemark id=\"a\"><Point><coordinates>11,51</coordinates></Point></Placemark>"
+                                      "<Folder><name>Sub</name><Placemark id=\"b\"><Point><coordinates>11,51</coordinates></Point></Placemark></Folder></Folder>"
+                                      "<Folder><name>Strecke2</name><Placemark id=\"c\"><Point><coordinates>11,51</coordinates></Point></Placemark></Folder>"
+                                      "</Document></kml>", Folder);
+        REQUIRE(!Filtered.HasErrors() && Filtered.Features.size() == 2 && Filtered.Features[0].Id == "a" && Filtered.Features[1].Id == "b");
+    }
     REQUIRE(HasError(ReadGeoJson(R"({"type":"Point","coordinates":[1]})", Default), "GEOJSON-POSITION"));
     REQUIRE(HasError(ReadGeoJson(R"({"type":"Curve","coordinates":[1,2]})", Default), "GEOJSON-TYPE"));
     REQUIRE(HasError(ReadGeoJson(R"({"type":"Point","coordinates":[1,2],"coordinates":[3,4]})", Default), "GEOJSON-DUPLICATE-KEY"));

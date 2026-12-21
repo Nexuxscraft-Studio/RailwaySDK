@@ -534,7 +534,11 @@ bool FGeoVectorPersistenceTest::RunTest(const FString&)
 	TestTrue(TEXT("Asset valid"), Source->Validate(Errors));
 	const TArray<FVector> Before = Source->VectorData.Features[0].Parts[0].Rings[0].RouteMeters;
 	const FString SourcePath = Source->GetPathName();
+	const FString ReportFile = FPaths::ProjectSavedDir() / Source->ImportReportKey;
+	TestTrue(TEXT("Report per package path"), Source->ImportReportKey.Contains(Folder.Mid(1)) && Files.FileExists(*ReportFile));
+	Files.Delete(*ReportFile);
 	TestFalse(TEXT("Duplicate import refused"), FGeoVectorImportService::Import(Request, Diagnostics, Error) != nullptr);
+	TestFalse(TEXT("Refused import writes no report"), Files.FileExists(*ReportFile));
 
 	TestEqual(TEXT("Unchanged reimport"), FGeoVectorImportService::Reimport(*Source, nullptr, false, Diagnostics, Error), ERailwayVectorReimport::Unchanged);
 	FRailwayVectorSettings Dense = UtmCsv();
