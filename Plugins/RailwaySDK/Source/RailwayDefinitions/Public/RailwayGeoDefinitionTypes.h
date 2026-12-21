@@ -241,7 +241,7 @@ struct RAILWAYDEFINITIONS_API FRailwayRasterSettings
 
 };
 
-UENUM(BlueprintType)
+UENUM()
 enum class ERailwayVectorFormat : uint8 { Auto, Kml, Kmz, GeoJson, Gpx, Csv };
 
 /** Import options of one vector source (GEO_DATA_IMPORT §4). Stored for deterministic reimport. */
@@ -251,93 +251,93 @@ struct RAILWAYDEFINITIONS_API FRailwayVectorSettings
 	GENERATED_BODY()
 
 	/** Auto detects by content; an explicit value must agree with the content. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(EditAnywhere, Category = "Vector")
 	ERailwayVectorFormat Format = ERailwayVectorFormat::Auto;
 
 	/** Required for CSV and for a confirmed legacy GeoJSON 'crs'. Formats with a fixed CRS reject a different value. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(EditAnywhere, Category = "Vector")
 	FRailwayCrsReference HorizontalCrs;
 
 	/** Vertical CRS of CSV heights or GPX <ele>. Empty: such heights are kept in the source but not used. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(EditAnywhere, Category = "Vector")
 	FRailwayCrsReference VerticalCrs;
 
 	/** Explicitly accept the ETRS89/WGS 84 null transformation (EPSG:1149) with the stated accuracy. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(EditAnywhere, Category = "Vector")
 	bool bAcceptWgs84Etrs89Approximation = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = "Vector", meta = (ClampMin = "0.0"))
 	double ApproximationAccuracyMeters = 1.0;
 
 	/** Accept a legacy GeoJSON 2008 'crs' EPSG member (RFC 7946 forbids it). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(EditAnywhere, Category = "Vector")
 	bool bConfirmLegacyGeoJsonCrs = false;
 
 	/** Drop invalid features or CSV rows with a warning instead of failing. Syntax errors always fail. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(EditAnywhere, Category = "Vector")
 	bool bSkipInvalidFeatures = false;
 
 	/** Keep features whose folder path starts with this prefix. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(EditAnywhere, Category = "Vector")
 	FString PathFilter;
 
 	/** Maximum route-frame segment length after reprojection; 0 disables densification. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = "Vector", meta = (ClampMin = "0.0"))
 	double DensifyStepMeters = 10.0;
 
 	/** Optional quasigeoid grid for ellipsoidal heights (GCG2016 converted by Scripts/Convert-GCG2016.py). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|Heights")
+	UPROPERTY(EditAnywhere, Category = "Vector|Heights")
 	FName GeoidGridDataRoot;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|Heights")
+	UPROPERTY(EditAnywhere, Category = "Vector|Heights")
 	FString GeoidGridRelativePath;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|Heights")
+	UPROPERTY(EditAnywhere, Category = "Vector|Heights")
 	FString GeoidGridSha256;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	FString CsvDelimiter = TEXT(",");
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	FString CsvDecimalSeparator = TEXT(".");
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	bool bCsvHasHeader = true;
 
 	/** Header name or #<1-based index>. Longitude or easting. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	FString CsvXColumn;
 
 	/** Header name or #<1-based index>. Latitude or northing. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	FString CsvYColumn;
 
 	/** Optional height column; empty cells are missing heights, not zero. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	FString CsvZColumn;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	FString CsvIdColumn;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	FString CsvNameColumn;
 
 	/** Rows sharing the id column form one LineString in row order. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vector|CSV")
+	UPROPERTY(EditAnywhere, Category = "Vector|CSV")
 	bool bCsvLinesById = false;
 };
 
-UENUM(BlueprintType)
+UENUM()
 enum class ERailwayVectorGeometryKind : uint8 { Point, MultiPoint, LineString, MultiLineString, Polygon, MultiPolygon, GeometryCollection };
 
-UENUM(BlueprintType)
+UENUM()
 enum class ERailwayVectorPartType : uint8 { Point, LineString, Polygon };
 
 /** Source convention of the third coordinate (same order as Railway::Geo::EVectorHeightMode). */
-UENUM(BlueprintType)
+UENUM()
 enum class ERailwayVectorHeightMode : uint8 { None, Ignored, EllipsoidalWgs84, Egm96, LocalUnspecified, AssignedVerticalCrs };
 
-UENUM(BlueprintType)
+UENUM()
 enum class ERailwayGeoDiagnosticSeverity : uint8 { Info, Warning, Error };
 
 /**
@@ -345,7 +345,7 @@ enum class ERailwayGeoDiagnosticSeverity : uint8 { Info, Warning, Error };
  * Y latitude or northing, Z source height, 0 when absent: see VertexFlags). RouteMeters
  * are route-frame metres (X forward, Y right, Z = H - H0); Z is 0 unless the part has a route height.
  */
-USTRUCT(BlueprintType)
+USTRUCT()
 struct RAILWAYDEFINITIONS_API FRailwayVectorRing
 {
 	GENERATED_BODY()
@@ -354,156 +354,156 @@ struct RAILWAYDEFINITIONS_API FRailwayVectorRing
 	static constexpr uint8 HasSourceHeightFlag = 1;
 	static constexpr uint8 DensifiedFlag = 2;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FVector> SourceCoordinates;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<uint8> VertexFlags;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FVector> RouteMeters;
 
 	/** Empty or one ISO 8601 text per vertex (GPX, gx:Track); empty text = unknown. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FString> Times;
 };
 
-USTRUCT(BlueprintType)
+USTRUCT()
 struct RAILWAYDEFINITIONS_API FRailwayVectorPart
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	ERailwayVectorPartType Type = ERailwayVectorPartType::Point;
 
 	/** Point and LineString: one ring. Polygon: outer ring, then holes. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FRailwayVectorRing> Rings;
 
 	/** RouteMeters.Z holds transformed physical heights in the route vertical CRS. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	bool bHasRouteHeight = false;
 };
 
-USTRUCT(BlueprintType)
+USTRUCT()
 struct RAILWAYDEFINITIONS_API FRailwayVectorAttribute
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString Key;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString Value;
 };
 
 /** Format-independent reference feature. Never authoritative track geometry (GEO-D11). */
-USTRUCT(BlueprintType)
+USTRUCT()
 struct RAILWAYDEFINITIONS_API FRailwayVectorFeature
 {
 	GENERATED_BODY()
 
 	/** Unique within the source; derived from SourceId or the document order. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString FeatureId;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString SourceId;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString Name;
 
 	/** Plain text as written in the file; never rendered as HTML. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString Description;
 
 	/** Document/folder path (KML), section (GPX) or empty. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString Path;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	ERailwayVectorGeometryKind Kind = ERailwayVectorGeometryKind::Point;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	ERailwayVectorHeightMode HeightMode = ERailwayVectorHeightMode::None;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FRailwayVectorPart> Parts;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FRailwayVectorAttribute> Attributes;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FBox RouteBoundsMeters = FBox(ForceInit);
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString SourceLocation;
 };
 
-USTRUCT(BlueprintType)
+USTRUCT()
 struct RAILWAYDEFINITIONS_API FRailwayGeoDiagnostic
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	ERailwayGeoDiagnosticSeverity Severity = ERailwayGeoDiagnosticSeverity::Info;
 
 	/** Stable rule identifier, e.g. KML-NETWORKLINK. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString Rule;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString Message;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString Location;
 };
 
 /** Imported reference geometry of one vector source, already in the route frame of RouteGeo. */
-USTRUCT(BlueprintType)
+USTRUCT()
 struct RAILWAYDEFINITIONS_API FRailwayVectorData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	ERailwayVectorFormat Format = ERailwayVectorFormat::Auto;
 
 	/** GeoDefinition whose route frame RouteMeters refer to. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TSoftObjectPtr<URailwayGeoDefinition> RouteGeo;
 
 	/** Origin group of RouteGeo at import; a mismatch marks the data out of date. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString OriginGroupHash;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString HorizontalTransform;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FString VerticalTransform;
 
 	/** Horizontal operation accuracy in metres; negative = unknown. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	double HorizontalAccuracyMeters = -1.0;
 
 	/** Approximate accuracy class (KML/GPX/GeoJSON or an accepted null datum shift). */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	bool bApproximate = false;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FRailwayVectorFeature> Features;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	FBox RouteBoundsMeters = FBox(ForceInit);
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FRailwayVectorAttribute> Metadata;
 
 	/** KMZ entries that were listed but not imported. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FString> EmbeddedResources;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vector")
+	UPROPERTY(VisibleAnywhere, Category = "Vector")
 	TArray<FRailwayGeoDiagnostic> Diagnostics;
 
 	const FRailwayVectorFeature* FindFeature(const FString& Id) const

@@ -176,7 +176,7 @@ public:
 	int32 ImporterVersion = 0;
 
 	/** VectorReference only: imported reference geometry (Build 005.4). Written by RailwayGeoEditor. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Geo", AdvancedDisplay)
+	UPROPERTY(VisibleAnywhere, Category = "Geo", AdvancedDisplay)
 	FRailwayVectorData VectorData;
 
 #endif

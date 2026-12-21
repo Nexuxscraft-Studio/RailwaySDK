@@ -244,3 +244,25 @@ height straight to a physical frame. HeadingFromGridBearing accepts radians
 at a base-datum point in ETRS89 or WGS84 UTM or DHDN GK 2–5. Add convergence
 once, before storing HeadingRadians. Test availability via Create and inspect
 Status before use. See [policy and resources](THIRD_PARTY_DEPENDENCIES.md).
+
+## 005.4 vector import entry points
+
+Implemented in Build 005.4. All of them are editor-only: `RailwayGeoImport` is UncookedOnly and `RailwayGeoEditor` is Editor.
+See [VECTOR_IMPORT_QUICKSTART](VECTOR_IMPORT_QUICKSTART.md) for the workflow.
+
+| Layer | Entry point | Notes |
+|---|---|---|
+| ImportCore (engine-free, `Railway::Geo`) | `ReadVector(bytes, format, options, inflate)`, `ReadKml/Kmz/GeoJson/Gpx/Csv`, `DetectVectorFormat`, `ValidateVectorDataset`, `FPolylineCorridor` | standard C++, returns `FGeoVectorDataset` with `FGeoImportReport` (status + rule-coded issues); limits in `FGeoVectorReadLimits` |
+| RailwayGeoImport | `ProbeVectorFile(path, settings)` | format, stated/effective CRS, counts, heights, bounds, SHA-256; no transformation |
+| RailwayGeoImport | `ImportVectorFile(path, settings, geo, gridPath)` → `FVectorImportOutput` | CRS via `ICrsTransformer` only; route frame of the GeoDefinition; `Status != Ok` ⇒ empty data plus diagnostics |
+| RailwayGeoImport | `BuildVectorCorridor(data, featureId, halfWidthM, geo, error)` → `FVectorCorridorRegion` | `Contains`, `Intersects(routeBox)`, route bounds, segment quads, geographic envelope in the route 2D CRS |
+| RailwayGeoImport | `HashVectorSettings`, `Sha256OfBytes`, `VectorImporterVersion` | reimport triggers |
+| RailwayGeoEditor | `FGeoVectorImportService::Probe/Import/Reimport/SaveSource/IsOutOfDate/Draw/DrawCorridor/ClearDrawing/MatchingRoutes` | `Import` publishes atomically through `IGeoAssetWriter::CreateGeoSource`; `Reimport` validates a transient copy before a transactional update |
+| RailwayGeoEditor | `URailwayGeoDataSettings::ResolveDataRoot/SetDataRoot/Redacted` | per-user data roots; `-RailwayGeoDataRoot=Key=Path` overrides |
+| RailwayDefinitions | `FRailwayVectorSettings`, `FRailwayVectorData`, `FRailwayVectorFeature/Part/Ring`, `FRailwayGeoDiagnostic`; `URailwayGeoSourceDefinition::VectorData` | data contract; `VectorData` is editor-only data and is only valid for Kind `VectorReference` |
+
+Ring arrays are parallel: `SourceCoordinates` (source axes, X = lon/E), `VertexFlags`
+(`HasSourceHeightFlag`, `DensifiedFlag`), `RouteMeters` (route frame, Z = H − H0 only if
+the part has `bHasRouteHeight`) and optional `Times`. World placement always goes through
+`URailwayGeoSubsystem::RouteToWorldCm` of each anchor. Imported data never moves an
+anchor and never creates track elements (GEO-D11).
