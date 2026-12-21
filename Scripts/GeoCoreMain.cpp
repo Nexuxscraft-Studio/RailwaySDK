@@ -118,6 +118,11 @@ int main(int argc, char** argv)
     assert(std::abs(Frame.Distortion({0,0,0}).Value().PointScale-Ground)<1e-15);
     assert(Frame.FromGeographic({.9,-179*Rad,200}).IsOk());
     assert(!Frame.FromGeographic({.9,165*Rad,200}).IsOk() && !Frame.ToGeographic({1e9,0,0}).IsOk());
+    const FGeoVec3 FarEast{200000*std::sin(.75),200000*std::cos(.75),0};
+    const auto Far = Frame.Distortion(FarEast).Value();
+    const auto FarBack = Frame.FromGeographic(Frame.ToGeographic(FarEast).Value()).Value();
+    assert(std::hypot(FarBack.X-FarEast.X,FarBack.Y-FarEast.Y)<1e-8);
+    std::cout << "200 km grid east, k/K0-1 ppm: " << (Far.PointScale/Ground-1)*1e6 << std::endl;
     Spec.ProjectionScaleFactor = 1.001;
     assert(!FRouteFrame::Create(Spec).IsOk());
     Spec.bHasGeographicReference = false;

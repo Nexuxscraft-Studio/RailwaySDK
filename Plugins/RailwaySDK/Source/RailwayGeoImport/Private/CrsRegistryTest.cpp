@@ -26,6 +26,10 @@ bool FRailwayCrsTest::RunTest(const FString&)
             && Info.Value.Descriptor.Ellipsoid.has_value() && !Info.Value.Descriptor.Wkt2.empty());
     }
     TestTrue(TEXT("Northing first"), Registry->Describe(Ref(TEXT("31468"))).Value.Descriptor.AxisOrder == "north,east");
+    const auto Heading = HeadingFromGridBearing(Registry->Describe(Ref(TEXT("25832"))).Value,
+        {FMath::DegreesToRadians(51.), FMath::DegreesToRadians(10.), 0.}, 0.);
+    TestTrue(TEXT("True heading east of UTM32 meridian"), Heading.Status == EGeoImportStatus::Ok &&
+        Heading.Value > 0.0135 && Heading.Value < 0.0136);
     const auto Feet = Registry->Describe(Ref(TEXT("2263")));
     TestTrue(TEXT("US survey foot"), Feet.Value.AxisToSI.Num() == 2 && FMath::Abs(Feet.Value.AxisToSI[0] - 1200./3937.) < 1e-14);
     TestTrue(TEXT("Normal"), Registry->Describe(Ref(TEXT("7837"))).Value.Descriptor.HeightKind == EHeightKind::Normal);

@@ -1,4 +1,5 @@
 #include "CrsTransformer.h"
+#include "GeoCore/RouteFrame.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
@@ -351,4 +352,31 @@ OperationResult FRegistry::Create(const FRailwayCrsReference&, const FRailwayCrs
 #endif
 }
 TUniquePtr<ICrsTransformer> ICrsTransformer::Make() { return MakeUnique<FRegistry>(); }
+}
+
+namespace Railway::Geo
+{
+FGeoImportResult<double> HeadingFromGridBearing(const FCrsInfo& Projected, const FGeoPoint& Origin,
+                                                double GridBearingRad)
+{
+    const auto& D = Projected.Descriptor;
+    if (D.Authority != "EPSG" || D.Kind != "Projected" || !D.Ellipsoid || !std::isfinite(GridBearingRad))
+        return {EGeoImportStatus::FormatError};
+
+    const int32 Id = FCString::Atoi(*Projected.HorizontalCode);
+    double CentralDeg;
+    if ((Id >= 25828 && Id <= 25838) || (Id >= 32601 && Id <= 32660) || (Id >= 32701 && Id <= 32760))
+        CentralDeg = 6. * (Id % 100) - 183.;
+    else if (Id >= 31466 && Id <= 31469)
+        CentralDeg = 3. * (Id - 31464);
+    else
+        return {EGeoImportStatus::TransformUnavailable};
+
+    // Constant scale and false offsets do not change convergence.
+    const auto Projection = FTransverseMercator::Create(*D.Ellipsoid, 0., FMath::DegreesToRadians(CentralDeg), 1., 0., 0.);
+    if (!Projection.IsOk()) return {EGeoImportStatus::TransformUnavailable};
+    const auto Factors = Projection.Value().Factors(Origin.LatRad, Origin.LonRad);
+    if (!Factors.IsOk()) return {EGeoImportStatus::TransformUnavailable};
+    return {EGeoImportStatus::Ok, GridBearingRad + Factors.Value().ConvergenceRad};
+}
 }

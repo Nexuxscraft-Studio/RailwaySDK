@@ -91,6 +91,28 @@ bool FRailwayGeoPlacementTest::RunTest(const FString&)
 		TestTrue(TEXT("Metre round trip"), Back && FVector::Dist(FVector(Back->X,Back->Y,Back->Z), FVector(P.X,P.Y,P.Z)) <= 5.5e-12);
 	}
 
+		TestFalse(TEXT("Unknown ellipsoid has no geographic frame"), Registry->GetRouteFrame(Id).IsValid());
+	Geo->GeographicCrs.Authority = TEXT("EPSG");
+	Geo->GeographicCrs.Code = TEXT("4258");
+	Geo->VerticalCrs.Authority = TEXT("EPSG");
+	Geo->VerticalCrs.Code = TEXT("7837");
+	Geo->LatitudeDegrees = 51;
+	Geo->LongitudeDegrees = 9;
+	Geo->ElevationMeters = 200;
+	Geo->HeadingRadians = UE_DOUBLE_HALF_PI;
+	if (!TestTrue(TEXT("Register ETRS89"), A->RegisterRoute(Error))) return false;
+	const Railway::Geo::FGeoPoint Input{FMath::DegreesToRadians(51.), FMath::DegreesToRadians(10.), 205};
+	const auto Cm = Registry->GeographicToWorldCm(Id, Input);
+	if (!TestTrue(TEXT("Projected world point"), Cm.IsSet())) return false;
+	const auto BackGeo = Registry->WorldToGeographic(Id, *Cm);
+	if (!TestTrue(TEXT("Inverse world point"), BackGeo.IsSet())) return false;
+	TestTrue(TEXT("Geographic round trip"), FMath::Abs(BackGeo->Geographic.LatRad - Input.LatRad) < 1.e-13 &&
+		FMath::Abs(BackGeo->Geographic.LonRad - Input.LonRad) < 1.e-13 &&
+		FMath::Abs(BackGeo->Geographic.HeightM - Input.HeightM) < 1.e-8);
+	TestTrue(TEXT("Physical height in centimetres"), FMath::Abs(Cm->Z - 576) < 1.e-8);
+	TestTrue(TEXT("Grid north"), BackGeo->GridNorthWorld.Equals(-A->GetActorRightVector(), 1.e-12));
+	TestTrue(TEXT("True north west of grid north"), FVector::DotProduct(BackGeo->TrueNorthWorld, A->GetActorForwardVector()) < 0);
+	TestFalse(TEXT("Other anchor snapshot unaffected"), Registry->GetRouteFrame(Second->DefinitionId).IsValid());
 	const FTransform Local(FVector(100, 0, 0));
 	FTransform Block = Local * A->GetActorTransform();
 	TestTrue(TEXT("Expected placement"), Registry->ValidatePlacement(Id, Block, Local, Error));

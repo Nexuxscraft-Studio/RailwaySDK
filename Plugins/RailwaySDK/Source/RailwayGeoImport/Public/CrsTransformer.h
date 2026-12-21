@@ -51,3 +51,11 @@ public:
         const FCrsOperationPolicy& Policy = {}) const = 0;
 };
 }
+
+// Geographic input uses the base datum of the projected CRS, in radians.
+// Only conformal transverse Mercator grids explicitly recognized here are accepted.
+namespace Railway::Geo
+{
+RAILWAYGEOIMPORT_API FGeoImportResult<double> HeadingFromGridBearing(
+    const FCrsInfo& Projected, const FGeoPoint& Origin, double GridBearingRad);
+}
