@@ -54,4 +54,4 @@ Use: optional interop and as a convenient, Epic-redistributed PROJ build for the
 
 ## 6. World Partition
 
-Generated landscape blocks use World Partition streaming proxies of 4 × 4 components = one 1020 m L0 tile (GEO-D22). Non-landscape terrain chunks (far bands) are spatially loaded actors or runtime-generated components owned by the terrain streamer. Data layers may separate "generated terrain" from authored content.
+Generated landscape blocks use World Partition streaming proxies of a configurable number of components (4 × 4 components of 255 quads = 1020 m). Blocks lie on the route-origin lattice (GEO-D25), which is separate from the data tile grid (GEO-D22). Non-landscape terrain chunks (far bands) are spatially loaded actors or runtime-generated components owned by the terrain streamer. Data layers may separate "generated terrain" from authored content.

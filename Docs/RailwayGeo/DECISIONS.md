@@ -27,7 +27,8 @@ Status legend (same as RailwayRendering): **Proposed binding** — implemented a
 | GEO-D19 | Sample convention | Proposed binding | explicit PixelIsArea/PixelIsPoint handling, logged; misread is a test failure | 005.5 |
 | GEO-D20 | Determinism | Proposed binding | fixed-order reductions, no time-dependent ordering; same-platform reproducible; cross-platform tolerances per quantity (≤ 1e-7 m geographic/ECEF, ≤ 1e-8 m route XY); no bitwise promise | all |
 | GEO-D21 | Route placement | Approved (GEO-O17) | one rigid `RouteToWorld` per route shared by RailwayTrack, RailwayRendering and RailwayGeo; validator in RailwayGeoEditor; no offset in GeoDefinition | 005.2 |
-| GEO-D22 | Tile edge | Proposed binding | 1020 m × 4^L (L0 = 4 × 255 quads at 1 m), aligned with Landscape components and WP proxies | 005.5 |
+| GEO-D22 | Data tile edge | Proposed binding, harmonized 005.7 | 1020 m × 4^L (L0 = 4 × 255 quads at 1 m) for imported data tiles. The data tile grid and the Landscape block lattice are separate concepts (GEO-D25); Landscape components are not required to align with data tiles | 005.5 |
+| GEO-D25 | Landscape block lattice | Approved (owner, O-507-6) | Landscape blocks and components lie on a lattice anchored permanently at the route origin (block 0,0 starts at route 0,0), independent of the import extent and of the data tile grid | 005.7 |
 | GEO-D23 | Track corridor conformance | Recommendation | generated conformance edit layer under the trackbed footprint; no RailwayRendering change | 005.7 |
 | GEO-D24 | Seam identity | Proposed binding | border samples written once (data-level identity); queries use one owning tile | 005.5 |
 
@@ -88,3 +89,24 @@ them changes an approved owner decision.
   KML absolute altitudes, and whether WGS 84 ↔ ETRS89 at 1 m should stay an
   explicit per-import acceptance.
 
+## Build 005.7 owner decisions
+
+Build 005.7 received a provisional GO WITH CONDITIONS from the owner (2026-12-22).
+
+- **O-507-6 → GEO-D25:** the Landscape block lattice is permanently anchored at
+  the route origin. The import tile grid (GEO-D22) and the block lattice are
+  separate concepts.
+- **O-507-1:** the trackbed footprint exporter is integrated later in
+  RailwayTrack/RailwayRendering. 005.7 reads the versioned JSON format.
+- **O-507-2:** visible block borders and normal/LOD transitions are
+  investigated in Build 005.8.
+- **O-507-3:** official neighbouring DGM1 tiles are tested in the Real Route
+  Validation (005.10), with the data kept outside the repository (GEO-O10).
+- **O-507-4:** HLOD and Nanite for generated landscapes are deferred.
+- **O-507-5:** data edges can be clipped to fully valid, technically supported
+  Landscape areas, with preview and warning, without invented heights and
+  without silent data loss. Implemented in 005.7 as the NoData policy
+  `ClipToValidData`.
+- Missing NoData visibility holes and component trimming are documented
+  technical limitations (TERRAIN_GENERATION §6).
+- Cook/package validation of a generated World Partition map moves to 005.8.

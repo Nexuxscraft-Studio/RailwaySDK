@@ -91,6 +91,9 @@ struct FLandscapeWindow
 		{
 			Message += TEXT("In-place regeneration keeps manual artist edit layers. ");
 		}
+		if (Context.Plan.ClippedComponents || Context.Plan.SkippedIncompleteBlocks || Context.Plan.UncoveredValid)
+			Message += FString::Printf(TEXT("Data edges: %d components clipped, %d incomplete blocks skipped, %lld valid height samples will not be covered. "),
+				Context.Plan.ClippedComponents, Context.Plan.SkippedIncompleteBlocks, Context.Plan.UncoveredValid);
 		if (!Context.Untouched.IsEmpty())
 			Message += FString::Printf(TEXT("%d block(s) of the route outside this region stay untouched. "), Context.Untouched.Num());
 		Message += TEXT("Continue?");

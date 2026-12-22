@@ -13,7 +13,8 @@ enum class ELandscapeNoDataPolicy : std::uint8_t
 {
     Refuse,               // default: any missing vertex in a used block fails the plan
     SkipIncompleteBlocks, // blocks with a missing vertex are not generated
-    FillFlagged           // explicit nearest-valid fill, counted and reported per block
+    FillFlagged,          // explicit nearest-valid fill, counted and reported per block
+    ClipToValidData       // shrink each block to its largest rectangle of complete components; losses reported
 };
 
 struct FLandscapeLayoutSpec
@@ -41,6 +42,9 @@ struct FLandscapeBlockPlan
     double MinZ = 0, MaxZ = 0;   // over written (valid or filled) vertices
     bool bSkipped = false;
     FGeoVec2 MinRouteM{};
+    // ClipToValidData: components removed from the planned block (0 when unclipped).
+    int ClippedComponents = 0;
+    int PlannedComponentsX = 0, PlannedComponentsY = 0;
 };
 
 struct FLandscapeZPolicy
@@ -60,6 +64,10 @@ struct FLandscapePlan
     std::vector<FLandscapeBlockPlan> Blocks; // sorted by (By, Bx)
     int UsedBlocks = 0, UsedComponents = 0;
     std::int64_t Vertices = 0, Valid = 0, Missing = 0, Filled = 0;
+    // Valid source samples inside the planned blocks that no generated block covers
+    // (skipped or clipped away). Reported as a warning, never dropped silently.
+    std::int64_t UncoveredValid = 0;
+    int ClippedComponents = 0, SkippedIncompleteBlocks = 0;
     bool bHasZ = false;
     double MinZ = 0, MaxZ = 0;
     // Union vertex rectangle of all used blocks; Heights/Flags hold the values written.

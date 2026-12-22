@@ -229,8 +229,75 @@ bool PlanLandscape(const FRasterGrid& G, const FLandscapeRegion& Region, const F
             + " incomplete components). Narrow the region, skip incomplete blocks or explicitly fill and flag them";
         return false;
     }
+    // Valid samples of the planned blocks, to report what skipping or clipping leaves uncovered.
+    auto CoveredMask = [&]()
+    {
+        std::vector<std::uint8_t> Covered(N,0);
+        for (const auto& B : P.Blocks)
+        {
+            if (B.bSkipped) continue;
+            for (int J=0; J<B.VerticesY; ++J)
+            for (int I=0; I<B.VerticesX; ++I)
+                Covered[std::size_t(B.J0+J-P.UnionJ0)*P.UnionWidth+(B.I0+I-P.UnionI0)] = 1;
+        }
+        return Covered;
+    };
+    const std::vector<std::uint8_t> PlannedCover = CoveredMask();
+    for (auto& B : P.Blocks) { B.PlannedComponentsX = B.ComponentsX; B.PlannedComponentsY = B.ComponentsY; }
     if (Policy==ELandscapeNoDataPolicy::SkipIncompleteBlocks)
-        for (auto& B : P.Blocks) if (B.Missing) B.bSkipped = true;
+        for (auto& B : P.Blocks) if (!B.bSkipped && B.Missing) { B.bSkipped = true; ++P.SkippedIncompleteBlocks; }
+    if (Policy==ELandscapeNoDataPolicy::ClipToValidData)
+    {
+        // Landscape actors are rectangles of components: keep the largest rectangle of complete
+        // components per block (deterministic: first maximum in scan order). No height is invented.
+        for (auto& B : P.Blocks)
+        {
+            if (B.bSkipped || !B.Missing) continue;
+            const int W = B.ComponentsX, H = B.ComponentsY;
+            std::vector<std::uint8_t> Complete(std::size_t(W)*H,0);
+            for (int CY=0; CY<H; ++CY)
+            for (int CX=0; CX<W; ++CX)
+            {
+                bool Ok = true;
+                for (int J=0; J<=CQ && Ok; ++J)
+                for (int I=0; I<=CQ && Ok; ++I)
+                    Ok = P.FlagAt(B.I0+CX*CQ+I,B.J0+CY*CQ+J)!=0;
+                Complete[std::size_t(CY)*W+CX] = Ok;
+            }
+            // Prefix sums for O(1) rectangle checks.
+            std::vector<int> Sum(std::size_t(W+1)*(H+1),0);
+            for (int Y=0; Y<H; ++Y)
+            for (int X=0; X<W; ++X)
+                Sum[std::size_t(Y+1)*(W+1)+X+1] = Complete[std::size_t(Y)*W+X]+Sum[std::size_t(Y)*(W+1)+X+1]
+                    +Sum[std::size_t(Y+1)*(W+1)+X]-Sum[std::size_t(Y)*(W+1)+X];
+            auto Count = [&](int X0, int Y0, int X1, int Y1)
+            {
+                return Sum[std::size_t(Y1)*(W+1)+X1]-Sum[std::size_t(Y0)*(W+1)+X1]-Sum[std::size_t(Y1)*(W+1)+X0]+Sum[std::size_t(Y0)*(W+1)+X0];
+            };
+            int Best = 0, BX0 = 0, BY0 = 0, BW = 0, BH = 0;
+            for (int Y0=0; Y0<H; ++Y0)
+            for (int X0=0; X0<W; ++X0)
+            for (int Y1=Y0+1; Y1<=H; ++Y1)
+            for (int X1=X0+1; X1<=W; ++X1)
+            {
+                const int Area = (X1-X0)*(Y1-Y0);
+                if (Area>Best && Count(X0,Y0,X1,Y1)==Area) { Best = Area; BX0 = X0; BY0 = Y0; BW = X1-X0; BH = Y1-Y0; }
+            }
+            B.ClippedComponents = W*H-Best;
+            P.ClippedComponents += B.ClippedComponents;
+            if (!Best) { B.bSkipped = true; continue; }
+            B.I0 += BX0*CQ; B.J0 += BY0*CQ;
+            B.ComponentsX = BW; B.ComponentsY = BH;
+            B.VerticesX = BW*CQ+1; B.VerticesY = BH*CQ+1;
+            B.MinRouteM = P.VertexRouteM(B.I0,B.J0);
+            CountBlock(B);
+        }
+    }
+    if (Policy==ELandscapeNoDataPolicy::SkipIncompleteBlocks || Policy==ELandscapeNoDataPolicy::ClipToValidData)
+    {
+        const std::vector<std::uint8_t> Cover = CoveredMask();
+        for (std::size_t K=0; K<N; ++K) P.UncoveredValid += PlannedCover[K] && !Cover[K] && P.Flags[K]==1;
+    }
     if (Policy==ELandscapeNoDataPolicy::FillFlagged && Missing)
     {
         // Deterministic multi-source breadth-first nearest-valid extension in index order.

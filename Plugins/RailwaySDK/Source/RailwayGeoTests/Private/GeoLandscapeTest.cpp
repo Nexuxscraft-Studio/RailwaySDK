@@ -118,6 +118,35 @@ bool FRailwayLandscapePlanTest::RunTest(const FString&)
 	TestTrue(TEXT("Deterministic fill"), Fill.Heights == Fill2.Heights && Fill.Flags == Fill2.Flags);
 	TestTrue(TEXT("Fill from nearest valid sample"), Fill.FlagAt(104, 69) == 2 && Fill.HeightAt(104, 69) == G.Values[69 * 129 + 103]);
 
+	{
+		// ClipToValidData (owner decision 005.7): the hole (x 40..50, y 0..10) makes the lower row of
+		// block 1,0 (x 30..60, y 0..30) incomplete, and through the shared vertex row y 0 also the upper
+		// row of block 1,-1 (y -30..0). Each keeps its other row of two components.
+		FLandscapeRegion ClipRegion;
+		ClipRegion.RouteBox = {{-60, -60}, {50, 25}};
+		FLandscapePlan Clip, Clip2;
+		TestFalse(TEXT("Same region refused by default"), PlanLandscape(G, ClipRegion, L, ELandscapeNoDataPolicy::Refuse, 0, Clip, Why));
+		TestTrue(TEXT("Clip to valid data"), PlanLandscape(G, ClipRegion, L, ELandscapeNoDataPolicy::ClipToValidData, 0, Clip, Why)
+			&& PlanLandscape(G, ClipRegion, L, ELandscapeNoDataPolicy::ClipToValidData, 0, Clip2, Why));
+		TestEqual(TEXT("Clipped plan has no missing or filled height"), Clip.Missing + Clip.Filled, int64(0));
+		TestEqual(TEXT("Four components clipped"), Clip.ClippedComponents, 4);
+		const FLandscapeBlockPlan *B10 = nullptr, *B1m = nullptr;
+		for (const auto& B : Clip.Blocks)
+		{
+			if (B.Bx == 1 && B.By == 0) B10 = &B;
+			if (B.Bx == 1 && B.By == -1) B1m = &B;
+		}
+		TestTrue(TEXT("Block 1,0 clipped to its complete upper row"), B10 && !B10->bSkipped && B10->ComponentsX == 2 && B10->ComponentsY == 1
+			&& B10->MinRouteM.X == 30.0 && B10->MinRouteM.Y == 15.0 && B10->Missing == 0);
+		TestTrue(TEXT("Block 1,-1 clipped to its complete lower row"), B1m && !B1m->bSkipped && B1m->ComponentsY == 1 && B1m->MinRouteM.Y == -30.0);
+		// x 31..60, y -14..14 lose coverage (x 30, y -15 and y 15 stay covered), minus the 11 x 11 hole cells.
+		TestEqual(TEXT("Uncovered valid samples reported"), Clip.UncoveredValid, int64(30 * 29 - 121));
+		TestTrue(TEXT("Deterministic clip"), Clip.Heights == Clip2.Heights && Clip.UncoveredValid == Clip2.UncoveredValid);
+		FLandscapePlan Skip2;
+		TestTrue(TEXT("Skip reports uncovered samples too"), PlanLandscape(G, ClipRegion, L, ELandscapeNoDataPolicy::SkipIncompleteBlocks, 0, Skip2, Why)
+			&& Skip2.SkippedIncompleteBlocks == 2 && Skip2.UncoveredValid > Clip.UncoveredValid);
+	}
+
 	Region.RouteBox = {{40, 40}, {80, 80}};
 	TestFalse(TEXT("Vertices outside the grid are missing"), PlanLandscape(G, Region, L, ELandscapeNoDataPolicy::Refuse, 0, P, Why));
 	Region.RouteBox = {{-60, -60}, {25, 25}};

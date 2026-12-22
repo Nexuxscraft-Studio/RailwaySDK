@@ -810,6 +810,15 @@ bool FGernrodeLandscapeTest::RunTest(const FString&)
     // The rotated 256 m tile does not cover a 310 m route square (-155..155 m on the lattice): refused.
     TestFalse(TEXT("Real data NoData refused"),FRailwayLandscapeGenerator::Analyze(Q,World,Context,Report));
     AddInfo(TEXT("Expected refusal: ")+Report);
+    // Owner decision 005.7: the same region can be clipped to complete components, with a warning.
+    Q.NoData=ERailwayLandscapeNoData::ClipToValidData;
+    if (TestTrue(TEXT("Clip to valid data on real tile"),FRailwayLandscapeGenerator::Analyze(Q,World,Context,Report)))
+    {
+        AddInfo(TEXT("Clip preview: ")+Report);
+        TestTrue(TEXT("Clipped real-data plan has no missing height"),Context.Plan.Missing==0 && Context.Plan.Filled==0);
+        TestTrue(TEXT("Clip warning shown"),Context.Plan.ClippedComponents>0 && Report.Contains(TEXT("Warning:")));
+    }
+    Q.NoData=ERailwayLandscapeNoData::Refuse;
     TestTrue(TEXT("No landscape after refusal"),FRailwayLandscapeGenerator::FindBlocks(World,FName(TEXT("GernrodeRoute507"))).IsEmpty());
     // Component lattice from the route origin (31 m components): -62..93 m, inside the rotated tile.
     Q.MinRouteMeters={-60,-60}; Q.MaxRouteMeters={80,80};

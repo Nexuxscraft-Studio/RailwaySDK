@@ -52,11 +52,19 @@ Tools > Railway > Generate Landscape from Terrain...
 Landscape vertices always carry a height, so missing data is never silently
 replaced. *Refuse* (default) stops with the number of missing vertices and the
 first affected block. *SkipIncompleteBlocks* leaves out every block with a
-missing vertex. *FillFlagged* fills from the nearest valid sample (deterministic)
+missing vertex. *ClipToValidData* shrinks each affected block to its largest
+rectangle of components with complete data, typically at the edges of the
+data. *Analyze* previews the kept components per block. It also warns how
+many components are clipped and how many valid height samples of the
+region the landscape will not cover; the Generate confirmation repeats
+this. No height is invented. *FillFlagged* fills from the nearest valid sample (deterministic)
 and records the filled count per block on its `RailwayGeoTerrainBlock`
-component. Components outside a corridor cannot be deleted individually in
-UE 5.9 (the deletion routine is private to the Landscape editor mode); use
-smaller blocks or a tighter region.
+component.
+
+Technical limitations: components cannot be deleted individually in UE 5.9
+(the deletion routine is private to the Landscape editor mode), and NoData
+visibility holes are not implemented. Use smaller blocks, a tighter region
+or *ClipToValidData*.
 
 ## Edit layers and regeneration
 

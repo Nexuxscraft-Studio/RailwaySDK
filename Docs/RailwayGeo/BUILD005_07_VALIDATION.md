@@ -39,7 +39,7 @@ shared `URailwayTerrainDataAsset` and adds no point-cloud dependency.
 | `Railway.Geo.Landscape.Gernrode` | D3D12, `-GernrodeLandscape=<tif>` | Success (see below) |
 | `Railway.Geo.Landscape.BlockPerformance` | D3D12, `-RailwayLandscapePerf` | Success, GEO-PB-07 measured |
 | Full regression `Railway.` | NullRHI, `-RasterSlateTest -GernrodeTest=<tif>` | 87/87 Success (final code) |
-| GUI editor test | Real editor, D3D12, screenshots | Done on the first implementation (see below) |
+| GUI editor test | Real editor, D3D12, screenshots | Done with the final code (see below) |
 
 Opt-in tests create and save disposable packages under /Game. Run them only
 in a disposable project copy:
@@ -136,22 +136,38 @@ Win64 Shipping succeeded on the first implementation. After the QA fixes,
 Shipping rebuild on the final code succeeded as well. A cooked/packaged
 map with a generated landscape was NOT RUN.
 
+### GUI editor test, final code (2026-12-22)
+
+Real editor (D3D12) on the Gernrode map, driven through the Slate window,
+with the final QA-corrected code including `ClipToValidData`.
+
+- Region ±150 m, 31 quads, 2 components per block, headroom 50 m, NoData
+  *Clip to Valid Data*.
+- *Analyze* listed every clipped block (planned and kept components) and
+  warned: 52 components clipped, 18369 valid height samples not covered.
+  These are the same figures as the automated test. Mode: layout change.
+- *Generate* with *Confirm Layout Change*: the dialog listed the 3 changed and
+  9 new blocks and repeated the data-edge warning. Generation replaced the
+  blocks, resampled 16 artist layers and reported the lost weightmaps,
+  splines and foliage per old block.
+- The viewport shows the clipped staircase outline at the data edges. Lights
+  were added only temporarily for the screenshot and not saved.
+
+![Analyze with clip preview](Build005_07/analyze_clip_final.jpg)
+![Generate confirmation](Build005_07/generate_dialog_final.jpg)
+![Clipped Gernrode landscape](Build005_07/gernrode_clipped_final.jpg)
+
 ### GUI editor test (first implementation, commit 7e19e90)
 
-Real editor on the GPU with the saved Gernrode map. Analyze showed the
-in-place mode, a GUI Generate regenerated 9 blocks in place in 0.08 s with
-artist layers kept, *Query Z* reported height field 210.2500 m NHN and
-landscape collision 210.2492 m NHN (−0.08 cm) on a streaming proxy, and
-*Save Level* saved the level and external actor packages. Screenshots in
-[Build005_07](Build005_07/): analysis window, Query Z, overview, close-up,
-wireframe/LOD. These were taken before the QA fixes. The route lattice has
-since moved the block borders. The workflow and window are unchanged except
-that the Generate dialog now lists layout changes and untouched blocks. The
-automated Gernrode run above repeats the numeric checks with the final code.
-
-The wireframe shows different LODs per block and faint lines at block
-borders. Separate `ALandscape` actors share neither normals nor LOD
-transitions. See limitations.
+Before the QA fixes: Analyze showed the in-place mode, and a GUI Generate
+regenerated 9 blocks in place in 0.08 s with artist layers kept. *Query Z*
+reported height field 210.2500 m NHN and landscape collision 210.2492 m NHN
+(−0.08 cm) on a streaming proxy. *Save Level* saved the level and external
+actor packages. Older screenshots in [Build005_07](Build005_07/): analysis
+window, Query Z, overview, close-up, wireframe/LOD. The wireframe shows
+different LODs per block and faint lines at block borders: separate
+`ALandscape` actors share neither normals nor LOD transitions (investigated
+in 005.8).
 
 ## Requirement coverage
 
@@ -169,42 +185,70 @@ transitions. See limitations.
 | Editor workflow with preview data | Implemented, GUI tested |
 | Development Editor and Shipping builds | Built |
 
+## Owner decision (2026-12-22)
+
+Provisional **GO WITH CONDITIONS**. Decisions (recorded in
+[DECISIONS.md](DECISIONS.md), GEO-D25):
+
+| ID | Decision | Status |
+|---|---|---|
+| O-507-6 | Block lattice permanently anchored at the route origin; data tile grid (GEO-D22) and block lattice are separate concepts | Implemented; GEO-D22 harmonized, GEO-D25 added |
+| O-507-1 | Trackbed footprint exporter later in RailwayTrack/RailwayRendering | Deferred; 005.7 reads the JSON format |
+| O-507-2 | Visible block borders and normal/LOD transitions | Investigated in 005.8 |
+| O-507-3 | Official neighbouring DGM1 tiles | Tested in the Real Route Validation (005.10) |
+| O-507-4 | HLOD and Nanite | Deferred |
+| O-507-5 | Clip data edges to fully valid, supported Landscape areas, with preview and warning, no invented heights, no silent loss | Implemented as `ClipToValidData` (below) |
+| — | Missing NoData visibility holes and component trimming | Documented technical limitations |
+| — | Cook/package of a generated World Partition map | Moved to 005.8 |
+
+### ClipToValidData
+
+New NoData policy. Landscape actors are rectangles of components, so
+each block with missing data shrinks to its largest rectangle of components
+whose vertices all hold source heights. The rule is deterministic: the first
+maximum in scan order wins. Blocks without a complete component are left
+out.
+
+- **Preview:** for each clipped block, *Analyze* lists the planned and kept
+  component count. It also warns with the total of clipped components,
+  skipped blocks, and valid height samples of the region that the
+  landscape will not cover.
+- **Warning:** the Generate confirmation and the result report repeat
+  these figures. `SkipIncompleteBlocks` now reports uncovered samples too.
+- **Heights:** no height is invented. Clipped plans contain neither missing
+  nor filled vertices.
+
+Tests:
+
+- `Railway.Geo.Landscape.Plan`: with the synthetic hole, the region that
+  Refuse rejects is clipped in two blocks to one component row each. That
+  is 4 components removed and 749 uncovered valid samples, both computed by
+  hand. The result is deterministic.
+- `Railway.Geo.Landscape.Gernrode` (D3D12, real tile): the ±150 m region
+  that Refuse rejects is clipped. The analysis has no missing height and
+  warns about 52 clipped components and 18369 valid samples not covered.
+
 ## Known limitations and deferred items
 
 - **Block border shading:** each block is its own `ALandscape`; normals and
-  LOD do not blend across block borders. Heights match exactly. Mitigations
-  (larger blocks, LOD settings, landscape regions) are an owner decision.
-- **No component trimming:** UE 5.9 keeps the component deletion routine
-  private to the Landscape editor mode. Corridor and NoData handling works
-  per block.
-- **Refuse at data edges:** a region whose edge components reach past the
-  data is refused by default (QA finding 8). Choose a region inside the
-  data, SkipIncompleteBlocks or FillFlagged.
-- **Visibility-hole NoData option** (TERRAIN_GENERATION §6 item 4): not
-  implemented.
+  LOD do not blend across block borders. Heights match exactly. Investigated
+  in 005.8 (owner decision).
+- **Technical limitation: no component trimming.** UE 5.9 keeps the
+  component deletion routine private to the Landscape editor mode.
+  Corridor handling skips whole blocks; `ClipToValidData` shrinks blocks to
+  rectangles.
+- **Technical limitation: no NoData visibility holes**
+  (TERRAIN_GENERATION §6 item 4).
+- **Data edges:** Refuse stays the default. `ClipToValidData` clips to
+  complete components with preview and warning.
 - **16 components per axis** in World Partition is assumed, matching the
   default `WorldPartitionRegionSize`.
-- **Trackbed footprint exporter:** 005.7 reads a versioned JSON file. An
-  exporter from RailwayTrack is not part of this build.
+- **Trackbed footprint exporter:** 005.7 reads a versioned JSON file. The
+  exporter follows later in RailwayTrack/RailwayRendering (owner decision).
 - **Merged range with artist edits:** generated + conformance is checked;
   artist sculpting made later is not.
-- **HLOD/Nanite for landscapes, cook/package of a generated map,
-  DataValidation commandlet on generated maps:** NOT RUN.
+- **HLOD/Nanite:** deferred by the owner, NOT RUN.
+- **Cook/package of a generated World Partition map:** NOT RUN, moved to
+  005.8 by the owner. DataValidation commandlet on generated maps: NOT RUN.
 - **Fault injection** exists for block creation failure only, not for
   restore or delete failures during a layout change.
-
-## Open owner decisions
-
-- O-507-1: who hosts the trackbed footprint exporter (RailwayTrack or
-  RailwayGeoEditor).
-- O-507-2: mitigation for block border normals/LOD.
-- O-507-3: download of neighbouring official DGM1 tiles for a multi-tile
-  practical test (licence dl-de/by-2-0, kept outside the repository).
-- O-507-4: HLOD/Nanite policy for generated landscapes (with 005.8).
-- O-507-5: clamping regions to whole components inside the data instead of
-  refusing at data edges.
-- O-507-6: block lattice. GEO-D22 asked for blocks aligned to the 1020 m L0
-  tiles. 005.5 grids start at the floored import extent, so that alignment
-  would make block keys depend on which tiles were imported (QA finding 1).
-  005.7 anchors the lattice at the route origin instead. Please confirm, or
-  decide to anchor the L0 tiles at the route origin too (a 005.5/005.8 change).

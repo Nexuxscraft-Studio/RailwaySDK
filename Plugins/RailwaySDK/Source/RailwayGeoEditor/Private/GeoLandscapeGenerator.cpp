@@ -48,6 +48,7 @@ static FName PolicyName(ELandscapeNoDataPolicy Policy)
 	{
 	case ELandscapeNoDataPolicy::SkipIncompleteBlocks: return TEXT("SkipIncompleteBlocks");
 	case ELandscapeNoDataPolicy::FillFlagged: return TEXT("FillFlagged");
+	case ELandscapeNoDataPolicy::ClipToValidData: return TEXT("ClipToValidData");
 	default: return TEXT("Refuse");
 	}
 }
@@ -231,12 +232,18 @@ static FString Format(const FRailwayLandscapeContext& C)
 		P.Layout.QuadsPerSection, P.Layout.SectionsPerComponent, P.UsedBlocks, int32(P.Blocks.size()), P.UsedComponents, P.Vertices);
 	for (const auto& B : P.Blocks)
 	{
-		R += FString::Printf(TEXT("  Block %d,%d: %s %d x %d components, min (%.3f, %.3f) m, missing %lld, filled %lld, incomplete components %d\n"),
+		R += FString::Printf(TEXT("  Block %d,%d: %s %d x %d components, min (%.3f, %.3f) m, missing %lld, filled %lld, incomplete components %d"),
 			B.Bx, B.By, B.bSkipped ? TEXT("skipped") : TEXT("generate"), B.ComponentsX, B.ComponentsY, B.MinRouteM.X, B.MinRouteM.Y,
 			B.Missing, B.Filled, B.IncompleteComponents);
+		if (B.ClippedComponents)
+			R += FString::Printf(TEXT(", clipped from %d x %d (%d components removed)"), B.PlannedComponentsX, B.PlannedComponentsY, B.ClippedComponents);
+		R += TEXT("\n");
 	}
 	R += FString::Printf(TEXT("Missing heights in used blocks %lld, explicitly filled %lld (policy %s)\n"), P.Missing, P.Filled,
 		*PolicyName(P.Policy).ToString());
+	if (P.ClippedComponents || P.SkippedIncompleteBlocks || P.UncoveredValid)
+		R += FString::Printf(TEXT("Warning: %d components clipped and %d incomplete blocks skipped at data edges; %lld valid height samples of the region are not covered by the landscape\n"),
+			P.ClippedComponents, P.SkippedIncompleteBlocks, P.UncoveredValid);
 	R += FString::Printf(TEXT("Seam group Location.Z %.4f m route, Scale.Z %.6g, step %.5f cm, max quantization error %.5f cm, range +-%.2f m\n"),
 		P.Z.LocationZM, P.Z.ScaleZ, P.Z.StepCm(), P.Z.StepCm() / 2, P.Z.HalfRangeM());
 	R += FString::Printf(TEXT("Estimated memory: resident %.1f MiB, peak during generation %.1f MiB\n"),
@@ -735,6 +742,9 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 	Report += FString::Printf(TEXT("Generated %d block(s) in %.2f s. %s\n"), Out.Blocks.Num(), FPlatformTime::Seconds() - StartTime,
 		C.Mode == ERailwayLandscapeMode::InPlace ? TEXT("Artist layers kept.") : TEXT(""));
 	if (!C.Untouched.IsEmpty()) Report += FString::Printf(TEXT("%d block(s) of the route outside this region were left untouched.\n"), C.Untouched.Num());
+	if (C.Plan.ClippedComponents || C.Plan.SkippedIncompleteBlocks || C.Plan.UncoveredValid)
+		Report += FString::Printf(TEXT("Warning: %d components clipped, %d incomplete blocks skipped, %lld valid height samples not covered.\n"),
+			C.Plan.ClippedComponents, C.Plan.SkippedIncompleteBlocks, C.Plan.UncoveredValid);
 	if (Out.RestoredArtistLayers) Report += FString::Printf(TEXT("Resampled %d artist layer(s).\n"), Out.RestoredArtistLayers);
 	for (const auto& Loss : Out.Losses) Report += TEXT("Loss: ") + Loss + TEXT("\n");
 	Report += TEXT("Undo history was cleared. Save the level to persist the landscape.\n");

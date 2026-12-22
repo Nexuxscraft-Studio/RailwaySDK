@@ -32,7 +32,9 @@ enum class ERailwayLandscapeNoData : uint8
 	/** Leave out every block that lacks a height. */
 	SkipIncompleteBlocks,
 	/** Explicitly fill missing heights from the nearest valid sample; filled vertices are counted and reported. */
-	FillFlagged
+	FillFlagged,
+	/** Shrink each block to its largest rectangle of components with complete data; removed components and uncovered samples are previewed and reported. */
+	ClipToValidData
 };
 
 /** Inputs of Tools > Railway > Generate Landscape from Terrain (Build 005.7). */
