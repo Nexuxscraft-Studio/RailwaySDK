@@ -513,3 +513,14 @@ and bounded-memory streaming are open. See [validation](Docs/RailwayGeo/BUILD005
 [review](Docs/RailwayGeo/REVIEWS/BUILD005_04_REVIEW.md) and
 [quickstart](Docs/RailwayGeo/VECTOR_IMPORT_QUICKSTART.md).
 
+
+## Build 005.5 — RailwayGeo raster import (review pending)
+
+2026-12-22, feature/build005-05-raster-import, implementation ae21892 on 04c6e12.
+ASC, XYZ and GeoTIFF, route mosaic resampling, corridor masks, L0 terrain
+manifest, native height snapshots and editor workflow. Development Editor
+and Win64 Shipping built. Automation 83/83 including Gernrode DGM1, Python
+47/47, DataValidation and targeted NewMap package passed. Review overlap
+semantics, trusted TIFF limitation and editor redistribution before sign-off.
+See [validation and gaps](Docs/RailwayGeo/BUILD005_05_VALIDATION.md)
+and [editor instructions](Docs/RailwayGeo/RASTER_IMPORT.md).
