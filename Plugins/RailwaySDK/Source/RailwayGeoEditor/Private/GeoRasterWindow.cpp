@@ -676,6 +676,7 @@ bool FRasterAssetRoundTrip::RunTest(const FString&)
 #include "GeoUnreal/RailwayRouteAnchor.h"
 #include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
 #include "Landscape.h"
+#include "Misc/App.h"
 #include "LevelEditorSubsystem.h"
 #include "Editor.h"
 
@@ -801,16 +802,16 @@ bool FGernrodeLandscapeTest::RunTest(const FString&)
     Q.Anchor=Anchor;
     Q.TerrainData=Output;
     Q.Region=ERailwayLandscapeRegion::RouteBounds;
-    Q.MinRouteMeters={-90,-90}; Q.MaxRouteMeters={90,90};
+    Q.MinRouteMeters={-150,-150}; Q.MaxRouteMeters={150,150};
     Q.QuadsPerSection=31; Q.ComponentsPerBlock=2; Q.WorldPartitionGridSize=1;
     Q.VerticalHeadroomMeters=50;
     FRailwayLandscapeContext Context;
     FString Report;
-    // The rotated 256 m tile does not cover the corners of a 180 m route square: refused.
+    // The rotated 256 m tile does not cover a 310 m route square (-155..155 m on the lattice): refused.
     TestFalse(TEXT("Real data NoData refused"),FRailwayLandscapeGenerator::Analyze(Q,World,Context,Report));
     AddInfo(TEXT("Expected refusal: ")+Report);
     TestTrue(TEXT("No landscape after refusal"),FRailwayLandscapeGenerator::FindBlocks(World,FName(TEXT("GernrodeRoute507"))).IsEmpty());
-    // Component lattice from the grid origin (-160 m, 31 m components): -67..88 m is fully covered.
+    // Component lattice from the route origin (31 m components): -62..93 m, inside the rotated tile.
     Q.MinRouteMeters={-60,-60}; Q.MaxRouteMeters={80,80};
     if (!FRailwayLandscapeGenerator::Analyze(Q,World,Context,Report)) { AddError(Report); return false; }
     AddInfo(Report);
@@ -831,6 +832,26 @@ bool FGernrodeLandscapeTest::RunTest(const FString&)
         AddInfo(FString::Printf(TEXT("Landscape vertex at control point: route Z %.5f m = %.5f m NHN (Scale.Z %.6g, step %.4f cm) in %s"),
             Best,Best+200.,B->ScaleZ,B->ScaleZ/128,*L->GetActorNameOrLabel()));
         TestTrue(TEXT("Landscape control height within half a quantization step"),FMath::Abs(Best-10.25)<=B->ScaleZ/256/100+1.e-6);
+        // Visible surface: the merged edit-layer result (GPU) and the collision surface at the control point.
+        TArray<double> Merged;
+        if (FApp::CanEverRender() && IRailwayLandscapeWriter::Get().Read(*L,NAME_None,Merged,Error))
+        {
+            const double Surface=(Merged[J*Size.X+I]-Anchor->GetActorLocation().Z)/100.;
+            AddInfo(FString::Printf(TEXT("Merged landscape surface at control point: %.5f m NHN"),Surface+200.));
+            TestTrue(TEXT("Merged surface at control point within half a quantization step"),FMath::Abs(Surface-10.25)<=B->ScaleZ/256/100+1.e-6);
+        }
+        else AddInfo(TEXT("Merged surface check NOT RUN (needs a rendering editor)"));
+    }
+    // Information only: collision updates asynchronously after the edit-layer merge, so an immediate
+    // trace may still see an older surface. Collision accuracy is asserted with latent waits in
+    // Railway.Geo.Landscape.Generate and was checked interactively with Query Z.
+    {
+        FHitResult Hit;
+        const FVector Top=Anchor->GetActorLocation()+FVector(0,0,1.e5), Bottom=Anchor->GetActorLocation()-FVector(0,0,1.e5);
+        if (World->LineTraceSingleByChannel(Hit,Top,Bottom,ECC_Visibility) && Hit.GetActor() && Hit.GetActor()->IsA<ALandscapeProxy>())
+            AddInfo(FString::Printf(TEXT("Immediate collision trace at control point: %.5f m NHN (%s)"),
+                (Hit.ImpactPoint.Z-Anchor->GetActorLocation().Z)/100.+200.,*Hit.GetActor()->GetActorNameOrLabel()));
+        else AddInfo(TEXT("Immediate collision trace at control point found no landscape"));
     }
     TestTrue(TEXT("Control vertex found"),Best<1.e6);
     if (!Levels->SaveCurrentLevel()) { AddError(TEXT("Save failed")); return false; }

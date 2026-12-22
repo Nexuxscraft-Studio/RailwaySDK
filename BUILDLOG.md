@@ -535,3 +535,19 @@ the Slate Probe action, real BKG grid, two-file reimport, disk terrain
 round trip, eight-worker benchmark and packaged Shipping height query.
 83/83 automation passed, DataValidation clean. [Evidence](Docs/RailwayGeo/BUILD005_05_VALIDATION.md).
 GEO-O11 editor binary redistribution remains subject to owner approval.
+
+## Build 005.7 — RailwayGeo Landscape generation (draft PR, review pending)
+
+2026-12-22, feature/build005-07-landscape-generation on f120836.
+Native Unreal Landscapes from the 005.5 height field: engine-free block
+plan on a route-origin lattice, NoData policies, seam-group Z, edit layers
+RailwayGenerated/RailwayConformance/Artist, in-place and layout-change
+regeneration with rollback, World Partition proxies, editor window.
+Development Editor and Win64 Shipping built. Automation 87/87 NullRHI;
+Plan, Generate, Gernrode DGM1 and BlockPerformance passed on D3D12; GeoCore
+PASS. Gernrode control point 210.25005 m NHN (expected 210.25). GEO-PB-07:
+4081² block in 23–28 s, about 310 B peak editor memory per vertex.
+Independent QA findings 1–7, 9–11 and 14 fixed; 8, 12, 13 open. 005.6 deferred.
+See [validation](Docs/RailwayGeo/BUILD005_07_VALIDATION.md),
+[review](Docs/RailwayGeo/REVIEWS/BUILD005_07_REVIEW.md) and
+[quickstart](Docs/RailwayGeo/LANDSCAPE_QUICKSTART.md).

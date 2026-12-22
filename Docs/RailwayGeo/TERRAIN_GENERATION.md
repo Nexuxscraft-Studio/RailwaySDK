@@ -43,7 +43,7 @@ RailwayTrack does not call terrain. The future RailwayEditor may (a) show the te
 
 ## 5. Accuracy chain (see VALIDATION_AND_TESTS §2)
 
-source stated accuracy (e.g. DGM1 vertical accuracy from publisher metadata) ⊕ vertical transformation (0.02 m for EPSG:9925) ⊕ resampling (bilinear ≤ (Δx²|f_xx| + Δy²|f_yy|)/8) ⊕ Landscape quantization (Scale.Z/256 cm) ⊕ Landscape LOD/collision (not a geometric authority). No number below the source accuracy is claimed.
+source stated accuracy (e.g. DGM1 vertical accuracy from publisher metadata) ⊕ vertical transformation (0.02 m for EPSG:9925) ⊕ resampling (bilinear ≤ (Δx²|f_xx| + Δy²|f_yy|)/8) ⊕ Landscape quantization (step Scale.Z/128 cm, maximum error Scale.Z/256 cm plus float32 rounding) ⊕ Landscape LOD/collision (not a geometric authority). No number below the source accuracy is claimed.
 
 ## 6. Unreal Landscape generation (editor)
 
@@ -52,13 +52,13 @@ Facts from the installed UE 5.9.0 sources (UE-G07…G10, G12; checked independen
 - `ALandscapeProxy::Import(...)` is inside `#if WITH_EDITOR`; `ULandscapeEditorSubsystem` (LandscapeEditor module, `UE_EXPERIMENTAL(6.0, ...)`) offers `CreateLandscape`, `ImportHeightmapFromFile`, export functions. Creation and height import are **editor-only**; cooked games display, stream and query saved landscapes.
 - Vertex resolution per axis = components × sections (1 or 2) × quads per section (7…255) + 1, ≤ 8192. In World Partition `CreateLandscape` uses the editor setting `WorldPartitionRegionSize` (default 16 components per axis, clamp 4–64; not raised without verification) and `WorldPartitionGridSize` 1–16 components per streaming proxy.
 - `CreateLandscape`'s `Location` is the **centre** of the landscape; the actor is spawned at the min corner = Location − (C·S·Q/2)·Scale.XY.
-- Heights: 16-bit, stored = 32768 + (z − Location.Z)·128/Scale.Z (cm), range Location.Z ± 256·Scale.Z; out-of-range values clamp silently.
+- Heights: 16-bit, stored = 32768 + (z − Location.Z)·128/Scale.Z (cm), range Location.Z ± 256·Scale.Z; out-of-range values clamp silently, so the generator refuses them, including the merged generated + conformance height (005.7).
 - `ImportHeightmapFromFile`/`SetHeightmapData` refuse World Partition landscapes with unloaded proxies, so a block is fully resident in the editor while written; each write is an undo transaction (roughly doubles memory).
 - Engine ships `LandscapeHLODBuilder.cpp` and `LandscapeNaniteComponent.cpp`; Nanite components are limited per proxy (`NaniteComponentMaxSide`). Behaviour with generated blocks is NOT VERIFIED (005.7).
 
 Strategy (GEO-D18, revised):
 
-1. **Blocks** of 16 components × 1 section × 255 quads at 1 m = 4080 m (4081² vertices), aligned to the 1020 m L0 tile grid (GEO-D22). Larger blocks (8161²) only after GEO-PB-07 measures peak editor memory and time at that size.
+1. **Blocks** of 16 components × 1 section × 255 quads at 1 m = 4080 m (4081² vertices). As implemented in 005.7 the block lattice is anchored at the route origin (block 0,0 starts at route 0,0), independent of the import extent; 005.5 grids are padded from the extent minimum, so blocks are not aligned to the L0 tile grid (GEO-D22). Larger blocks (8161²) only after GEO-PB-07 measures peak editor memory and time at that size. 005.7 measured 4081²: 23–28 s and about 310 B peak editor memory per vertex (BUILD005_07_VALIDATION.md).
 2. **Placement:** block min corner in W = RouteToWorld(100 · block min in R) (GEO-D21); pass `Location = min corner + Rot·((C·S·Q/2)·(Scale.X, Scale.Y), 0)` with Rot = RouteToWorld rotation (yaw-only for routes with Landscape terrain) and Location.Z = RouteToWorld translation Z + seam-group Z (EDITOR_INTEGRATION §5 rule 7); assert after spawning that the actor location equals the min corner (GEO-T-UE-LS-03).
 3. **Seams between blocks:** border rows/columns are written from the same stored tile samples with one Location.Z/Scale.Z per seam group ⇒ **LOD0 vertex positions identical**. Not shared across separate landscapes (engine-verified by the rendering review): normal computation (each ALandscape has its own `ULandscapeInfo`), heightmap mip edge fixup and LOD transitions; different LODs on neighbours can open cracks. Mitigations, chosen in 005.7: overlap + skirt meshes along block borders, or block layout that keeps borders away from the track, plus a rule that artist edit layers within N quads of a border are authored across both blocks or forbidden.
 4. **NoData:** Landscape vertices always hold a height. Generation is refused for blocks containing unfilled NoData unless the user chooses (a) explicit fill (flagged mask) or (b) visibility-layer holes for the affected components (removes rendering and collision there). Default: refuse (GEO-T-UE-LS-07).

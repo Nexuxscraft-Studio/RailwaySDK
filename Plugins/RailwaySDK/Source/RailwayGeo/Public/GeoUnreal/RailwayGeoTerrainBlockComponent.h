@@ -57,8 +57,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")
 	double ScaleZ = 0.0;
 
+#if WITH_EDITORONLY_DATA
+	/** Source height field. Editor-only so cooking does not pull the height field into packaged builds. */
 	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")
 	TSoftObjectPtr<URailwayTerrainDataAsset> TerrainData;
+#endif
 
 	/** SHA-256 over the source tile content hashes. */
 	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")

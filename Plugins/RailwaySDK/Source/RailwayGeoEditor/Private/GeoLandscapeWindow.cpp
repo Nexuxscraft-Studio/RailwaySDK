@@ -75,15 +75,34 @@ struct FLandscapeWindow
 
 	FReply Generate()
 	{
-		if (FMessageDialog::Open(EAppMsgType::OkCancel, FText::FromString(TEXT(
-			"Landscape generation is a non-undoable batch. The undo history is cleared afterwards. "
-			"Manual artist edit layers are kept on in-place regeneration. Continue?"))) != EAppReturnType::Ok)
-		{
-			return Show(TEXT("Cancelled."));
-		}
-		FRailwayLandscapeResult Result;
+		// Analyse first so the dialog names exactly what a layout change replaces.
+		FRailwayLandscapeContext Context;
 		FString Report;
-		const bool bOk = FRailwayLandscapeGenerator::Generate(Request, EditorWorld(), Result, Report);
+		if (!FRailwayLandscapeGenerator::Analyze(Request, EditorWorld(), Context, Report)) return Show(Report);
+		FString Message = TEXT("Landscape generation is a non-undoable batch. The undo history is cleared afterwards. ");
+		if (Context.Mode == ERailwayLandscapeMode::LayoutChange)
+		{
+			Message += Request.bConfirmLayoutChange
+				? TEXT("The layout changed. These blocks are replaced; artist height layers are resampled, weightmaps, splines and foliage are lost:\n")
+				: TEXT("The layout changed and Confirm Layout Change is not set, so generation will be refused:\n");
+			for (const FString& Change : Context.LayoutChanges) Message += TEXT("  ") + Change + TEXT("\n");
+		}
+		else if (Context.Mode == ERailwayLandscapeMode::InPlace)
+		{
+			Message += TEXT("In-place regeneration keeps manual artist edit layers. ");
+		}
+		if (!Context.Untouched.IsEmpty())
+			Message += FString::Printf(TEXT("%d block(s) of the route outside this region stay untouched. "), Context.Untouched.Num());
+		Message += TEXT("Continue?");
+		const bool bConfirmed = FMessageDialog::Open(EAppMsgType::OkCancel, FText::FromString(Message)) == EAppReturnType::Ok;
+		const bool bConfirmLayout = Request.bConfirmLayoutChange;
+		// The confirmation applies to one Generate only.
+		Request.bConfirmLayoutChange = false;
+		if (!bConfirmed) return Show(TEXT("Cancelled."));
+		FRailwayLandscapeRequest Run = Request;
+		Run.bConfirmLayoutChange = bConfirmLayout;
+		FRailwayLandscapeResult Result;
+		const bool bOk = FRailwayLandscapeGenerator::Generate(Run, EditorWorld(), Result, Report);
 		if (bOk) Focus();
 		return Show(Report);
 	}

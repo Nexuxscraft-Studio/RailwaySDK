@@ -128,7 +128,11 @@ struct FRailwayLandscapeContext
 	TOptional<Railway::Geo::FTrackbedFootprint> Footprint;
 	Railway::Geo::FConformanceSpec Conformance;
 	FString ManifestHash, OriginGroupHash, FootprintHash;
+	/** Blocks of this route whose key is part of the plan: regenerated in place or replaced. */
 	TArray<TWeakObjectPtr<ALandscape>> Existing;
+	/** Other blocks of this route outside the plan: never modified or deleted. */
+	TArray<TWeakObjectPtr<ALandscape>> Untouched;
+	TArray<FString> Notes;
 	ERailwayLandscapeMode Mode = ERailwayLandscapeMode::New;
 	TArray<FString> LayoutChanges;
 };

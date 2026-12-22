@@ -31,7 +31,7 @@ RAILWAYGEO_API bool ValidateLayout(const FLandscapeLayoutSpec&, std::string& Why
 
 struct FLandscapeBlockPlan
 {
-    int Bx = 0, By = 0;          // block key on the grid-origin anchored block lattice
+    int Bx = 0, By = 0;          // block key on the route-origin anchored block lattice
     int I0 = 0, J0 = 0;          // grid vertex of the block min corner
     int ComponentsX = 0, ComponentsY = 0;
     int VerticesX = 0, VerticesY = 0;
@@ -81,8 +81,9 @@ struct FLandscapeRegion
 };
 
 // Requires an axis-aligned square PixelIsPoint route grid as produced by UnpackRaster.
-// The block lattice is anchored at the grid origin; with 255-quad components this is
-// the 1020 m L0 tile lattice (GEO-D22). Edge blocks shrink to the components overlapping
+// The block lattice is anchored at the route origin (block key 0,0 starts at route 0,0), so
+// keys and borders do not depend on the import extent. The grid origin must lie on the route
+// cell lattice, as 005.5 imports guarantee. It is not the L0 tile lattice. Edge blocks shrink to the components overlapping
 // the region. Vertices outside the grid count as missing. Never invents heights unless
 // Policy == FillFlagged.
 RAILWAYGEO_API bool PlanLandscape(const FRasterGrid& Grid, const FLandscapeRegion& Region,

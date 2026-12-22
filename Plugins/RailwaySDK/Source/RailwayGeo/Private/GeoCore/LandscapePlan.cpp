@@ -26,8 +26,11 @@ bool QuadsAllowed(int Q)
 // Estimates per vertex (TERRAIN_STREAMING §3, PERFORMANCE_STRATEGY GEO-PB-07):
 // RGBA8 heightmap with mips for the final texture and three edit layers, 16-bit collision;
 // peak adds double world-height arrays for write and read-back and the undo copy.
-constexpr std::uint64_t ResidentBytesPerVertex = 24;
-constexpr std::uint64_t PeakBytesPerVertex = 62;
+// Measured editor process growth for one 4081^2 block (Railway.Geo.Landscape.BlockPerformance,
+// UE 5.9, D3D12): about 270 B retained and 310 B peak per vertex, including engine render and
+// collision resources. Single measurement on one machine; an estimate, not a bound.
+constexpr std::uint64_t ResidentBytesPerVertex = 272;
+constexpr std::uint64_t PeakBytesPerVertex = 312;
 }
 
 bool ValidateLayout(const FLandscapeLayoutSpec& L, std::string& Why)
@@ -105,17 +108,25 @@ bool PlanLandscape(const FRasterGrid& G, const FLandscapeRegion& Region, const F
     P.Policy = Policy;
     const int CQ = Layout.ComponentQuads(), CPB = Layout.ComponentsPerBlock;
     const double Cell = P.CellM;
-    auto IndexRange = [&](double Lo, double Hi, double Origin, int& C0, int& C1)
+    // The lattice is anchored at the route origin, not at the import extent: grid vertex i is
+    // route lattice vertex i+OX. Blocks of different imports or re-imports of the same route
+    // therefore get the same keys and borders wherever they cover the same ground.
+    const double FX = G.Origin.X/Cell, FY = G.Origin.Y/Cell;
+    if (!(std::abs(FX)<1e9 && std::abs(FY)<1e9)
+        || std::abs(FX-std::round(FX))>1e-6 || std::abs(FY-std::round(FY))>1e-6)
+        return Fail(Why,"Height field origin is not on the route cell lattice; reimport it");
+    const int OX = int(std::round(FX)), OY = int(std::round(FY));
+    auto IndexRange = [&](double Lo, double Hi, int& C0, int& C1)
     {
-        const double A = std::floor((Lo-Origin)/Cell+1e-9), B = std::ceil((Hi-Origin)/Cell-1e-9);
+        const double A = std::floor(Lo/Cell+1e-9), B = std::ceil(Hi/Cell-1e-9);
         if (!(std::abs(A)<1e9 && std::abs(B)<1e9)) return false;
         C0 = FloorDiv(int(A),CQ);
         C1 = std::max(C0,FloorDiv(int(B)-1,CQ));
         return true;
     };
     int CX0, CX1, CY0, CY1;
-    if (!IndexRange(Box.Min.X,Box.Max.X,G.Origin.X,CX0,CX1) || !IndexRange(Box.Min.Y,Box.Max.Y,G.Origin.Y,CY0,CY1))
-        return Fail(Why,"Generation region too far from the grid");
+    if (!IndexRange(Box.Min.X,Box.Max.X,CX0,CX1) || !IndexRange(Box.Min.Y,Box.Max.Y,CY0,CY1))
+        return Fail(Why,"Generation region too far from the route origin");
     if ((std::int64_t(CX1-CX0+1)*CQ+1)*(std::int64_t(CY1-CY0+1)*CQ+1)>MaxPlanVertices)
         return Fail(Why,"Generation region exceeds 64M vertices; choose a smaller region");
 
@@ -135,7 +146,7 @@ bool PlanLandscape(const FRasterGrid& G, const FLandscapeRegion& Region, const F
         const int C0x = std::max(CX0,Bx*CPB), C1x = std::min(CX1,Bx*CPB+CPB-1);
         const int C0y = std::max(CY0,By*CPB), C1y = std::min(CY1,By*CPB+CPB-1);
         B.ComponentsX = C1x-C0x+1; B.ComponentsY = C1y-C0y+1;
-        B.I0 = C0x*CQ; B.J0 = C0y*CQ;
+        B.I0 = C0x*CQ-OX; B.J0 = C0y*CQ-OY;
         B.VerticesX = B.ComponentsX*CQ+1; B.VerticesY = B.ComponentsY*CQ+1;
         B.MinRouteM = P.VertexRouteM(B.I0,B.J0);
         bool Included = !Region.Include;
@@ -187,14 +198,30 @@ bool PlanLandscape(const FRasterGrid& G, const FLandscapeRegion& Region, const F
     };
     for (auto& B : P.Blocks) if (!B.bSkipped) CountBlock(B);
 
-    std::int64_t Missing = 0;
+    // Plan totals count each grid vertex once: neighbouring blocks share their border vertices.
+    auto CountUnique = [&](std::int64_t& Valid, std::int64_t& Missing, std::int64_t& Filled)
+    {
+        std::vector<std::uint8_t> Covered(N,0);
+        for (const auto& B : P.Blocks)
+        {
+            if (B.bSkipped) continue;
+            for (int J=0; J<B.VerticesY; ++J)
+            for (int I=0; I<B.VerticesX; ++I)
+                Covered[std::size_t(B.J0+J-P.UnionJ0)*P.UnionWidth+(B.I0+I-P.UnionI0)] = 1;
+        }
+        Valid = Missing = Filled = 0;
+        for (std::size_t K=0; K<N; ++K)
+        {
+            if (!Covered[K]) continue;
+            ++(P.Flags[K] ? Valid : Missing);
+            Filled += P.Flags[K]==2;
+        }
+    };
+    std::int64_t Missing = 0, Unused1 = 0, Unused2 = 0;
+    CountUnique(Unused1,Missing,Unused2);
     const FLandscapeBlockPlan* First = nullptr;
     for (const auto& B : P.Blocks)
-        if (!B.bSkipped && B.Missing)
-        {
-            Missing += B.Missing;
-            if (!First) First = &B;
-        }
+        if (!B.bSkipped && B.Missing && !First) First = &B;
     if (Missing && Policy==ELandscapeNoDataPolicy::Refuse)
     {
         Why = "Refused: " + std::to_string(Missing) + " landscape vertices have no height (first block "
@@ -247,11 +274,13 @@ bool PlanLandscape(const FRasterGrid& G, const FLandscapeRegion& Region, const F
         ++P.UsedBlocks;
         P.UsedComponents += B.ComponentsX*B.ComponentsY;
         P.Vertices += std::int64_t(B.VerticesX)*B.VerticesY;
-        P.Valid += B.Valid; P.Missing += B.Missing; P.Filled += B.Filled;
         if (!P.bHasZ) { P.MinZ = B.MinZ; P.MaxZ = B.MaxZ; P.bHasZ = true; }
         P.MinZ = std::min(P.MinZ,B.MinZ); P.MaxZ = std::max(P.MaxZ,B.MaxZ);
     }
     if (!P.UsedBlocks) return Fail(Why,"No complete landscape block remains in the selected region");
+    CountUnique(P.Valid,P.Missing,P.Filled);
+    // Missing counts the source gaps; after FillFlagged they carry flag 2 and count as filled.
+    if (Policy==ELandscapeNoDataPolicy::FillFlagged) P.Missing = P.Filled;
     if (!ChooseZPolicy(P.MinZ,P.MaxZ,HeadroomM,P.Z)) return Fail(Why,"Cannot derive a Z scale for the height range");
     P.EstimatedResidentBytes = std::uint64_t(P.Vertices)*ResidentBytesPerVertex;
     P.EstimatedPeakBytes = std::uint64_t(P.Vertices)*PeakBytesPerVertex;

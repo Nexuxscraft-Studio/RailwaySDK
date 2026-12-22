@@ -15,6 +15,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "WorldPartition/WorldPartition.h"
@@ -54,9 +55,11 @@ static FName PolicyName(ELandscapeNoDataPolicy Policy)
 static FString LayoutHash(FName RouteId, const FString& OriginHash, const FLandscapePlan& Plan, const FLandscapeBlockPlan& B)
 {
 	const auto& L = Plan.Layout;
-	return Digest(FString::Printf(TEXT("RailwayLandscapeLayout v1|%s|%s|%d,%d|%d,%d|%d,%d|%d|%d|%d|%.17g|%.17g,%.17g"),
-		*RouteId.ToString(), *OriginHash, B.Bx, B.By, B.I0, B.J0, B.ComponentsX, B.ComponentsY,
-		L.QuadsPerSection, L.SectionsPerComponent, L.WorldPartitionGridSize, Plan.CellM, Plan.GridOrigin.X, Plan.GridOrigin.Y));
+	// Route-lattice position only: independent of the import extent of the height field.
+	const int64 MinX = FMath::RoundToInt64(B.MinRouteM.X / Plan.CellM), MinY = FMath::RoundToInt64(B.MinRouteM.Y / Plan.CellM);
+	return Digest(FString::Printf(TEXT("RailwayLandscapeLayout v2|%s|%s|%d,%d|%lld,%lld|%d,%d|%d|%d|%d|%.17g"),
+		*RouteId.ToString(), *OriginHash, B.Bx, B.By, MinX, MinY, B.ComponentsX, B.ComponentsY,
+		L.QuadsPerSection, L.SectionsPerComponent, L.WorldPartitionGridSize, Plan.CellM));
 }
 
 static FBox BlockWorldBox(const FTransform& RouteToWorld, FVector2D MinRoute, FVector2D SizeRoute, double ZCm, double HalfZCm)
@@ -108,8 +111,11 @@ static bool BuildBlock(const FRailwayLandscapeContext& C, const FLandscapeBlockP
 		const double Delta = C.Footprint ? ConformanceDelta(*C.Footprint, C.Conformance, P.VertexRouteM(GI, GJ), Z) : 0.0;
 		Out.GeneratedCm[K] = AnchorZ + 100.0 * Z;
 		Out.ConformanceCm[K] = ActorZ + 100.0 * Delta;
+		uint16 Merged;
+		// The merged surface must fit too: the engine clamps the sum of the layers silently.
 		if (!EncodeLandscapeHeight(Out.GeneratedCm[K], ActorZ, ScaleZ, Out.GeneratedStored[K])
-			|| !EncodeLandscapeHeight(Out.ConformanceCm[K], ActorZ, ScaleZ, Out.ConformanceStored[K]))
+			|| !EncodeLandscapeHeight(Out.ConformanceCm[K], ActorZ, ScaleZ, Out.ConformanceStored[K])
+			|| !EncodeLandscapeHeight(AnchorZ + 100.0 * (Z + Delta), ActorZ, ScaleZ, Merged))
 		{
 			Error = FString::Printf(TEXT("Height %.3f m (conformance %.3f m) at grid vertex %d,%d is outside the representable Landscape range"),
 				Z, Delta, GI, GJ);
@@ -151,7 +157,7 @@ static bool WriteBlockLayers(ALandscape& Landscape, const FBlockData& Data, FStr
 }
 
 static void FillRecord(URailwayGeoTerrainBlockComponent& R, const FRailwayLandscapeContext& C, const FLandscapeBlockPlan& B,
-	const FLandscapeZPolicy& Z, const FBlockData& Data)
+	const FLandscapeZPolicy& Z, const FString& GeneratedHash)
 {
 	const auto& L = C.Plan.Layout;
 	R.Modify();
@@ -166,12 +172,14 @@ static void FillRecord(URailwayGeoTerrainBlockComponent& R, const FRailwayLandsc
 	R.MinRouteMeters = FVector2D(B.MinRouteM.X, B.MinRouteM.Y);
 	R.SeamLocationZMeters = Z.LocationZM;
 	R.ScaleZ = Z.ScaleZ;
+#if WITH_EDITORONLY_DATA
 	R.TerrainData = C.Terrain;
+#endif
 	R.ManifestHash = C.ManifestHash;
 	R.OriginGroupHash = C.OriginGroupHash;
 	R.FootprintHash = C.FootprintHash;
 	R.LayoutHash = LayoutHash(C.RouteId, C.OriginGroupHash, C.Plan, B);
-	R.GeneratedHash = DigestStored(Data.GeneratedStored);
+	R.GeneratedHash = GeneratedHash;
 	R.NoDataPolicy = PolicyName(C.Plan.Policy);
 	R.FilledVertices = B.Filled;
 	R.GeneratorVersion = URailwayGeoTerrainBlockComponent::CurrentGeneratorVersion;
@@ -236,8 +244,10 @@ static FString Format(const FRailwayLandscapeContext& C)
 	R += C.Footprint ? FString::Printf(TEXT("Conformance footprint %d vertices, clearance %.3f m, blend %.2f m\n"),
 		int32(C.Footprint->Polyline.size()), C.Conformance.ClearanceM, C.Conformance.BlendWidthM) : FString(TEXT("Conformance layer neutral (no footprint)\n"));
 	static const TCHAR* Modes[] = {TEXT("new landscape"), TEXT("in-place regeneration (artist layers kept)"), TEXT("layout change (needs confirmation)")};
-	R += FString::Printf(TEXT("Existing blocks %d, mode: %s\n"), C.Existing.Num(), Modes[int32(C.Mode)]);
+	R += FString::Printf(TEXT("Existing blocks in this region %d, untouched blocks of the route %d, mode: %s\n"), C.Existing.Num(),
+		C.Untouched.Num(), Modes[int32(C.Mode)]);
 	for (const auto& Reason : C.LayoutChanges) R += TEXT("  ") + Reason + TEXT("\n");
+	for (const auto& Note : C.Notes) R += TEXT("Note: ") + Note + TEXT("\n");
 	return R;
 }
 }
@@ -274,12 +284,14 @@ bool FRailwayLandscapeGenerator::ParseFootprint(const FString& Json, Railway::Ge
 	for (const auto& Value : *Points)
 	{
 		const TArray<TSharedPtr<FJsonValue>>* XYZ = nullptr;
-		if (!Value || !Value->TryGetArray(XYZ) || XYZ->Num() != 3)
+		double V[3];
+		if (!Value || !Value->TryGetArray(XYZ) || XYZ->Num() != 3 || !(*XYZ)[0] || !(*XYZ)[0]->TryGetNumber(V[0])
+			|| !(*XYZ)[1] || !(*XYZ)[1]->TryGetNumber(V[1]) || !(*XYZ)[2] || !(*XYZ)[2]->TryGetNumber(V[2]))
 		{
-			Error = TEXT("Footprint vertices must be [x, y, z] in route metres");
+			Error = TEXT("Footprint vertices must be numeric [x, y, z] in route metres");
 			return false;
 		}
-		F.Polyline.push_back({(*XYZ)[0]->AsNumber(), (*XYZ)[1]->AsNumber(), (*XYZ)[2]->AsNumber()});
+		F.Polyline.push_back({V[0], V[1], V[2]});
 	}
 	Out = MoveTemp(F);
 	return true;
@@ -318,8 +330,16 @@ void FRailwayLandscapeGenerator::LoadBlocks(UWorld* World, const TArray<ALandsca
 		const FBox Box = RailwayLandscape::BlockWorldBox(*Placement, R->MinRouteMeters,
 			FVector2D(R->ComponentCount.X * Quads, R->ComponentCount.Y * Quads), Landscape->GetActorLocation().Z, 256.0 * R->ScaleZ);
 		// Registered with the partition like a user-loaded region; the user can unload it later.
-		auto* Adapter = Partition->CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, Box,
-			FString::Printf(TEXT("Railway terrain %s %d,%d"), *R->RouteDefinitionId.ToString(), R->BlockKey.X, R->BlockKey.Y));
+		// One adapter per block and world: reused instead of accumulating on every Generate.
+		static TMap<FString, TWeakObjectPtr<UWorldPartitionEditorLoaderAdapter>> Adapters;
+		const FString Label = FString::Printf(TEXT("Railway terrain %s %d,%d"), *R->RouteDefinitionId.ToString(), R->BlockKey.X, R->BlockKey.Y);
+		const FString Key = World->GetPathName() + TEXT("|") + Label;
+		UWorldPartitionEditorLoaderAdapter* Adapter = Adapters.FindRef(Key).Get();
+		if (!Adapter)
+		{
+			Adapter = Partition->CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, Box, Label);
+			Adapters.Add(Key, Adapter);
+		}
 		Adapter->GetLoaderAdapter()->Load();
 	}
 }
@@ -413,46 +433,64 @@ bool FRailwayLandscapeGenerator::Analyze(const FRailwayLandscapeRequest& Q, UWor
 	C.RouteToWorld = *Placement;
 	C.GridSize = FIntPoint(Grid.Width, Grid.Height);
 
-	// Regeneration mode (EDITOR_INTEGRATION §6).
-	TArray<ALandscape*> Existing = FindBlocks(World, C.RouteId);
-	for (ALandscape* L : Existing) C.Existing.Add(L);
-	if (!Existing.IsEmpty())
+	// Regeneration mode (EDITOR_INTEGRATION §6). Only blocks whose key is part of this plan are
+	// regenerated or replaced; other blocks of the route are never modified or deleted.
+	TMap<FIntPoint, const FLandscapeBlockPlan*> Planned2;
+	for (const auto& B : C.Plan.Blocks) if (!B.bSkipped) Planned2.Add(FIntPoint(B.Bx, B.By), &B);
+	TSet<FIntPoint> Seen;
+	TOptional<FLandscapeZPolicy> SharedAll, SharedExisting;
+	bool bSameAll = true, bSameExisting = true;
+	auto Join = [](TOptional<FLandscapeZPolicy>& Shared, bool& bSame, const FLandscapeZPolicy& Z)
 	{
-		TMap<FIntPoint, const FLandscapeBlockPlan*> Planned2;
-		for (const auto& B : C.Plan.Blocks) if (!B.bSkipped) Planned2.Add(FIntPoint(B.Bx, B.By), &B);
-		TOptional<FLandscapeZPolicy> Shared;
-		bool bSameZ = true;
-		for (ALandscape* L : Existing)
+		if (Shared && (Shared->LocationZM != Z.LocationZM || Shared->ScaleZ != Z.ScaleZ)) bSame = false;
+		Shared = Z;
+	};
+	for (ALandscape* L : FindBlocks(World, C.RouteId))
+	{
+		const auto* R = RailwayLandscape::Record(L);
+		const FIntPoint Key = R->BlockKey;
+		FLandscapeZPolicy Z;
+		Z.LocationZM = R->SeamLocationZMeters;
+		Z.ScaleZ = R->ScaleZ;
+		Join(SharedAll, bSameAll, Z);
+		const auto* const* B = Planned2.Find(Key);
+		if (!B)
 		{
-			const auto* R = RailwayLandscape::Record(L);
-			const FIntPoint Key = R->BlockKey;
-			FText PlacementError;
-			const auto* const* B = Planned2.Find(Key);
-			if (!B) C.LayoutChanges.Add(FString::Printf(TEXT("Block %d,%d is no longer part of the layout"), Key.X, Key.Y));
-			else if (R->LayoutHash != RailwayLandscape::LayoutHash(C.RouteId, C.OriginGroupHash, C.Plan, **B))
-				C.LayoutChanges.Add(FString::Printf(TEXT("Block %d,%d layout differs (components, quads, cell, origin or grid)"), Key.X, Key.Y));
-			else if (!R->ValidatePlacement(*Registry, PlacementError))
-				C.LayoutChanges.Add(FString::Printf(TEXT("Block %d,%d placement: %s"), Key.X, Key.Y, *PlacementError.ToString()));
-			FLandscapeZPolicy Z;
-			Z.LocationZM = R->SeamLocationZMeters;
-			Z.ScaleZ = R->ScaleZ;
-			if (Shared && (Shared->LocationZM != Z.LocationZM || Shared->ScaleZ != Z.ScaleZ)) bSameZ = false;
-			Shared = Z;
+			C.Untouched.Add(L);
+			continue;
 		}
+		bool bDuplicate = false;
+		Seen.Add(Key, &bDuplicate);
+		if (bDuplicate)
+			return Fail(FString::Printf(TEXT("Two landscapes carry block %d,%d of route %s. Delete the stale one first."), Key.X, Key.Y,
+				*C.RouteId.ToString()));
+		C.Existing.Add(L);
+		Join(SharedExisting, bSameExisting, Z);
+		FText PlacementError;
+		if (R->LayoutHash != RailwayLandscape::LayoutHash(C.RouteId, C.OriginGroupHash, C.Plan, **B))
+			C.LayoutChanges.Add(FString::Printf(TEXT("Block %d,%d layout differs (components, quads, cell, position or grid)"), Key.X, Key.Y));
+		else if (!R->ValidatePlacement(*Registry, PlacementError))
+			C.LayoutChanges.Add(FString::Printf(TEXT("Block %d,%d placement: %s"), Key.X, Key.Y, *PlacementError.ToString()));
+	}
+	if (!C.Existing.IsEmpty())
+	{
 		for (const auto& Pair : Planned2)
-		{
-			if (!Existing.ContainsByPredicate([&](const ALandscape* L) { return RailwayLandscape::Record(L)->BlockKey == Pair.Key; }))
-				C.LayoutChanges.Add(FString::Printf(TEXT("Block %d,%d is new"), Pair.Key.X, Pair.Key.Y));
-		}
-		if (!bSameZ) C.LayoutChanges.Add(TEXT("Existing blocks use different seam-group Z settings"));
-		else if (!FitsZPolicy(*Shared, C.Plan.MinZ, C.Plan.MaxZ))
+			if (!Seen.Contains(Pair.Key)) C.LayoutChanges.Add(FString::Printf(TEXT("Block %d,%d is new"), Pair.Key.X, Pair.Key.Y));
+		if (!bSameExisting) C.LayoutChanges.Add(TEXT("Existing blocks use different seam-group Z settings"));
+		else if (!FitsZPolicy(*SharedExisting, C.Plan.MinZ, C.Plan.MaxZ))
 			C.LayoutChanges.Add(TEXT("New heights exceed the existing Landscape Z range"));
 		if (C.LayoutChanges.IsEmpty())
 		{
 			C.Mode = ERailwayLandscapeMode::InPlace;
-			C.Plan.Z = *Shared;
+			C.Plan.Z = *SharedExisting;
 		}
 		else C.Mode = ERailwayLandscapeMode::LayoutChange;
+	}
+	// Join the seam group of untouched blocks when the heights fit, so shared borders encode alike.
+	if (C.Mode != ERailwayLandscapeMode::InPlace && !C.Untouched.IsEmpty())
+	{
+		if (bSameAll && FitsZPolicy(*SharedAll, C.Plan.MinZ, C.Plan.MaxZ)) C.Plan.Z = *SharedAll;
+		else C.Notes.Add(TEXT("The new blocks use a different seam-group Z than untouched blocks of the route; shared border vertices can differ by up to one quantization step"));
 	}
 	Report = RailwayLandscape::Format(C);
 	return true;
@@ -503,6 +541,13 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 	int32 Written = 0;
 	auto Forced = [&]() { return ForceFailureAfterBlocks >= 0 && Written >= ForceFailureAfterBlocks; };
 	FString Error;
+	// The batch is not undoable: once anything was written, clear the history on every exit so
+	// Ctrl+Z cannot bring back partial landscapes or writes that no longer match the records.
+	bool bTouched = false;
+	ON_SCOPE_EXIT
+	{
+		if (bTouched && GEditor) GEditor->ResetTransaction(FText::FromString(TEXT("Railway landscape generation")));
+	};
 
 	if (C.Mode == ERailwayLandscapeMode::InPlace)
 	{
@@ -510,17 +555,22 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 		TArray<FSnapshot> Snapshots;
 		auto Restore = [&]()
 		{
+			TArray<FString> Failed;
 			for (auto& S : Snapshots)
 			{
-				FString Ignored;
-				Writer.SetLocked(*S.Landscape, GeneratedLayer, false, Ignored);
-				Writer.SetLocked(*S.Landscape, ConformanceLayer, false, Ignored);
-				Writer.Write(*S.Landscape, GeneratedLayer, S.Generated, Ignored);
-				Writer.Write(*S.Landscape, ConformanceLayer, S.Conformance, Ignored);
-				Writer.SetLocked(*S.Landscape, GeneratedLayer, true, Ignored);
-				Writer.SetLocked(*S.Landscape, ConformanceLayer, true, Ignored);
+				FString Why;
+				if (!(Writer.SetLocked(*S.Landscape, GeneratedLayer, false, Why) && Writer.SetLocked(*S.Landscape, ConformanceLayer, false, Why)
+					&& Writer.Write(*S.Landscape, GeneratedLayer, S.Generated, Why) && Writer.Write(*S.Landscape, ConformanceLayer, S.Conformance, Why)
+					&& Writer.SetLocked(*S.Landscape, GeneratedLayer, true, Why) && Writer.SetLocked(*S.Landscape, ConformanceLayer, true, Why)))
+				{
+					Failed.Add(FString::Printf(TEXT("%s (%s)"), *S.Landscape->GetActorNameOrLabel(), *Why));
+				}
 			}
+			return Failed.IsEmpty() ? FString(TEXT("Previous generated and conformance layers restored; artist layers untouched."))
+				: TEXT("Restoring failed for ") + FString::Join(Failed, TEXT(", ")) + TEXT(". Reload the level without saving.");
 		};
+		struct FDone { ALandscape* Landscape; const FLandscapeBlockPlan* Block; FString Hash; };
+		TArray<FDone> Done;
 		for (const auto* B : Blocks)
 		{
 			Task.EnterProgressFrame();
@@ -532,19 +582,24 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 			S.Landscape = L;
 			bool bOk = L && Writer.Read(*L, GeneratedLayer, S.Generated, Error) && Writer.Read(*L, ConformanceLayer, S.Conformance, Error);
 			if (!bOk) Snapshots.Pop();
-			bOk = bOk && !Forced() && BuildBlock(C, *B, L->GetActorLocation().Z, L->GetActorScale3D().Z, Data, Error)
-				&& WriteBlockLayers(*L, Data, Error);
+			bOk = bOk && !Forced() && BuildBlock(C, *B, L->GetActorLocation().Z, L->GetActorScale3D().Z, Data, Error);
+			bTouched |= bOk;
+			bOk = bOk && WriteBlockLayers(*L, Data, Error);
 			if (!bOk)
 			{
-				Restore();
-				Report += FString::Printf(TEXT("Failed at block %d,%d: %s. Previous generated and conformance layers restored; artist layers untouched.\n"),
-					B->Bx, B->By, Forced() ? TEXT("forced test failure") : *Error);
+				// Records were not touched yet: they still describe the restored layers.
+				Report += FString::Printf(TEXT("Failed at block %d,%d: %s. %s\n"), B->Bx, B->By,
+					Forced() ? TEXT("forced test failure") : *Error, *Restore());
 				return false;
 			}
-			FillRecord(*Record(L), C, *B, Z, Data);
-			L->MarkPackageDirty();
-			Out.Blocks.Add(L);
+			Done.Add({L, B, DigestStored(Data.GeneratedStored)});
 			++Written;
+		}
+		for (const auto& D : Done)
+		{
+			FillRecord(*Record(D.Landscape), C, *D.Block, Z, D.Hash);
+			D.Landscape->MarkPackageDirty();
+			Out.Blocks.Add(D.Landscape);
 		}
 	}
 	else
@@ -578,12 +633,16 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 		TArray<ALandscape*> Created;
 		auto Abort = [&](const FString& Why)
 		{
+			TArray<FString> Left;
 			for (ALandscape* L : Created)
 			{
-				FString Ignored;
-				if (IsValid(L)) Writer.Delete(*L, Ignored);
+				FString DeleteError;
+				if (IsValid(L) && !Writer.Delete(*L, DeleteError)) Left.Add(L->GetActorNameOrLabel() + TEXT(" (") + DeleteError + TEXT(")"));
 			}
-			Report += Why + TEXT(" New landscapes were removed; existing blocks are unchanged.\n");
+			Report += Why + (Left.IsEmpty() ? FString(TEXT(" New landscapes were removed; existing blocks are unchanged.\n"))
+				: TEXT(" Existing blocks are unchanged, but these new landscapes could not be removed: ") + FString::Join(Left, TEXT(", "))
+					+ TEXT(". Reload the level without saving.\n"));
+			Out.Blocks.Reset();
 			return false;
 		};
 		const FRotator Rotation(0.0, C.RouteToWorld.Rotator().Yaw, 0.0);
@@ -597,6 +656,7 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 			const FVector2D Half(B->ComponentsX * CQ * Cell / 2, B->ComponentsY * CQ * Cell / 2);
 			const FVector Centre = C.RouteToWorld.TransformPosition(FVector((Min.X + Half.X) * 100, (Min.Y + Half.Y) * 100, Z.LocationZM * 100));
 			const FVector Corner = C.RouteToWorld.TransformPosition(FVector(Min.X * 100, Min.Y * 100, Z.LocationZM * 100));
+			bTouched = true;
 			ALandscape* L = Writer.Create(*World, Centre, Rotation, FVector(Cell * 100, Cell * 100, Z.ScaleZ),
 				FIntPoint(B->ComponentsX, B->ComponentsY), C.Plan.Layout.SectionsPerComponent, C.Plan.Layout.QuadsPerSection,
 				Material, C.Plan.Layout.WorldPartitionGridSize, Error);
@@ -614,18 +674,20 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 			auto* R = NewObject<URailwayGeoTerrainBlockComponent>(L, TEXT("RailwayTerrainBlock"), RF_Transactional);
 			L->AddInstanceComponent(R);
 			R->RegisterComponent();
-			FillRecord(*R, C, *B, Z, Data);
+			FillRecord(*R, C, *B, Z, DigestStored(Data.GeneratedStored));
 			FText PlacementError;
 			if (!R->ValidatePlacement(*World->GetSubsystem<URailwayGeoSubsystem>(), PlacementError))
 				return Abort(FString::Printf(TEXT("Block %d,%d: %s"), B->Bx, B->By, *PlacementError.ToString()));
 			L->MarkPackageDirty();
 			++Written;
 		}
-		// Resample captured artist deltas onto the new layout.
+		// Resample captured artist deltas onto the new layout. Any failure aborts: the captures
+		// exist only in memory, so the old blocks must stay until they are transferred.
 		for (ALandscape* L : Created)
 		{
 			const auto* R = Record(L);
 			const FIntPoint Size = Writer.Resolution(*L);
+			const double BlockZ = L->GetActorLocation().Z, BlockScaleZ = L->GetActorScale3D().Z;
 			TArray<FName> Names;
 			for (const auto& A : Captures) Names.AddUnique(A.Layer);
 			for (const FName Layer : Names)
@@ -633,6 +695,7 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 				TArray<double> Heights;
 				Heights.SetNumUninitialized(Size.X * Size.Y);
 				bool bAny = false;
+				int32 OutOfRange = 0;
 				for (int32 J = 0; J < Size.Y; ++J)
 				for (int32 I = 0; I < Size.X; ++I)
 				{
@@ -640,30 +703,38 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 					double Delta = 0, Sampled;
 					for (const auto& A : Captures)
 						if (A.Layer == Layer && A.Sample(P, Sampled)) { Delta = Sampled; bAny = true; }
-					Heights[J * Size.X + I] = L->GetActorLocation().Z + Delta;
+					uint16 Stored;
+					Heights[J * Size.X + I] = BlockZ + Delta;
+					OutOfRange += !EncodeLandscapeHeight(BlockZ + Delta, BlockZ, BlockScaleZ, Stored);
 				}
 				if (!bAny) continue;
+				if (OutOfRange)
+					return Abort(FString::Printf(TEXT("Artist layer %s exceeds the new Landscape Z range at %d vertices of block %d,%d."),
+						*Layer.ToString(), OutOfRange, R->BlockKey.X, R->BlockKey.Y));
 				TArray<FName> Order = {GeneratedLayer, ConformanceLayer};
 				for (const FName N : Names) Order.Add(N);
 				if (!Writer.EnsureLayers(*L, Order, Error) || !Writer.Write(*L, Layer, Heights, Error))
-				{
-					Out.Losses.Add(FString::Printf(TEXT("Artist layer %s could not be restored: %s"), *Layer.ToString(), *Error));
-					continue;
-				}
+					return Abort(FString::Printf(TEXT("Artist layer %s could not be restored: %s."), *Layer.ToString(), *Error));
 				++Out.RestoredArtistLayers;
 			}
 		}
+		for (ALandscape* L : Created) Out.Blocks.Add(L);
+		TArray<FString> NotDeleted;
 		for (const auto& Weak : C.Existing)
 		{
-			if (Weak.IsValid() && !Writer.Delete(*Weak.Get(), Error))
-				Out.Losses.Add(TEXT("Old block could not be deleted: ") + Error);
+			if (Weak.IsValid() && !Writer.Delete(*Weak.Get(), Error)) NotDeleted.Add(Weak->GetActorNameOrLabel() + TEXT(" (") + Error + TEXT(")"));
 		}
-		for (ALandscape* L : Created) Out.Blocks.Add(L);
+		if (!NotDeleted.IsEmpty())
+		{
+			Report += TEXT("Partial: the new blocks were generated, but these old blocks could not be deleted and overlap them: ")
+				+ FString::Join(NotDeleted, TEXT(", ")) + TEXT(". Delete them manually before saving.\n");
+			return false;
+		}
 	}
 	Task.EnterProgressFrame();
-	if (GEditor) GEditor->ResetTransaction(FText::FromString(TEXT("Railway landscape generation")));
 	Report += FString::Printf(TEXT("Generated %d block(s) in %.2f s. %s\n"), Out.Blocks.Num(), FPlatformTime::Seconds() - StartTime,
 		C.Mode == ERailwayLandscapeMode::InPlace ? TEXT("Artist layers kept.") : TEXT(""));
+	if (!C.Untouched.IsEmpty()) Report += FString::Printf(TEXT("%d block(s) of the route outside this region were left untouched.\n"), C.Untouched.Num());
 	if (Out.RestoredArtistLayers) Report += FString::Printf(TEXT("Resampled %d artist layer(s).\n"), Out.RestoredArtistLayers);
 	for (const auto& Loss : Out.Losses) Report += TEXT("Loss: ") + Loss + TEXT("\n");
 	Report += TEXT("Undo history was cleared. Save the level to persist the landscape.\n");

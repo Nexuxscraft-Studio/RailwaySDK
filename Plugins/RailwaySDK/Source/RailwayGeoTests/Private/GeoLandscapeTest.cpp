@@ -86,8 +86,23 @@ bool FRailwayLandscapePlanTest::RunTest(const FString&)
 	// i 4..89 -> components 0..5 -> blocks 0..2 in X; j 4..59 -> components 0..3 -> blocks 0..1 in Y.
 	TestEqual(TEXT("Blocks"), int32(P.Blocks.size()), 6);
 	TestEqual(TEXT("Used components"), P.UsedComponents, 24);
-	TestEqual(TEXT("First block origin"), P.Blocks[0].MinRouteM.X, -64.0);
-	TestEqual(TEXT("Block 1 starts on lattice"), P.Blocks[1].I0, 30);
+	// The lattice is anchored at the route origin: component -4 starts at route -60 m (grid index 4).
+	TestEqual(TEXT("First block origin on the route lattice"), P.Blocks[0].MinRouteM.X, -60.0);
+	TestEqual(TEXT("First block key"), FIntPoint(P.Blocks[0].Bx, P.Blocks[0].By), FIntPoint(-2, -2));
+	TestEqual(TEXT("Block 1 starts on lattice"), P.Blocks[1].I0, 34);
+	{
+		// Same ground from a differently sized import: identical keys and borders (QA 005.7 finding 1).
+		FRasterGrid Wide = MakeGrid(0, 201, -100);
+		FLandscapePlan PW;
+		bool bSame = PlanLandscape(Wide, Region, L, ELandscapeNoDataPolicy::Refuse, 0, PW, Why) && PW.Blocks.size() == P.Blocks.size();
+		for (size_t K = 0; bSame && K < P.Blocks.size(); ++K)
+			bSame = PW.Blocks[K].Bx == P.Blocks[K].Bx && PW.Blocks[K].By == P.Blocks[K].By
+				&& PW.Blocks[K].MinRouteM.X == P.Blocks[K].MinRouteM.X && PW.Blocks[K].MinRouteM.Y == P.Blocks[K].MinRouteM.Y
+				&& PW.Blocks[K].ComponentsX == P.Blocks[K].ComponentsX && PW.Blocks[K].ComponentsY == P.Blocks[K].ComponentsY;
+		TestTrue(TEXT("Block keys independent of the import extent"), bSame);
+		FRasterGrid Off = MakeGrid(0, 129, -63.5);
+		TestFalse(TEXT("Grid origin off the route cell lattice refused"), PlanLandscape(Off, Region, L, ELandscapeNoDataPolicy::Refuse, 0, PW, Why));
+	}
 	TestEqual(TEXT("Union width"), P.UnionWidth, 91);
 	TestTrue(TEXT("Heights equal source"), P.HeightAt(30, 15) == G.Values[15 * 129 + 30] && P.FlagAt(30, 15) == 1);
 
@@ -496,7 +511,11 @@ bool FRailwayLandscapeGenerateTest::RunTest(const FString&)
 		TestFalse(TEXT("Forced in-place failure (GEO-T-UE-LS-08)"), FRailwayLandscapeGenerator::Generate(S->Request, W, Result, Report));
 		FRailwayLandscapeGenerator::ForceFailureAfterBlocks = -1;
 		for (ALandscape* L : FRailwayLandscapeGenerator::FindBlocks(W, S->RouteId))
+		{
 			CheckGenerated(*this, *S, *L, 0, TEXT("Restored after forced failure"));
+			// QA 005.7 finding 2: records must still describe the restored layers.
+			TestEqual(TEXT("Record hash unchanged after forced in-place failure"), Record(L)->GeneratedHash, S->Hashes.FindRef(Record(L)->BlockKey));
+		}
 
 		// In-place regeneration with new heights and a trackbed footprint keeps artist layers (GEO-T-UE-LS-05).
 		S->FootprintFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Landscape507") / FGuid::NewGuid().ToString() + TEXT(".json"));
@@ -589,11 +608,123 @@ bool FRailwayLandscapeGenerateTest::RunTest(const FString&)
 		int32 After2 = 0;
 		for (TActorIterator<ALandscape> It(W); It; ++It) ++After2;
 		TestEqual(TEXT("Old blocks deleted"), After2, FRailwayLandscapeGenerator::FindBlocks(W, S->RouteId).Num());
+
+		// Extending the route with a disjoint region leaves the existing blocks untouched (QA 005.7 finding 1).
+		TMap<FIntPoint, FString> Existing;
+		FLandscapeZPolicy ExistingZ;
+		for (ALandscape* L : FRailwayLandscapeGenerator::FindBlocks(W, S->RouteId))
+		{
+			Existing.Add(Record(L)->BlockKey, Record(L)->GeneratedHash);
+			ExistingZ.LocationZM = Record(L)->SeamLocationZMeters;
+			ExistingZ.ScaleZ = Record(L)->ScaleZ;
+		}
+		S->Request.bConfirmLayoutChange = false;
+		S->Request.TrackbedFootprint.FilePath.Reset();
+		S->Request.MinRouteMeters = FVector2D(-100, 120);
+		S->Request.MaxRouteMeters = FVector2D(100, 150);
+		if (!TestTrue(TEXT("Disjoint extension without confirmation"), FRailwayLandscapeGenerator::Generate(S->Request, W, Result, Report))) { AddError(Report); return true; }
+		TestTrue(TEXT("Extension is a new generation"), Result.Mode == ERailwayLandscapeMode::New && Report.Contains(TEXT("left untouched")));
+		const auto All = FRailwayLandscapeGenerator::FindBlocks(W, S->RouteId);
+		int32 Unchanged = 0, Joined = 0;
+		for (ALandscape* L : All)
+		{
+			const auto* R = Record(L);
+			if (const FString* Hash = Existing.Find(R->BlockKey)) Unchanged += *Hash == R->GeneratedHash;
+			else Joined += R->SeamLocationZMeters == ExistingZ.LocationZM && R->ScaleZ == ExistingZ.ScaleZ;
+		}
+		TestEqual(TEXT("Existing blocks kept"), Unchanged, Existing.Num());
+		TestEqual(TEXT("New blocks added and join the seam group"), Joined, All.Num() - Existing.Num());
+		TestTrue(TEXT("Extension added blocks"), All.Num() > Existing.Num());
 		FRailwayLandscapeGenerator::Save(W, Report);
 		IFileManager::Get().Delete(*S->FootprintFile);
 		AddInfo(FString::Printf(TEXT("Disposable packages remain under %s"), *S->Folder));
 		return true;
 	}));
+	return true;
+}
+
+// GEO-PB-07: one full 4081 x 4081 block (16 components x 255 quads at 1 m) in a World Partition level.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayLandscapePerfTest, "Railway.Geo.Landscape.BlockPerformance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayLandscapePerfTest::RunTest(const FString&)
+{
+	using namespace Railway::Geo;
+	using namespace RailwayLandscapeTest;
+	if (!FParse::Param(FCommandLine::Get(), TEXT("RailwayLandscapePerf")))
+	{
+		AddInfo(TEXT("Skipped. Use a disposable project copy and -RailwayLandscapePerf."));
+		return true;
+	}
+	const FString Id = FGuid::NewGuid().ToString().Left(8);
+	const FString Folder = TEXT("/Game/LandscapePerf507_") + Id;
+	auto* Geo = NewObject<URailwayGeoDefinition>();
+	auto* TerrainDef = NewObject<URailwayTerrainDefinition>();
+	auto* Route = NewObject<URailwayRouteDefinition>();
+	Geo->DefinitionId = *(TEXT("PerfGeo_") + Id);
+	TerrainDef->DefinitionId = *(TEXT("PerfTerrain_") + Id);
+	Route->DefinitionId = *(TEXT("PerfRoute_") + Id);
+	const FString GeoId = Geo->DefinitionId.ToString(), RouteName = Route->DefinitionId.ToString();
+	Geo->DisplayName = TerrainDef->DisplayName = Route->DisplayName = FText::FromString(TEXT("Perf 507"));
+	Geo->bHasGeographicReference = true;
+	Geo->LatitudeDegrees = 51.73; Geo->LongitudeDegrees = 11.14; Geo->ElevationMeters = 200;
+	Geo->OriginHeightSource = ERailwayOriginHeightSource::AssignedByUser;
+	Geo->GeographicCrs.Authority = TEXT("EPSG"); Geo->GeographicCrs.Code = TEXT("4258");
+	Geo->GeographicCrs.Kind = ERailwayCrsKind::Geographic2D; Geo->GeographicCrs.Resolution = ERailwayCrsResolution::AssignedByUser;
+	Geo->VerticalCrs = Geo->GeographicCrs; Geo->VerticalCrs.Code = TEXT("7837");
+	Geo->VerticalCrs.Kind = ERailwayCrsKind::Vertical; Geo->VerticalCrs.HeightKind = ERailwayHeightKind::Normal;
+	Geo->RouteProjectionScaleMode = ERailwayRouteProjectionScaleMode::Ellipsoid;
+	Geo->RouteProjectionScaleFactor = 1;
+	FText Reason;
+	if (!IGeoAssetWriter::Get().CreateRouteSet(Folder, *Geo, *TerrainDef, *Route, Reason)) { AddError(Reason.ToString()); return false; }
+	const auto* SavedGeo = LoadObject<URailwayGeoDefinition>(nullptr, *(Folder / GeoId + TEXT(".") + GeoId));
+	// 4081 x 4081 samples from route (0,0): exactly block 0,0 of the route lattice.
+	FRasterGrid G = MakeGrid(0, 4081, 0);
+	for (auto& V : G.Valid) V = 1;
+	for (int32 J = 0; J < G.Height; ++J)
+	for (int32 I = 0; I < G.Width; ++I) G.Values[size_t(J) * G.Width + I] = Terrain(I, J, 0) + 0.002 * I;
+	auto* Package = CreatePackage(*(Folder / TEXT("PerfHeight")));
+	auto* Height = NewObject<URailwayTerrainDataAsset>(Package, TEXT("PerfHeight"), RF_Public | RF_Standalone);
+	FString Error;
+	if (!PackRaster(G, *Height, Error)) { AddError(Error); return false; }
+	Height->OriginGroupHash = SavedGeo->ComputeOriginGroupHash();
+	Height->VerticalCrs = SavedGeo->VerticalCrs;
+	G = FRasterGrid();
+	if (!SaveAsset(Height)) { AddError(TEXT("Saving the 4081^2 terrain asset failed")); return false; }
+	auto* Levels = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
+	if (!Levels->NewLevel(Folder / TEXT("Map"), true)) return false;
+	UWorld* W = World();
+	auto* Anchor = W->SpawnActor<ARailwayRouteAnchor>(FVector(2.0e7, 1.0e7, 0.0), FRotator(0, -15, 0));
+	Anchor->Route = TSoftObjectPtr<URailwayRouteDefinition>(FSoftObjectPath(Folder / RouteName + TEXT(".") + RouteName));
+	if (!Anchor->RegisterRoute(Reason)) { AddError(Reason.ToString()); return false; }
+	if (!Levels->SaveCurrentLevel()) return false;
+	FRailwayLandscapeRequest Q;
+	Q.Anchor = Anchor;
+	Q.TerrainData = Height;
+	Q.Region = ERailwayLandscapeRegion::FullTerrain;
+	Q.QuadsPerSection = 255;
+	Q.ComponentsPerBlock = 16;
+	Q.WorldPartitionGridSize = 4;
+	const uint64 Before = FPlatformMemory::GetStats().UsedPhysical;
+	FRailwayLandscapeResult Result;
+	FString Report;
+	const double Start = FPlatformTime::Seconds();
+	if (!FRailwayLandscapeGenerator::Generate(Q, W, Result, Report)) { AddError(Report); return false; }
+	const double Seconds = FPlatformTime::Seconds() - Start;
+	const auto Stats = FPlatformMemory::GetStats();
+	AddInfo(Report);
+	TestEqual(TEXT("One full block"), Result.Blocks.Num(), 1);
+	ALandscape* L = Result.Blocks[0].Get();
+	TestEqual(TEXT("4081 x 4081 vertices"), IRailwayLandscapeWriter::Get().Resolution(*L), FIntPoint(4081, 4081));
+	int32 Proxies = 0;
+	for (TActorIterator<ALandscapeStreamingProxy> It(W); It; ++It) Proxies += It->GetLandscapeActor() == L;
+	TestEqual(TEXT("16 streaming proxies of 4 x 4 components (one L0 tile each)"), Proxies, 16);
+	AddInfo(FString::Printf(TEXT("GEO-PB-07: 4081^2 block generated and verified in %.2f s; used physical %.0f MiB before, %.0f MiB after, process peak %.0f MiB"),
+		Seconds, Before / 1048576.0, Stats.UsedPhysical / 1048576.0, Stats.PeakUsedPhysical / 1048576.0));
+	TestTrue(TEXT("GEO-PB-07 time <= 5 min"), Seconds <= 300);
+	const double SaveStart = FPlatformTime::Seconds();
+	TestTrue(TEXT("Save 4081^2 block"), FRailwayLandscapeGenerator::Save(W, Report));
+	AddInfo(FString::Printf(TEXT("Saved level and %d proxies in %.2f s"), Proxies, FPlatformTime::Seconds() - SaveStart));
 	return true;
 }
 #endif
