@@ -140,6 +140,83 @@ TGeoResult<double> FRasterMosaic::Sample(double X,double Y,bool Bilinear) const
     return Conflict ? Result::Failure(EGeoStatus::InvalidInput) : Best;
 }
 
+namespace RasterDetail
+{
+// Sutherland-Hodgman in source index space. Translate before computing
+// areas to avoid cancellation at large projected eastings.
+double Overlap(const FGeoVec2 (&Quad)[4],int I,int J)
+{
+    FGeoVec2 Buffers[2][16];
+    for (int K=0; K<4; ++K) Buffers[0][K]={Quad[K].X-I,Quad[K].Y-J};
+    int N=4;
+    for (int Edge=0; Edge<4 && N; ++Edge)
+    {
+        auto Distance=[Edge](FGeoVec2 P){ return .5+(Edge%2 ? -1. : 1.)*(Edge<2 ? P.X : P.Y); };
+        auto* In=Buffers[Edge%2];
+        auto* Out=Buffers[1-Edge%2];
+        int Count=0;
+        for (int K=0; K<N; ++K)
+        {
+            const auto A=In[K],B=In[(K+1)%N];
+            const double D=Distance(A),E=Distance(B);
+            if (D>=0) Out[Count++]=A;
+            if ((D>=0)!=(E>=0))
+            {
+                const double T=D/(D-E);
+                Out[Count++]={std::lerp(A.X,B.X,T),std::lerp(A.Y,B.Y,T)};
+            }
+        }
+        N=Count;
+    }
+    double Sum=0;
+    for (int K=0; K<N; ++K)
+    {
+        const auto A=Buffers[0][K],B=Buffers[0][(K+1)%N];
+        Sum+=A.X*B.Y-A.Y*B.X;
+    }
+    return .5*std::abs(Sum);
+}
+}
+
+TGeoResult<double> FRasterMosaic::Filter(FGeoVec2 Centre,const FGeoVec2 (&Corners)[4]) const
+{
+    using namespace RasterDetail;
+    const FRasterGrid* Base=nullptr;
+    for (const auto& G : Tiles)
+    {
+        if (!G.IsValid()) return Result::Failure(EGeoStatus::InvalidInput);
+        const auto P=G.Index(Centre);
+        if (P.X>=-.5 && P.Y>=-.5 && P.X<=G.Width-.5 && P.Y<=G.Height-.5
+            && (!Base || std::abs(Det(G))<std::abs(Det(*Base)))) Base=&G;
+    }
+    if (!Base) return Sample(Centre.X,Centre.Y);
+    FGeoVec2 Q[4];
+    double L=1.e9,T=1.e9,R=-1.e9,B=-1.e9;
+    for (int K=0; K<4; ++K)
+    {
+        const auto P=Base->Index(Corners[K]);
+        if (!Finite(P) || std::abs(P.X)>1.e9 || std::abs(P.Y)>1.e9) return Result::Failure(EGeoStatus::OutOfDomain);
+        Q[K]=P;
+        L=std::min(L,P.X); R=std::max(R,P.X); T=std::min(T,P.Y); B=std::max(B,P.Y);
+    }
+    const auto Length=[](FGeoVec2 A,FGeoVec2 C){return std::hypot(A.X-C.X,A.Y-C.Y);};
+    if (std::max(Length(Q[0],Q[1]),Length(Q[0],Q[3]))<2.) return Sample(Centre.X,Centre.Y);
+    if ((R-L+2)*(B-T+2)>1048576.) return Result::Failure(EGeoStatus::OutOfDomain);
+    double Sum=0,Area=0;
+    for (int J=int(std::floor(T+.5)); J<=int(std::ceil(B-.5)); ++J)
+        for (int I=int(std::floor(L+.5)); I<=int(std::ceil(R-.5)); ++I)
+        {
+            const double Weight=Overlap(Q,I,J);
+            if (Weight<=1.e-14) continue;
+            const auto P=Base->Position(I,J);
+            const auto H=Sample(P.X,P.Y,false);
+            if (!H.IsOk()) return H;
+            Sum+=Weight*H.Value();
+            Area+=Weight;
+        }
+    if (!(Area>0) || !std::isfinite(Sum)) return Result::Failure(EGeoStatus::OutOfDomain);
+    return Result::Success(Sum/Area);
+}
 EGeoStatus ResampleRoute(FRasterGrid& Target,const FRasterMosaic& Mosaic,
     const std::function<TGeoResult<FGeoVec2>(FGeoVec2)>& ToSource,
     const std::function<TGeoResult<double>(FGeoVec2,double)>& ToRouteHeight,
@@ -160,7 +237,14 @@ EGeoStatus ResampleRoute(FRasterGrid& Target,const FRasterMosaic& Mosaic,
             if (Include && !Include(P)) continue;
             const auto Q=ToSource(P);
             if (!Q.IsOk()) return Q.Status();
-            const auto Z=Mosaic.Sample(Q.Value().X,Q.Value().Y);
+            FGeoVec2 Corners[4];
+            for (int K=0; K<4; ++K)
+            {
+                const auto C=ToSource(Target.Position(I+(K==1 || K==2 ? .5 : -.5),J+(K>=2 ? .5 : -.5)));
+                if (!C.IsOk()) return C.Status();
+                Corners[K]=C.Value();
+            }
+            const auto Z=Mosaic.Filter(Q.Value(),Corners);
             if (Z.Status()==EGeoStatus::NoData || Z.Status()==EGeoStatus::OutsideCoverage) continue;
             if (!Z.IsOk()) return Z.Status();
             const auto H=ToRouteHeight(P,Z.Value());

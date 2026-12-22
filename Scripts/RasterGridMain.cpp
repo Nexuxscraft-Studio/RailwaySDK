@@ -1,8 +1,11 @@
 #include "GeoCore/RasterGrid.h"
 #include <cassert>
+#include <chrono>
+#include <cstdio>
+#include <random>
 
 using namespace Railway::Geo;
-int main()
+int main(int Argc,char**)
 {
     FRasterGrid A;
     A.Width=A.Height=2;
@@ -35,4 +38,38 @@ int main()
     FRouteHeightField Field(A,3);
     assert(Field.HeightAt(.25,.5).Value().ZM==1.);
     assert(Field.Covers({{0,0},{1,1}},0) && Field.SnapshotId()==3);
+    FGeoVec2 Corners[]={{1,0},{3,0},{3,-2},{1,-2}};
+    Tiles[1].Values[0]=10;
+    assert(M.Filter({2,-1},Corners).Value()==4.5);
+    if (Argc<2) return 0;
+    using Clock=std::chrono::steady_clock;
+    FRasterGrid Source;
+    Source.Width=10001; Source.Height=501;
+    Source.Row={0,1}; Source.Column={1,0};
+    FRasterGrid Target=Source;
+    Source.Values.resize(10001*501);
+    Source.Valid.resize(Source.Values.size(),1);
+    for (std::size_t I=0; I<Source.Values.size(); ++I) Source.Values[I]=double(I%251);
+    const auto Start=Clock::now();
+    assert(ResampleRoute(Target,FRasterMosaic({&Source,1}),XY,Z)==EGeoStatus::Ok);
+    std::printf("PB05 seconds %.4f\n",std::chrono::duration<double>(Clock::now()-Start).count());
+    FRouteHeightField Resident(std::move(Target),1);
+    std::mt19937 Gen(2026);
+    for (int Random=0; Random<2; ++Random)
+    {
+        std::vector<FGeoVec2> Points(10000000);
+        for (std::size_t I=0; I<Points.size(); ++I)
+            Points[I]=Random ? FGeoVec2{(Gen()%100000)*.1,(Gen()%5000)*.1} : FGeoVec2{(I%100000)*.1,125.3};
+        double Results[5];
+        for (double& Time : Results)
+        {
+            double Total=0;
+            const auto Begin=Clock::now();
+            for (auto P : Points) Total+=Resident.HeightAt(P.X,P.Y).Value().ZM;
+            Time=std::chrono::duration<double>(Clock::now()-Begin).count()*100.;
+            std::printf("PB03 random=%d %.3f ns/query checksum %.4f\n",Random,Time,Total);
+        }
+        std::sort(Results,Results+5);
+        std::printf("median %.3f\n",Results[2]);
+    }
 }
