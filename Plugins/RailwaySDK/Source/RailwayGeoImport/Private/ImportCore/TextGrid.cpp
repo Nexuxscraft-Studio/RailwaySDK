@@ -25,11 +25,11 @@ bool Number(View S, double& V)
     auto R = std::from_chars(S.data(), S.data()+S.size(), V);
     return R.ec == std::errc{} && R.ptr == S.data()+S.size() && std::isfinite(V);
 }
-bool EqualKey(View S, View K)
+bool EqualKey(View S, View KeyName)
 {
-    if (S.size()!=K.size()) return false;
+    if (S.size()!=KeyName.size()) return false;
     for (size_t I=0; I<S.size(); ++I)
-        if ((S[I]>='A' && S[I]<='Z' ? S[I]+32 : S[I]) != K[I]) return false;
+        if ((S[I]>='A' && S[I]<='Z' ? S[I]+32 : S[I]) != KeyName[I]) return false;
     return true;
 }
 }
@@ -126,9 +126,9 @@ bool ReadTextGrid(View Bytes, bool XYZ, const FTextGridOptions& O, FRasterGrid& 
                     double I=std::round(U),J=std::round(V);
                     if (!(I>=0 && I<G.Width && J>=0 && J<G.Height && std::abs(U-I)<1e-7 && std::abs(V-J)<1e-7))
                         return Fail("Irregular XYZ lattice");
-                    size_t K=size_t(J)*G.Width+size_t(I);
-                    if (G.Valid[K]) return Fail("Duplicate XYZ point");
-                    G.Values[K]=Z; G.Valid[K]=1;
+                    size_t Index=size_t(J)*G.Width+size_t(I);
+                    if (G.Valid[Index]) return Fail("Duplicate XYZ point");
+                    G.Values[Index]=Z; G.Valid[Index]=1;
                 }
             }
             if (!Pass) Count=N;
