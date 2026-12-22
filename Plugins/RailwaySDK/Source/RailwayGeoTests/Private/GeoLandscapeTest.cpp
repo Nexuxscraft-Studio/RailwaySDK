@@ -517,13 +517,14 @@ bool FRailwayLandscapeGenerateTest::RunTest(const FString&)
 		bool bSame = Before.Num() == After.Num();
 		for (const auto& Pair : Before) bSame &= After.Contains(Pair.Key) && After[Pair.Key] == Pair.Value;
 		TestTrue(TEXT("Artist layers unchanged by in-place regeneration"), bSame);
-		int32 Above = 0, Inside = 0;
+		int32 Above = 0, Inside = 0, MergedChecked = 0, MergedAbove = 0;
 		for (ALandscape* L : FRailwayLandscapeGenerator::FindBlocks(W, S->RouteId))
 		{
 			CheckGenerated(*this, *S, *L, 0.5, TEXT("Regenerated"));
-			TArray<double> Gen, Conf;
+			TArray<double> Gen, Conf, Merged;
 			Writer.Read(*L, FRailwayLandscapeGenerator::GeneratedLayer, Gen, Error);
 			Writer.Read(*L, FRailwayLandscapeGenerator::ConformanceLayer, Conf, Error);
+			const bool bMerged = FApp::CanEverRender() && Writer.Read(*L, NAME_None, Merged, Error);
 			const auto* R = Record(L);
 			const FIntPoint Size = Writer.Resolution(*L);
 			for (int32 J = 0; J < Size.Y; ++J)
@@ -539,11 +540,18 @@ bool FRailwayLandscapeGenerateTest::RunTest(const FString&)
 				const double Underside = S->Anchor->GetActorLocation().Z + 100 * (Profile - 0.9);
 				const double Surface = Gen[J * Size.X + I] + Conf[J * Size.X + I] - L->GetActorLocation().Z;
 				Above += Surface > Underside + R->ScaleZ / 128;
+				if (bMerged)
+				{
+					++MergedChecked;
+					MergedAbove += Merged[J * Size.X + I] > Underside + R->ScaleZ / 128;
+				}
 			}
 		}
 		TestTrue(TEXT("Footprint vertices tested"), Inside > 100);
 		TestEqual(TEXT("No terrain above trackbed underside at LOD0 (GEO-T-UE-LS-06)"), Above, 0);
-		AddInfo(FString::Printf(TEXT("Conformance: %d footprint vertices, %d above underside"), Inside, Above));
+		TestEqual(TEXT("Merged GPU result below trackbed underside"), MergedAbove, 0);
+		AddInfo(FString::Printf(TEXT("Conformance: %d footprint vertices, %d above underside; merged result checked at %d vertices, %d above"),
+			Inside, Above, MergedChecked, MergedAbove));
 
 		// Layout change: refused without confirmation, rolled back on forced failure, then confirmed.
 		auto Blocks = FRailwayLandscapeGenerator::FindBlocks(W, S->RouteId);
