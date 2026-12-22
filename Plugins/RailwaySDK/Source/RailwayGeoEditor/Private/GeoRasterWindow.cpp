@@ -654,6 +654,18 @@ bool FRasterAssetRoundTrip::RunTest(const FString&)
     if (!Saved.IsOk()) { AddError(Window.LastMessage); return false; }
     TestEqual(TEXT("Disk terrain Z"),Saved.Value(),15.);
     TestEqual(TEXT("Disk tile hash"),R.TerrainOutput.Get()->Records[0].ContentHash,TileHash);
+    // Explicit opt-in for the disposable Shipping probe. Never replace an asset.
+    if (FParse::Param(FCommandLine::Get(),TEXT("RasterCookFixture")))
+    {
+        const FString Name=TEXT("/Game/RasterCook505/Height505");
+        if (FPackageName::DoesPackageExist(Name) || FindPackage(nullptr,*Name))
+        { AddError(TEXT("Raster cook fixture already exists")); return false; }
+        auto* Fixture=CreatePackage(*Name);
+        auto* Copy=DuplicateObject<URailwayTerrainDataAsset>(R.TerrainOutput.Get(),Fixture,TEXT("Height505"));
+        Copy->SetFlags(RF_Public|RF_Standalone);
+        const FString File=FPackageName::LongPackageNameToFilename(Name,FPackageName::GetAssetPackageExtension());
+        if (!UPackage::SavePackage(Fixture,Copy,*File,Args)) return false;
+    }
     return true;
 }
 #endif
