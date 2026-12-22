@@ -669,3 +669,202 @@ bool FRasterAssetRoundTrip::RunTest(const FString&)
     return true;
 }
 #endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "GeoLandscapeGenerator.h"
+#include "GeoLandscapeWriter.h"
+#include "GeoUnreal/RailwayRouteAnchor.h"
+#include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
+#include "Landscape.h"
+#include "Misc/App.h"
+#include "LevelEditorSubsystem.h"
+#include "Editor.h"
+
+// Build 005.7 practical test with official DGM1 data (kept outside the repository).
+// Opt-in: -GernrodeLandscape=<Gernrode.tif>. Writes four overlapping ASC tiles derived from
+// the TIFF next to a disposable output folder, imports them through the 005.5 workflow
+// (first valid file wins, RAS-OVERLAP above 1 cm), generates Landscape blocks in a new
+// World Partition level /Game/Gernrode507 and keeps it for the GPU editor inspection.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGernrodeLandscapeTest,"Railway.Geo.Landscape.Gernrode",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGernrodeLandscapeTest::RunTest(const FString&)
+{
+    using namespace Railway::Geo;
+    FString Tif;
+    if (!FParse::Value(FCommandLine::Get(),TEXT("GernrodeLandscape="),Tif))
+    {
+        AddInfo(TEXT("Skipped. Pass -GernrodeLandscape=<DGM1 GeoTIFF> in a disposable project copy."));
+        return true;
+    }
+    const FString Folder=TEXT("/Game/Gernrode507");
+    if (FPackageName::DoesPackageExist(Folder/TEXT("GernrodeMap")))
+    { AddError(TEXT("/Game/Gernrode507 already exists; use a fresh disposable copy")); return false; }
+    FRasterGrid Source;
+    FString Error;
+    if (!ReadGeoTiff(Tif,Source,Error,[]{return false;})) { AddError(Error); return false; }
+    const auto Range=Source.Range();
+    AddInfo(FString::Printf(TEXT("DGM1 %dx%d, step %.3f m, %.2f..%.2f m NHN"),Source.Width,Source.Height,Source.Column.X,Range->first,Range->second));
+    // Four 136 x 136 tiles with a 16-sample overlap; the last one is raised by 2 cm.
+    const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Gernrode507Tiles"));
+    IFileManager::Get().MakeDirectory(*Dir,true);
+    TArray<FString> Tiles;
+    for (int32 T=0; T<4; ++T)
+    {
+        const int32 I0=(T%2)*120, J0=(T/2)*120, N=136;
+        const auto LowerLeft=Source.Position(I0,J0+N-1);
+        FString Text=FString::Printf(TEXT("ncols %d\nnrows %d\nxllcenter %.17g\nyllcenter %.17g\ncellsize %.17g\nNODATA_value -9999\n"),
+            N,N,LowerLeft.X,LowerLeft.Y,Source.Column.X);
+        for (int32 J=J0; J<J0+N; ++J)
+        {
+            for (int32 I=I0; I<I0+N; ++I)
+            {
+                const size_t K=size_t(J)*Source.Width+I;
+                Text+=FString::Printf(TEXT("%s%.17g"),I>I0?TEXT(" "):TEXT(""),Source.Valid[K] ? Source.Values[K]+(T==3 ? 0.02 : 0.) : -9999.);
+            }
+            Text+=TEXT("\n");
+        }
+        const FString Path=Dir/FString::Printf(TEXT("dgm1_part%d.asc"),T);
+        if (!FFileHelper::SaveStringToFile(Text,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return false;
+        Tiles.Add(Path);
+    }
+    const FName Key=TEXT("Gernrode507");
+    if (!URailwayGeoDataSettings::SetDataRoot(Key,Dir,false)) return false;
+    auto Epsg=[](const TCHAR* Code, ERailwayCrsKind Kind)
+    {
+        FRailwayCrsReference R;
+        R.Authority=TEXT("EPSG"); R.Code=Code; R.Kind=Kind;
+        R.Resolution=ERailwayCrsResolution::AssignedByUser;
+        return R;
+    };
+    auto* Geo=NewObject<URailwayGeoDefinition>();
+    auto* Terrain=NewObject<URailwayTerrainDefinition>();
+    auto* Route=NewObject<URailwayRouteDefinition>();
+    Geo->DefinitionId=TEXT("GernrodeGeo507");
+    Terrain->DefinitionId=TEXT("GernrodeTerrain507");
+    Route->DefinitionId=TEXT("GernrodeRoute507");
+    Geo->DisplayName=Terrain->DisplayName=Route->DisplayName=FText::FromString(TEXT("Gernrode DGM1 test area"));
+    Geo->bHasGeographicReference=true;
+    Geo->GeographicCrs=Epsg(TEXT("4258"),ERailwayCrsKind::Geographic2D);
+    Geo->VerticalCrs=Epsg(TEXT("7837"),ERailwayCrsKind::Vertical);
+    Geo->VerticalCrs.HeightKind=ERailwayHeightKind::Normal;
+    Geo->OriginHeightSource=ERailwayOriginHeightSource::AssignedByUser;
+    Geo->RouteProjectionScaleMode=ERailwayRouteProjectionScaleMode::Ellipsoid;
+    Geo->RouteProjectionScaleFactor=1;
+    auto Inverse=ICrsTransformer::Make()->Create(Epsg(TEXT("25832"),ERailwayCrsKind::Projected),Geo->GeographicCrs);
+    FGeoVec3 Centre{648432.5,5733197.5,0};
+    if (!Inverse.Value || Inverse.Value->TransformInPlace({&Centre,1})!=EGeoImportStatus::Ok) return false;
+    Geo->LongitudeDegrees=Centre.X;
+    Geo->LatitudeDegrees=Centre.Y;
+    Geo->ElevationMeters=200;
+    Geo->HeadingRadians=.3;
+    FText Reason;
+    if (!IGeoAssetWriter::Get().CreateRouteSet(Folder,*Geo,*Terrain,*Route,Reason)) { AddError(Reason.ToString()); return false; }
+    auto State=MakeShared<RailwayRaster::FRasterWindow>();
+    auto& R=State->Request;
+    R.Route=TSoftObjectPtr<URailwayRouteDefinition>(FSoftObjectPath(Folder/TEXT("GernrodeRoute507.GernrodeRoute507")));
+    R.Folder=Folder; R.DataRoot=Key; R.DefinitionId=TEXT("GernrodeDGM1Source507");
+    R.Horizontal=Epsg(TEXT("25832"),ERailwayCrsKind::Projected);
+    R.Vertical=Epsg(TEXT("7837"),ERailwayCrsKind::Vertical);
+    R.Vertical.HeightKind=ERailwayHeightKind::Normal;
+    R.Settings.MinRouteMeters={-160,-160}; R.Settings.MaxRouteMeters={160,160};
+    auto& P=R.Provenance;
+    P.Provider=TEXT("LVermGeo Sachsen-Anhalt"); P.ProductName=TEXT("DGM1 (WCS subset, split into test tiles)");
+    P.LicenseId=TEXT("dl-de/by-2-0"); P.Attribution=TEXT("(c) GeoBasis-DE / LVermGeo ST");
+    P.LicenseReviewedBy=TEXT("RailwaySDK local test"); P.LicenseReviewDate=P.AcquisitionDate=P.DownloadDate=TEXT("2026-12-22");
+    for (const auto& T:Tiles) R.Files.AddDefaulted_GetRef().FilePath=T;
+    auto* Package=CreatePackage(*(Folder/TEXT("GernrodeHeight507")));
+    auto* Output=NewObject<URailwayTerrainDataAsset>(Package,TEXT("GernrodeHeight507"),RF_Public|RF_Standalone);
+    R.TerrainOutput=Output;
+    State->Import();
+    AddInfo(State->LastMessage);
+    if (!TestFalse(TEXT("Import produced a manifest"),Output->Records.IsEmpty())) return false;
+    TestTrue(TEXT("RAS-OVERLAP for the raised tile"),State->LastMessage.Contains(TEXT("RAS-OVERLAP"))
+        && State->LastMessage.Contains(TEXT("dgm1_part3.asc")));
+    FSavePackageArgs Args;
+    Args.TopLevelFlags=RF_Public|RF_Standalone;
+    if (!UPackage::SavePackage(Package,Output,*FPackageName::LongPackageNameToFilename(Package->GetName(),FPackageName::GetAssetPackageExtension()),Args)) return false;
+    FRasterGrid Imported;
+    if (!UnpackRaster(*Output,Imported,Error)) { AddError(Error); return false; }
+    const auto Control=Imported.Sample(0,0);
+    if (!TestTrue(TEXT("Control point covered"),Control.IsOk())) return false;
+    AddInfo(FString::Printf(TEXT("Imported route Z at control point %.9f m (expected 10.25, first valid tile wins)"),Control.Value()));
+    TestTrue(TEXT("Control point 210.25 m NHN -> 10.25 m"),FMath::Abs(Control.Value()-10.25)<1.e-6);
+
+    auto* Levels=GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
+    if (!Levels->NewLevel(Folder/TEXT("GernrodeMap"),true)) return false;
+    UWorld* World=GEditor->GetEditorWorldContext().World();
+    auto* Anchor=World->SpawnActor<ARailwayRouteAnchor>(FVector::ZeroVector,FRotator::ZeroRotator);
+    Anchor->Route=R.Route;
+    Anchor->SetActorLabel(TEXT("GernrodeRouteAnchor"));
+    if (!Anchor->RegisterRoute(Reason)) { AddError(Reason.ToString()); return false; }
+    FRailwayLandscapeRequest Q;
+    Q.Anchor=Anchor;
+    Q.TerrainData=Output;
+    Q.Region=ERailwayLandscapeRegion::RouteBounds;
+    Q.MinRouteMeters={-150,-150}; Q.MaxRouteMeters={150,150};
+    Q.QuadsPerSection=31; Q.ComponentsPerBlock=2; Q.WorldPartitionGridSize=1;
+    Q.VerticalHeadroomMeters=50;
+    FRailwayLandscapeContext Context;
+    FString Report;
+    // The rotated 256 m tile does not cover a 310 m route square (-155..155 m on the lattice): refused.
+    TestFalse(TEXT("Real data NoData refused"),FRailwayLandscapeGenerator::Analyze(Q,World,Context,Report));
+    AddInfo(TEXT("Expected refusal: ")+Report);
+    // Owner decision 005.7: the same region can be clipped to complete components, with a warning.
+    Q.NoData=ERailwayLandscapeNoData::ClipToValidData;
+    if (TestTrue(TEXT("Clip to valid data on real tile"),FRailwayLandscapeGenerator::Analyze(Q,World,Context,Report)))
+    {
+        AddInfo(TEXT("Clip preview: ")+Report);
+        TestTrue(TEXT("Clipped real-data plan has no missing height"),Context.Plan.Missing==0 && Context.Plan.Filled==0);
+        TestTrue(TEXT("Clip warning shown"),Context.Plan.ClippedComponents>0 && Report.Contains(TEXT("Warning:")));
+    }
+    Q.NoData=ERailwayLandscapeNoData::Refuse;
+    TestTrue(TEXT("No landscape after refusal"),FRailwayLandscapeGenerator::FindBlocks(World,FName(TEXT("GernrodeRoute507"))).IsEmpty());
+    // Component lattice from the route origin (31 m components): -62..93 m, inside the rotated tile.
+    Q.MinRouteMeters={-60,-60}; Q.MaxRouteMeters={80,80};
+    if (!FRailwayLandscapeGenerator::Analyze(Q,World,Context,Report)) { AddError(Report); return false; }
+    AddInfo(Report);
+    FRailwayLandscapeResult Result;
+    if (!FRailwayLandscapeGenerator::Generate(Q,World,Result,Report)) { AddError(Report); return false; }
+    AddInfo(Report);
+    // Control point is grid vertex (0,0); read the generated layer of the block containing it.
+    double Best=TNumericLimits<double>::Max();
+    for (ALandscape* L:FRailwayLandscapeGenerator::FindBlocks(World,Context.RouteId))
+    {
+        const auto* B=L->FindComponentByClass<URailwayGeoTerrainBlockComponent>();
+        const FIntPoint Size=IRailwayLandscapeWriter::Get().Resolution(*L);
+        const int32 I=FMath::RoundToInt32(-B->MinRouteMeters.X/B->CellSizeMeters), J=FMath::RoundToInt32(-B->MinRouteMeters.Y/B->CellSizeMeters);
+        if (I<0 || J<0 || I>=Size.X || J>=Size.Y) continue;
+        TArray<double> H;
+        if (!IRailwayLandscapeWriter::Get().Read(*L,FRailwayLandscapeGenerator::GeneratedLayer,H,Error)) { AddError(Error); return false; }
+        Best=(H[J*Size.X+I]-Anchor->GetActorLocation().Z)/100.;
+        AddInfo(FString::Printf(TEXT("Landscape vertex at control point: route Z %.5f m = %.5f m NHN (Scale.Z %.6g, step %.4f cm) in %s"),
+            Best,Best+200.,B->ScaleZ,B->ScaleZ/128,*L->GetActorNameOrLabel()));
+        TestTrue(TEXT("Landscape control height within half a quantization step"),FMath::Abs(Best-10.25)<=B->ScaleZ/256/100+1.e-6);
+        // Visible surface: the merged edit-layer result (GPU) and the collision surface at the control point.
+        TArray<double> Merged;
+        if (FApp::CanEverRender() && IRailwayLandscapeWriter::Get().Read(*L,NAME_None,Merged,Error))
+        {
+            const double Surface=(Merged[J*Size.X+I]-Anchor->GetActorLocation().Z)/100.;
+            AddInfo(FString::Printf(TEXT("Merged landscape surface at control point: %.5f m NHN"),Surface+200.));
+            TestTrue(TEXT("Merged surface at control point within half a quantization step"),FMath::Abs(Surface-10.25)<=B->ScaleZ/256/100+1.e-6);
+        }
+        else AddInfo(TEXT("Merged surface check NOT RUN (needs a rendering editor)"));
+    }
+    // Information only: collision updates asynchronously after the edit-layer merge, so an immediate
+    // trace may still see an older surface. Collision accuracy is asserted with latent waits in
+    // Railway.Geo.Landscape.Generate and was checked interactively with Query Z.
+    {
+        FHitResult Hit;
+        const FVector Top=Anchor->GetActorLocation()+FVector(0,0,1.e5), Bottom=Anchor->GetActorLocation()-FVector(0,0,1.e5);
+        if (World->LineTraceSingleByChannel(Hit,Top,Bottom,ECC_Visibility) && Hit.GetActor() && Hit.GetActor()->IsA<ALandscapeProxy>())
+            AddInfo(FString::Printf(TEXT("Immediate collision trace at control point: %.5f m NHN (%s)"),
+                (Hit.ImpactPoint.Z-Anchor->GetActorLocation().Z)/100.+200.,*Hit.GetActor()->GetActorNameOrLabel()));
+        else AddInfo(TEXT("Immediate collision trace at control point found no landscape"));
+    }
+    TestTrue(TEXT("Control vertex found"),Best<1.e6);
+    if (!Levels->SaveCurrentLevel()) { AddError(TEXT("Save failed")); return false; }
+    AddInfo(TEXT("Saved /Game/Gernrode507/GernrodeMap for the GPU editor inspection"));
+    return true;
+}
+#endif

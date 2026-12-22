@@ -535,3 +535,32 @@ the Slate Probe action, real BKG grid, two-file reimport, disk terrain
 round trip, eight-worker benchmark and packaged Shipping height query.
 83/83 automation passed, DataValidation clean. [Evidence](Docs/RailwayGeo/BUILD005_05_VALIDATION.md).
 GEO-O11 editor binary redistribution remains subject to owner approval.
+
+## Build 005.7 — RailwayGeo Landscape generation (provisional GO WITH CONDITIONS)
+
+2026-12-22, feature/build005-07-landscape-generation on f120836.
+Native Unreal Landscapes from the 005.5 height field: engine-free block
+plan on a route-origin lattice, NoData policies, seam-group Z, edit layers
+RailwayGenerated/RailwayConformance/Artist, in-place and layout-change
+regeneration with rollback, World Partition proxies, editor window.
+Development Editor and Win64 Shipping built. Automation 87/87 NullRHI;
+Plan, Generate, Gernrode DGM1 and BlockPerformance passed on D3D12; GeoCore
+PASS. Gernrode control point 210.25005 m NHN (expected 210.25). GEO-PB-07:
+4081² block in 23–28 s, about 310 B peak editor memory per vertex.
+Independent QA findings 1–7, 9–11 and 14 fixed; 8, 12, 13 open (8 fixed later, see below). 005.6 deferred.
+See [validation](Docs/RailwayGeo/BUILD005_07_VALIDATION.md),
+[review](Docs/RailwayGeo/REVIEWS/BUILD005_07_REVIEW.md) and
+[quickstart](Docs/RailwayGeo/LANDSCAPE_QUICKSTART.md).
+
+### Build 005.7 owner decisions — GO WITH CONDITIONS
+
+2026-12-22, same branch. Owner decided O-507-1…6: route-origin block
+lattice permanent (GEO-D25, GEO-D22 harmonized); footprint exporter later in
+RailwayTrack/RailwayRendering; block border transitions and cook/package of
+a generated WP map in 005.8; neighbouring official tiles in 005.10; HLOD and
+Nanite deferred. Implemented the data-edge clip (`ClipToValidData`) with
+preview and warning; visibility holes and component trimming documented as
+technical limitations. Final code: Development Editor and Win64
+Shipping built, automation 87/87 NullRHI, Plan/Generate/Gernrode passed on
+D3D12, GeoCore PASS, GUI clip preview and generation with new screenshots.
+Evidence in the [validation record](Docs/RailwayGeo/BUILD005_07_VALIDATION.md).

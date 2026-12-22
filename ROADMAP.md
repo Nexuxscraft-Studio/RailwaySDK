@@ -31,3 +31,5 @@ Build order can change with owner approval if integration reveals dependencies. 
 Build 003.10 was accepted by the owner (RR-O16). Build 004.1 was merged in PR #18. Build 004.2 implements the [synthetic preview](Docs/RailwayRendering/EDITOR_QUICKSTART.md).
 
 Build 005 was reassigned to RailwayGeo and Build 006 to RailwayMap by the owner's Build 005.1 brief; the former 005 track editor and 006 network entries keep their scope and get new numbers on owner confirmation (GEO-O14).
+
+RailwayGeo status: 005.2–005.5 merged. 005.6 (LiDAR) is deferred by the owner; 005.7 (Landscape generation) does not depend on it and has a provisional GO WITH CONDITIONS ([validation](Docs/RailwayGeo/BUILD005_07_VALIDATION.md)). Next planned: 005.8 terrain tiling and streaming, including the block border investigation and cook/package of a generated World Partition map carried over from 005.7.
