@@ -93,23 +93,63 @@ TGeoResult<double> FRasterGrid::Sample(double X,double Y,bool Bilinear) const
         [this](int I,int J){ return Read(*this,I,J); });
 }
 
+EGeoStatus FRasterMosaic::CheckOverlaps(
+    const std::function<void(const FRasterGrid&,const FRasterGrid&,double)>& Warn,
+    const std::function<bool()>& Cancel) const
+{
+    using namespace RasterDetail;
+    for (std::size_t N=0; N<Tiles.size(); ++N)
+    {
+        const auto& A=Tiles[N];
+        if (!A.IsValid()) return EGeoStatus::InvalidInput;
+        if (Cancel && Cancel()) return EGeoStatus::Cancelled;
+        for (const auto& B:Tiles.first(N))
+        {
+            if (A.HorizontalCrs!=B.HorizontalCrs || A.VerticalCrs!=B.VerticalCrs || A.HeightKind!=B.HeightKind)
+                return EGeoStatus::InvalidInput;
+            if (!Same(A.Column,B.Column) || !Same(A.Row,B.Row)) continue;
+            const auto Q=B.Index(A.Position(0,0));
+            if (!Finite(Q) || Q.X<=-A.Width || Q.Y<=-A.Height || Q.X>=B.Width || Q.Y>=B.Height ||
+                std::abs(Q.X-std::round(Q.X))>1.e-7 || std::abs(Q.Y-std::round(Q.Y))>1.e-7) continue;
+            const int X=int(std::round(Q.X)), Y=int(std::round(Q.Y));
+            double MaxDelta=0;
+            const int EndX=int(std::min<long long>(A.Width,static_cast<long long>(B.Width)-X));
+            const int EndY=int(std::min<long long>(A.Height,static_cast<long long>(B.Height)-Y));
+            for (int J=std::max(0,-Y); J<EndY; ++J)
+            {
+                if (Cancel && !(J%128) && Cancel()) return EGeoStatus::Cancelled;
+                for (int I=std::max(0,-X); I<EndX; ++I)
+                {
+                    auto U=Read(A,I,J), V=Read(B,I+X,J+Y);
+                    if (U.IsOk() && V.IsOk())
+                    {
+                        const double Lo=std::min(U.Value(),V.Value()), Hi=std::max(U.Value(),V.Value());
+                        if (Hi>Lo+0.01) MaxDelta=std::max(MaxDelta,Hi-Lo);
+                    }
+                }
+            }
+            if (MaxDelta>0 && Warn) Warn(B,A,MaxDelta);
+        }
+    }
+    return EGeoStatus::Ok;
+}
+
 TGeoResult<double> FRasterMosaic::Sample(double X,double Y,bool Bilinear) const
 {
     using namespace RasterDetail;
     if (Tiles.empty() || !Finite({X,Y})) return Result::Failure(EGeoStatus::InvalidInput);
     const auto& First=Tiles.front();
     Result Best=Result::Failure(EGeoStatus::OutsideCoverage);
-    bool Conflict=false;
-    double Area=std::numeric_limits<double>::infinity();
     for (const auto& G : Tiles)
-    {
         if (G.HorizontalCrs!=First.HorizontalCrs || G.VerticalCrs!=First.VerticalCrs
             || G.HeightKind!=First.HeightKind || !G.IsValid())
             return Result::Failure(EGeoStatus::InvalidInput);
+    for (const auto& G : Tiles)
+    {
         const auto P=G.Index({X,Y});
         if (!Finite(P) || P.X<=-1 || P.Y<=-1 || P.X>=G.Width || P.Y>=G.Height) continue;
         auto V=G.Sample(X,Y,Bilinear);
-        if (Bilinear && V.Status()==EGeoStatus::OutsideCoverage)
+        if (Bilinear && Tiles.size()>1 && (!V.IsOk() || &G!=&First))
         {
             // Complete the stencil from aligned neighbours only.
             auto Gather=[&](int I,int J)
@@ -117,13 +157,13 @@ TGeoResult<double> FRasterMosaic::Sample(double X,double Y,bool Bilinear) const
                 Result Found=Result::Failure(EGeoStatus::OutsideCoverage);
                 for (const auto& H : Tiles)
                 {
-                    if (!Same(G.Column,H.Column) || !Same(G.Row,H.Row) || H.Convention!=G.Convention || !H.IsValid()) continue;
+                    if (!Same(G.Column,H.Column) || !Same(G.Row,H.Row)) continue;
                     const auto Q=H.Index(G.Position(I,J));
                     if (!Finite(Q) || std::abs(Q.X-std::round(Q.X))>1.e-7 || std::abs(Q.Y-std::round(Q.Y))>1.e-7
                         || Q.X<-.5 || Q.Y<-.5 || Q.X>=H.Width-.5 || Q.Y>=H.Height-.5) continue;
                     auto S=Read(H,int(std::round(Q.X)),int(std::round(Q.Y)));
-                    if (Found.IsOk() && S.IsOk() && Found.Value()!=S.Value()) return Result::Failure(EGeoStatus::InvalidInput);
-                    if (!Found.IsOk()) Found=S;
+                    if (S.IsOk()) return S;
+                    Found=S;
                 }
                 return Found;
             };
@@ -132,12 +172,9 @@ TGeoResult<double> FRasterMosaic::Sample(double X,double Y,bool Bilinear) const
         }
         if (V.Status()==EGeoStatus::InvalidInput) return V;
         if (V.Status()==EGeoStatus::NoData && !Best.IsOk()) Best=V;
-        if (!V.IsOk()) continue;
-        const double A=std::abs(Det(G));
-        if (A==Area && Best.Value()!=V.Value()) Conflict=true;
-        if (A<Area) { Area=A; Best=V; Conflict=false; }
+        if (V.IsOk()) return V;
     }
-    return Conflict ? Result::Failure(EGeoStatus::InvalidInput) : Best;
+    return Best;
 }
 
 namespace RasterDetail
@@ -187,7 +224,7 @@ TGeoResult<double> FRasterMosaic::Filter(FGeoVec2 Centre,const FGeoVec2 (&Corner
         if (!G.IsValid()) return Result::Failure(EGeoStatus::InvalidInput);
         const auto P=G.Index(Centre);
         if (P.X>=-.5 && P.Y>=-.5 && P.X<=G.Width-.5 && P.Y<=G.Height-.5
-            && (!Base || std::abs(Det(G))<std::abs(Det(*Base)))) Base=&G;
+            && G.Sample(Centre.X,Centre.Y,false).IsOk()) { Base=&G; break; }
     }
     if (!Base) return Sample(Centre.X,Centre.Y);
     FGeoVec2 Q[4];

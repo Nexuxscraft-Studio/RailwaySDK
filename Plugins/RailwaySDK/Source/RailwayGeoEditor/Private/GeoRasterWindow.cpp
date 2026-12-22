@@ -140,7 +140,7 @@ static bool Resample(FRailwayRasterRequest& R, const URailwayGeoDefinition& Geo,
     if (Status!=EGeoStatus::Ok || !Grid.Range())
     {
         Error=Status==EGeoStatus::Cancelled ? TEXT("Cancelled") : Status==EGeoStatus::InvalidInput ?
-            TEXT("Conflicting samples or invalid geometry") : TEXT("No coverage or coordinate transformation failed");
+            TEXT("Invalid mosaic geometry") : TEXT("No coverage or coordinate transformation failed");
         return false;
     }
     return true;
@@ -152,6 +152,7 @@ struct FRasterWindow
     TSharedPtr<FStructOnScope> Scope;
     TSharedPtr<IStructureDetailsView> Details;
     TSharedPtr<SMultiLineEditableTextBox> Output;
+    TWeakPtr<SButton> ProbeButton;
     FRasterGrid Preview;
     FString LastMessage;
     FReply Show(const FString& Message)
@@ -252,10 +253,7 @@ struct FRasterWindow
             auto Cancel=[&]{return Task.ShouldCancel();};
             if (Bytes.Num()>=4 && ((Bytes[0]=='I' && Bytes[1]=='I') || (Bytes[0]=='M' && Bytes[1]=='M')))
             {
-                Bytes.Empty();
-                if (!ReadGeoTiff(Path,T,Error,Cancel)) return Show(Error);
-                if (!FFileHelper::LoadFileToArray(Bytes,*Path) || Sha256OfBytes(Bytes)!=Hash)
-                    return Show(TEXT("Source changed during read"));
+                if (!ReadGeoTiffBytes(Bytes,T,Error,Cancel)) return Show(Error);
             }
             else
             {
@@ -318,7 +316,15 @@ struct FRasterWindow
         TArray<FText> Errors;
         if (Save && !Candidate->Validate(Errors)) return Show(Report+FText::Join(FText::FromString(TEXT(" ")),Errors).ToString());
         FRasterGrid Result;
-        if (!Resample(R,*Geo,FRasterMosaic(Tiles),Result,Task,Error)) return Show(Report+Error);
+        const FRasterMosaic Mosaic(Tiles);
+        auto Warn=[&](const FRasterGrid& A,const FRasterGrid& B,double Delta)
+        {
+            Report+=FString::Printf(TEXT("Warning RAS-OVERLAP: %s before %s, max deviation %.9g m (> 0.01 m). First valid sample wins.\n"),
+                UTF8_TO_TCHAR(A.Source.c_str()),UTF8_TO_TCHAR(B.Source.c_str()),Delta);
+        };
+        auto Checked=Mosaic.CheckOverlaps(Warn,[&]{return Task.ShouldCancel();});
+        if (Checked!=EGeoStatus::Ok) return Show(Report+(Checked==EGeoStatus::Cancelled ? TEXT("Cancelled") : TEXT("Invalid mosaic")));
+        if (!Resample(R,*Geo,Mosaic,Result,Task,Error)) return Show(Report+Error);
         Preview=std::move(Result);
         auto Range=Preview.Range();
         Report+=FString::Printf(TEXT("Route Z %.3f..%.3f m, %d of %d valid\n"),Range->first,Range->second,
@@ -376,10 +382,8 @@ struct FRasterWindow
     }
 };
 }
-void OpenRailwayRasterWindow()
+static TSharedRef<SWindow> ShowRasterWindow(TSharedRef<RailwayRaster::FRasterWindow> State)
 {
-	if (!FSlateApplication::IsInitialized()) return;
-	auto State = MakeShared<RailwayRaster::FRasterWindow>();
 	State->Scope = MakeShared<FStructOnScope>(FRailwayRasterRequest::StaticStruct(), reinterpret_cast<uint8*>(&State->Request));
 	FDetailsViewArgs Args;
 	Args.bAllowSearch = true;
@@ -390,11 +394,13 @@ void OpenRailwayRasterWindow()
 	const TWeakPtr<RailwayRaster::FRasterWindow> Weak = State;
 	auto Button = [Weak](const TCHAR* Label, FReply (RailwayRaster::FRasterWindow::*Action)())
 	{
-		return SNew(SButton).Text(FText::FromString(Label)).OnClicked_Lambda([Weak, Action]
+		auto Widget = SNew(SButton).Text(FText::FromString(Label)).OnClicked_Lambda([Weak, Action]
 		{
 			const TSharedPtr<RailwayRaster::FRasterWindow> Pinned = Weak.Pin();
 			return Pinned ? ((*Pinned).*Action)() : FReply::Handled();
 		});
+		if (Action == &RailwayRaster::FRasterWindow::Probe) Weak.Pin()->ProbeButton = Widget;
+		return Widget;
 	};
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(NSLOCTEXT("RailwayGeo", "RasterImportTitle", "Railway Geo Raster Import"))
@@ -425,6 +431,12 @@ void OpenRailwayRasterWindow()
 		OpenWindows.RemoveAll([&Weak](const TSharedPtr<RailwayRaster::FRasterWindow>& S) { return S == Weak.Pin(); });
 	}));
 	FSlateApplication::Get().AddWindow(Window);
+	return Window;
+}
+
+void OpenRailwayRasterWindow()
+{
+	if (FSlateApplication::IsInitialized()) ShowRasterWindow(MakeShared<RailwayRaster::FRasterWindow>());
 }
 
 
@@ -496,6 +508,7 @@ bool FRasterRouteImportTest::RunTest(const FString&)
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/ScopeExit.h"
 #include "PackageTools.h"
+#include "UObject/SavePackage.h"
 #include "Misc/PackageName.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRasterAssetRoundTrip,"Railway.Geo.Raster.Persistence",
@@ -526,7 +539,7 @@ bool FRasterAssetRoundTrip::RunTest(const FString&)
     Geo->DefinitionId=TEXT("Geo505");
     Geo->DisplayName=FText::FromName(Geo->DefinitionId);
     Geo->bHasGeographicReference=true;
-    Geo->LatitudeDegrees=51; Geo->LongitudeDegrees=11; Geo->ElevationMeters=200;
+    Geo->LatitudeDegrees=51.73; Geo->LongitudeDegrees=11.14; Geo->ElevationMeters=200;
     Geo->OriginHeightSource=ERailwayOriginHeightSource::AssignedByUser;
     Geo->GeographicCrs.Authority=TEXT("EPSG");
     Geo->GeographicCrs.Code=TEXT("4258");
@@ -546,7 +559,8 @@ bool FRasterAssetRoundTrip::RunTest(const FString&)
     FText Reason;
     if (!IGeoAssetWriter::Get().CreateRouteSet(Folder,*Geo,*Terrain,*Route,Reason))
     { AddError(Reason.ToString()); return false; }
-    RailwayRaster::FRasterWindow Window;
+    auto State=MakeShared<RailwayRaster::FRasterWindow>();
+    auto& Window=State.Get();
     auto& R=Window.Request;
     R.Route=TSoftObjectPtr<URailwayRouteDefinition>(FSoftObjectPath(Folder/TEXT("Route505.Route505")));
     R.Folder=Folder; R.DataRoot=Key; R.DefinitionId=TEXT("Source505");
@@ -559,10 +573,53 @@ bool FRasterAssetRoundTrip::RunTest(const FString&)
     R.Files.AddDefaulted_GetRef().FilePath=Path;
     auto Write=[&](const FString& Body)
     {
-        return FFileHelper::SaveStringToFile(TEXT("ncols 2\nnrows 2\nxllcenter 10.99\nyllcenter 50.99\ncellsize 0.02\n")+Body,
+        return FFileHelper::SaveStringToFile(TEXT("ncols 2\nnrows 2\nxllcenter 11.13\nyllcenter 51.72\ncellsize 0.02\n")+Body,
             *Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     };
     if (!Write(TEXT("212 212\n212 212"))) return false;
+    FString Controls;
+    if (FParse::Value(FCommandLine::Get(),TEXT("GeoGcgControls="),Controls))
+    {
+        const FName GridKey=*(TEXT("Grid")+Id);
+        if (!URailwayGeoDataSettings::SetDataRoot(GridKey,Controls,false)) return false;
+        ON_SCOPE_EXIT { GetMutableDefault<URailwayGeoDataSettings>()->DataRoots.Remove(GridKey); };
+        R.Settings.GeoidGridDataRoot=GridKey;
+        R.Settings.GeoidGridRelativePath=TEXT("grid.bin");
+        R.Settings.GeoidGridSha256=TEXT("523f861e2d28aae7f4eed832f89e0340117c7bf0b865fc63a515fee560a794b9");
+        R.Vertical.Code=TEXT("4937");
+        R.Vertical.HeightKind=ERailwayHeightKind::Ellipsoidal;
+        Window.Probe();
+        auto H=Window.Preview.Sample(0,0);
+        if (!H.IsOk()) { AddError(Window.LastMessage); return false; }
+        // BKG gintbs control 4 at 51.73 N 11.14 E, same B3 comparison as CrsRegistry.
+        AddInfo(FString::Printf(TEXT("GCG2016 raster route Z %.9f m"),H.Value()));
+        TestTrue(TEXT("BKG raster comparison"),FMath::Abs(H.Value()-(212.-44.604-200.))<=0.02);
+        R.Settings.GeoidGridSha256[0]='0';
+        Window.Probe();
+        TestTrue(TEXT("Bad grid hash blocked"),Window.LastMessage.Contains(TEXT("Vertical transformation unavailable")));
+        R.Vertical=Geo->VerticalCrs;
+        R.Settings.GeoidGridDataRoot=NAME_None;
+        R.Settings.GeoidGridRelativePath.Reset();
+        R.Settings.GeoidGridSha256.Reset();
+    }
+    const FString Other=Dir/TEXT("other.asc");
+    if (Files.Copy(*Other,*Path)!=COPY_OK) return false;
+    R.Files.AddDefaulted_GetRef().FilePath=Other;
+    const FString OutputName=Folder/TEXT("Output505");
+    auto* Package=CreatePackage(*OutputName);
+    auto* Output=NewObject<URailwayTerrainDataAsset>(Package,TEXT("Output505"),RF_Public|RF_Standalone);
+    R.TerrainOutput=Output;
+    if (FParse::Param(FCommandLine::Get(),TEXT("RasterSlateTest")))
+    {
+        auto Panel=ShowRasterWindow(State);
+        ON_SCOPE_EXIT { Panel->RequestDestroyWindow(); };
+        auto Probe=Window.ProbeButton.Pin();
+        if (!Probe) return false;
+        Probe->SimulateClick();
+        if (!TestTrue(TEXT("Slate probe produced preview"),Window.Output->GetText().ToString().Contains(TEXT("Route Z"))))
+        { AddError(Window.LastMessage); return false; }
+        AddInfo(TEXT("Slate raster window opened and Probe button populated the preview"));
+    }
     Window.Import();
     TestTrue(TEXT("Missing licence refused"),R.Existing.IsNull());
     P.LicenseId=TEXT("CC0-1.0");
@@ -581,6 +638,22 @@ bool FRasterAssetRoundTrip::RunTest(const FString&)
     auto Z=Window.Preview.Sample(0,0);
     if (!Z.IsOk() || Source->SettingsHash==Hash) { AddError(Window.LastMessage); return false; }
     TestEqual(TEXT("Reimport updated route Z"),Z.Value(),15.);
-    return FGeoVectorImportService::SaveSource(*Source,Reason);
+    TestTrue(TEXT("Warning names competing files and maximum deviation"),
+        Window.LastMessage.Contains(TEXT("RAS-OVERLAP: plane.asc before other.asc, max deviation 3 m")));
+    if (!FGeoVectorImportService::SaveSource(*Source,Reason)) return false;
+    FSavePackageArgs Args;
+    Args.TopLevelFlags=RF_Public|RF_Standalone;
+    const FString Filename=FPackageName::LongPackageNameToFilename(OutputName,FPackageName::GetAssetPackageExtension());
+    if (!UPackage::SavePackage(Package,Output,*Filename,Args)) return false;
+    if (Output->Records.IsEmpty()) return false;
+    const auto TileHash=Output->Records[0].ContentHash;
+    UPackageTools::UnloadPackages({Package});
+    Window.Preview={};
+    Window.Load();
+    auto Saved=Window.Preview.Sample(0,0);
+    if (!Saved.IsOk()) { AddError(Window.LastMessage); return false; }
+    TestEqual(TEXT("Disk terrain Z"),Saved.Value(),15.);
+    TestEqual(TEXT("Disk tile hash"),R.TerrainOutput.Get()->Records[0].ContentHash,TileHash);
+    return true;
 }
 #endif

@@ -30,6 +30,9 @@ class RAILWAYGEO_API FRasterMosaic
 {
     std::span<const FRasterGrid> Tiles;
 public:
+    // One diagnostic per aligned file pair, independent of target sampling.
+    EGeoStatus CheckOverlaps(const std::function<void(const FRasterGrid&,const FRasterGrid&,double)>& Warn,
+                             const std::function<bool()>& Cancel={}) const;
     TGeoResult<double> Filter(FGeoVec2 Centre, const FGeoVec2 (&Corners)[4]) const;
     explicit FRasterMosaic(std::span<const FRasterGrid> Grids) : Tiles(Grids) {}
     TGeoResult<double> Sample(double X, double Y, bool Bilinear=true) const;

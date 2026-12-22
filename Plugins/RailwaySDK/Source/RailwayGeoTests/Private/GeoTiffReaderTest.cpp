@@ -60,6 +60,12 @@ bool FGeoTiffReaderTest::RunTest(const FString&)
     TestFalse(TEXT("Dimensions"), Load(Make(1,100000000,3)));
     TestFalse(TEXT("Invalid raster key"), Load(Make(3,2,3)));
     TestFalse(TEXT("Wrong GeoKey tag type"), Load(Make(1,2,1)));
+    auto Huge=Make(1,2,3);
+    FMemory::Memset(Huge.GetData()+10+12*10+4,0xff,4);
+    TestFalse(TEXT("Reject oversized IFD value before decode"),Load(Huge));
+    Huge=Make(1,2,3);
+    FMemory::Memset(Huge.GetData()+10+12*8+8,0xff,4);
+    TestFalse(TEXT("Reject oversized compressed strip"),Load(Huge));
     auto Short = Make(1,2,3);
     Short.SetNum(294);
     TestFalse(TEXT("Truncated strip"), Load(Short));

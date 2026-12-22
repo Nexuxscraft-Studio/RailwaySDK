@@ -1,6 +1,7 @@
 #include "GeoTiffReader.h"
 #include <charconv>
 #include <memory>
+#include "HAL/FileManager.h"
 
 #if RAILWAY_WITH_PROJ
 THIRD_PARTY_INCLUDES_START
@@ -15,6 +16,93 @@ namespace Railway::Geo
 namespace
 {
 // Keep libtiff's default anonymous tag handling. No global tag extender or error hooks.
+// Validate the exact immutable input before LibTiff 4.2 reads its first IFD.
+// Cap metadata, decoded geometry and compressed byte counts independently.
+struct FTiffInput
+{
+    TConstArrayView<uint8> Bytes;
+    uint64 Cursor=0;
+    bool CheckDirectory() const
+    {
+        const uint64 Size=Bytes.Num();
+        if (Size<16 || Size>268435456 || Bytes[0]!=Bytes[1] || (Bytes[0]!='I' && Bytes[0]!='M')) return false;
+        const bool Little=Bytes[0]=='I';
+        auto Get=[&](uint64 Pos,int N)
+        {
+            uint64 V=0;
+            for (int I=0; I<N; ++I) V=(V<<8)|Bytes[int32(Pos+(Little ? N-1-I : I))];
+            return V;
+        };
+        const auto Version=Get(2,2);
+        const bool Big=Version==43;
+        if (Big ? (Get(4,2)!=8 || Get(6,2)!=0) : Version!=42) return false;
+        const int Ptr=Big ? 8 : 4, Len=Big ? 8 : 2, Entry=4+2*Ptr;
+        const auto Offset=Get(Ptr,Ptr);
+        if (Offset<uint64(2*Ptr) || Offset>Size-Len) return false;
+        const auto Count=Get(Offset,Len);
+        if (!Count || Count>512 || Offset+Len+Count*Entry+Ptr>Size ||
+            Get(Offset+Len+Count*Entry,Ptr)!=0) return false;
+        uint64 Total=0,W=0,H=0,Previous=0,Blocks=0,Counts=0;
+        constexpr int Widths[]={0,1,1,2,4,8,1,1,2,4,8,4,8,4,0,0,8,8,8};
+        for (uint64 I=0; I<Count; ++I)
+        {
+            const auto P=Offset+Len+I*Entry;
+            const auto Tag=Get(P,2), Type=Get(P+2,2), N=Get(P+4,Ptr);
+            if (Tag<=Previous || Type>=19 || !Widths[Type] || !N || N>1048576) return false;
+            Previous=Tag;
+            const int Unit=Widths[Type];
+            const auto Length=N*Unit;
+            Total+=Length;
+            if (Total>16777216) return false;
+            const auto Field=P+4+Ptr;
+            const auto Start=Length<=uint64(Ptr) ? Field : Get(Field,Ptr);
+            if (Start>Size || Length>Size-Start) return false;
+            const bool Integer=Type==3 || Type==4 || (Big && Type==16);
+            if (Tag==256 || Tag==257 || Tag==258 || Tag==277 || Tag==322 || Tag==323)
+            {
+                if (!Integer || N!=1) return false;
+                const auto V=Get(Start,Unit);
+                if (!V || V>64000000 || (Tag==277 && V!=1) || (Tag==258 && V>64)) return false;
+                if (Tag==256) W=V;
+                if (Tag==257) H=V;
+            }
+            if (Tag==273 || Tag==324)
+            {
+                if (Blocks || !Integer) return false;
+                Blocks=N;
+                for (uint64 J=0; J<N; ++J) if (Get(Start+J*Unit,Unit)>=Size) return false;
+            }
+            if (Tag==279 || Tag==325)
+            {
+                if (Counts || !Integer) return false;
+                Counts=N;
+                for (uint64 J=0; J<N; ++J)
+                {
+                    const auto V=Get(Start+J*Unit,Unit);
+                    if (!V || V>67108864 || V>Size) return false;
+                }
+            }
+        }
+        return W>=2 && H>=2 && W*H<=64000000 && Blocks && Blocks==Counts;
+    }
+    static tmsize_t Read(thandle_t Handle,void* Dest,tmsize_t Length)
+    {
+        auto& S=*static_cast<FTiffInput*>(Handle);
+        if (Length<0 || uint64(Length)>uint64(S.Bytes.Num())-S.Cursor) return 0;
+        FMemory::Memcpy(Dest,S.Bytes.GetData()+S.Cursor,Length);
+        S.Cursor+=Length;
+        return Length;
+    }
+    static toff_t Seek(thandle_t Handle,toff_t Offset,int Mode)
+    {
+        auto& S=*static_cast<FTiffInput*>(Handle);
+        const uint64 Size=S.Bytes.Num();
+        const uint64 Position=(Mode==SEEK_SET ? 0 : Mode==SEEK_CUR ? S.Cursor : Size)+Offset;
+        if (Position>Size) return toff_t(-1);
+        return S.Cursor=Position;
+    }
+};
+
 struct FRawTag
 {
     uint32 Count{};
@@ -84,12 +172,29 @@ template<class T> double ReadNumber(const uint8* P)
 
 bool ReadGeoTiff(const FString& Path, FRasterGrid& Out, FString& Error, TFunctionRef<bool()> Cancelled)
 {
+    TUniquePtr<FArchive> Stream(IFileManager::Get().CreateFileReader(*Path));
+    if (!Stream || Stream->TotalSize()<16 || Stream->TotalSize()>268435456 || Cancelled())
+    { Error=TEXT("Missing, cancelled or oversized TIFF"); return false; }
+    TArray<uint8> Bytes;
+    Bytes.SetNumUninitialized(int32(Stream->TotalSize()));
+    Stream->Serialize(Bytes.GetData(),Bytes.Num());
+    if (Stream->IsError()) { Error=TEXT("TIFF read failed"); return false; }
+    return ReadGeoTiffBytes(Bytes,Out,Error,Cancelled);
+}
+
+bool ReadGeoTiffBytes(TConstArrayView<uint8> BytesIn, FRasterGrid& Out, FString& Error, TFunctionRef<bool()> Cancelled)
+{
     auto Fail=[&](const TCHAR* Message){ Error=Message; return false; };
 #if !RAILWAY_WITH_PROJ
     return Fail(TEXT("GeoTIFF requires Win64 x64"));
 #else
     if (Cancelled()) return Fail(TEXT("Cancelled"));
-    std::unique_ptr<TIFF,decltype(&TIFFClose)> Handle(TIFFOpenW(*Path,"rm"), TIFFClose);
+    FTiffInput Input{BytesIn};
+    if (!Input.CheckDirectory()) return Fail(TEXT("Malformed, multi-image or over-budget TIFF directory"));
+    std::unique_ptr<TIFF,decltype(&TIFFClose)> Handle(TIFFClientOpen("RailwayGeo","rm",&Input,
+        FTiffInput::Read,[](thandle_t,void*,tmsize_t)->tmsize_t{return 0;},FTiffInput::Seek,
+        [](thandle_t){return 0;},[](thandle_t H)->toff_t{return static_cast<FTiffInput*>(H)->Bytes.Num();},
+        nullptr,nullptr),TIFFClose);
     TIFF* File=Handle.get();
     if (!File || !TIFFLastDirectory(File)) return Fail(TEXT("Unreadable or multi-image TIFF"));
     uint32 W{},H{};
