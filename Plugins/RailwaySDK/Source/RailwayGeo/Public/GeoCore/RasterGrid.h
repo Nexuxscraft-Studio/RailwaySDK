@@ -55,6 +55,8 @@ class RAILWAYGEO_API FRouteHeightField final : public IHeightField
 {
     const FRasterGrid Data;
     const std::uint64_t Id;
+    const bool Ready=Data.IsValid();
+    const FGeoVec2 First=Data.Position(0,0);
 public:
     FRouteHeightField(FRasterGrid Grid, std::uint64_t Snapshot) : Data(std::move(Grid)), Id(Snapshot) {}
     TGeoResult<FHeightSample> HeightAt(double XM, double YM) const override;

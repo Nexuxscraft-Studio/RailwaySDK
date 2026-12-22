@@ -262,6 +262,21 @@ EGeoStatus ResampleRoute(FRasterGrid& Target,const FRasterMosaic& Mosaic,
 
 TGeoResult<FHeightSample> FRouteHeightField::HeightAt(double XM,double YM) const
 {
+    // Reuse immutable geometry validation for axis-aligned route grids.
+    if (Ready && Data.Row.X==0 && Data.Column.Y==0 && std::isfinite(XM) && std::isfinite(YM))
+    {
+        using Fast=TGeoResult<FHeightSample>;
+        const double X=(XM-First.X)/Data.Column.X,Y=(YM-First.Y)/Data.Row.Y;
+        if (!(X>=0 && Y>=0 && X<=Data.Width-1 && Y<=Data.Height-1)) return Fast::Failure(EGeoStatus::OutsideCoverage);
+        const int I=std::min(int(X),Data.Width-2),J=std::min(int(Y),Data.Height-2);
+        const auto A=std::size_t(J)*Data.Width+I,B=A+Data.Width;
+        const auto* V=Data.Valid.data();
+        const auto* Z=Data.Values.data();
+        if (!V[A] || !V[A+1] || !V[B] || !V[B+1] || !std::isfinite(Z[A]) || !std::isfinite(Z[A+1])
+            || !std::isfinite(Z[B]) || !std::isfinite(Z[B+1])) return Fast::Failure(EGeoStatus::NoData);
+        const double Value=std::lerp(std::lerp(Z[A],Z[A+1],X-I),std::lerp(Z[B],Z[B+1],X-I),Y-J);
+        return Fast::Success({Value,std::numeric_limits<double>::quiet_NaN(),0,0});
+    }
     const auto H=Data.Sample(XM,YM);
     using R=TGeoResult<FHeightSample>;
     return H.IsOk() ? R::Success({H.Value(),std::numeric_limits<double>::quiet_NaN(),0,0}) : R::Failure(H.Status());
