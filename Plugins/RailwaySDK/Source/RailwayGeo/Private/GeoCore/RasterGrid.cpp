@@ -99,6 +99,7 @@ TGeoResult<double> FRasterMosaic::Sample(double X,double Y,bool Bilinear) const
     if (Tiles.empty() || !Finite({X,Y})) return Result::Failure(EGeoStatus::InvalidInput);
     const auto& First=Tiles.front();
     Result Best=Result::Failure(EGeoStatus::OutsideCoverage);
+    bool Conflict=false;
     double Area=std::numeric_limits<double>::infinity();
     for (const auto& G : Tiles)
     {
@@ -133,10 +134,10 @@ TGeoResult<double> FRasterMosaic::Sample(double X,double Y,bool Bilinear) const
         if (V.Status()==EGeoStatus::NoData && !Best.IsOk()) Best=V;
         if (!V.IsOk()) continue;
         const double A=std::abs(Det(G));
-        if (A==Area && Best.Value()!=V.Value()) return Result::Failure(EGeoStatus::InvalidInput);
-        if (A<Area) { Area=A; Best=V; }
+        if (A==Area && Best.Value()!=V.Value()) Conflict=true;
+        if (A<Area) { Area=A; Best=V; Conflict=false; }
     }
-    return Best;
+    return Conflict ? Result::Failure(EGeoStatus::InvalidInput) : Best;
 }
 
 EGeoStatus ResampleRoute(FRasterGrid& Target,const FRasterMosaic& Mosaic,
