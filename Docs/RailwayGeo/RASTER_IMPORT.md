@@ -2,8 +2,11 @@
 
 Win64 x64, UE 5.9. Only open trusted local files. Read the
 [dependency notes](../../Plugins/RailwaySDK/ThirdParty/libgeotiff/README.md)
-before distributing an editor. The engine TIFF parser allocates directory
-metadata before RailwayGeo can apply its sample and block limits.
+before distributing an editor. Before calling UE LibTiff the reader checks the
+same byte buffer used for hashing and decoding. It limits the directory to
+512 sorted entries and 16 MiB of tag data, with at most 1,048,576 values
+per entry. Compressed and decoded blocks are capped at 64 MiB each.
+These checks do not replace maintenance of the engine codecs.
 
 ## Editor
 
@@ -58,12 +61,14 @@ metadata before RailwayGeo can apply its sample and block limits.
   64 million samples, 64 MiB block. File hashing reads the whole file.
   Cancellation is cooperative during parsing and resampling. File reads,
   hashing, packing and saving are synchronous.
-- Aligned neighbours can complete a bilinear stencil. Smallest valid cell
-  area wins across resolutions. Conflicting equal-resolution values at a
-  sampled location abort the run, including differences below 1 cm. This
-  conservative rule still needs alignment with the priority/warning wording
-  in TERRAIN_GENERATION and the hard errors in GEO_DATA_IMPORT. No exhaustive
-  scan of unsampled overlaps. Missing coverage remains masked.
+- Arrange Files from highest to lowest priority before importing. The
+  first valid sample wins, including across resolutions. NoData lets
+  a later file supply the value. Aligned tiles can complete the four
+  corners of the interpolation stencil. All aligned shared points are
+  compared before cropping. For a difference strictly above 1 cm,
+  RAS-OVERLAP lists both relative paths and the largest difference for
+  the pair. Import continues without averaging. Reimport preserves order.
+  Missing coverage remains masked.
 - L0 route grid axes point toward increasing X and Y. Extents are padded to
   multiples of 1020 intervals with invalid cells. Inline v1 tiles store
   little-endian origin, step, indices, side, level, binary64 Z and byte mask.

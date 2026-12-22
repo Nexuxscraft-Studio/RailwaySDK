@@ -524,3 +524,14 @@ and Win64 Shipping built. Automation 83/83 including Gernrode DGM1, Python
 semantics, trusted TIFF limitation and editor redistribution before sign-off.
 See [validation and gaps](Docs/RailwayGeo/BUILD005_05_VALIDATION.md)
 and [editor instructions](Docs/RailwayGeo/RASTER_IMPORT.md).
+
+### Build 005.5 follow-up — PR #33
+
+2026-12-22, feature/build005-05-raster-import, implementation 7aad631.
+Owner decision applied across code, tests and specifications. First valid
+file wins. Aligned differences strictly above 1 cm warn with both paths
+and maximum deviation. TIFF directory budgets run before LibTiff. Verified
+the Slate Probe action, real BKG grid, two-file reimport, disk terrain
+round trip, eight-worker benchmark and packaged Shipping height query.
+83/83 automation passed, DataValidation clean. [Evidence](Docs/RailwayGeo/BUILD005_05_VALIDATION.md).
+GEO-O11 editor binary redistribution remains subject to owner approval.

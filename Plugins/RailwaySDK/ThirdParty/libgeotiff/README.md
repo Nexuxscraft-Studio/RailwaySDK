@@ -10,4 +10,6 @@ UE supplies the archives including zlib and libjpeg-turbo. Do not redistribute
 editor binaries without owner review of engine and transitive notices (GEO-O11).
 
 Use trusted local input only. This engine version lacks per-open allocation limits.
-Block and sample limits in the reader do not protect the initial TIFF directory parse.
+RailwayGeo validates directory layout, tag and block budgets and dimensions
+before TIFFClientOpen. The same read-only buffer backs validation and decode.
+This resource check does not isolate native codecs from untrusted input.
