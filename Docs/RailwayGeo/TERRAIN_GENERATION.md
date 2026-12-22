@@ -32,7 +32,7 @@ flowchart TD
 
 - Source sample positions follow the sample convention (PixelIsArea/PixelIsPoint, `xllcorner`/`xllcenter`). The import report shows the convention and its origin.
 - Target grid lives in the route frame, anchored at `TileOriginRouteMeters`, sample k at `k·Δ_L` exactly. Because the route frame is rotated by ψ and differs from P by convergence and scale, source and target grids never coincide; resampling is unavoidable and documented in the accuracy budget.
-- Tile overlap between source tiles: identical samples (same grid) are compared; differences above tolerance (default 1 cm) produce a warning listing tiles; priority order decides. Different grids: priority order, no blending in Build 005.5 (feathered blending optional later).
+- Tile overlap between source tiles: identical samples (same grid) are compared; differences strictly above 1 cm produce one RAS-OVERLAP warning per pair with both relative paths and maximum deviation. Check all aligned shared samples before cropping. The first valid file in saved import order wins, also across different resolutions. Skip NoData. Never blend conflicting heights.
 - Missing data: NoData stays NoData by default. Filling is explicit and flagged per sample mask; it never runs silently.
 
 ## 4. Height queries

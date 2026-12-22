@@ -14,6 +14,8 @@ public class RailwayGeoImport : ModuleRules
         PrivateDefinitions.Add("RAILWAY_WITH_PROJ=" + (Triplet.Length > 0 ? "1" : "0"));
         if (Triplet.Length > 0)
         {
+            AddEngineThirdPartyPrivateStaticDependencies(Target, "LibTiff", "zlib", "LibJpegTurbo");
+            PrivateIncludePaths.Add(Path.Combine(PluginDirectory, "ThirdParty/libgeotiff"));
             string Root = Path.Combine(EngineDirectory, "Plugins/Runtime/GeoReferencing/Source/ThirdParty/vcpkg-installed", Triplet);
             PublicSystemIncludePaths.Add(Path.Combine(Root, "include"));
             foreach (string Lib in new[] { "proj", "sqlite3" })

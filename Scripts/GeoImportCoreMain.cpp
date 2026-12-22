@@ -163,8 +163,42 @@ void Fuzz(const std::string& Name, EVectorFormat Format, const FGeoVectorReadOpt
 }
 }
 
+#include "ImportCore/TextGrid.h"
+#include <chrono>
+static void TestTextGrid()
+{
+    FRasterGrid G;
+    FTextGridOptions O;
+    std::string E;
+    const std::string Header="NCOLS 2\nnrows 2\nXLLCORNER 10\nyllcorner 20\ncellsize 2\n";
+    assert(ReadTextGrid(Header+"NODATA_value -9999\n0 2\n4 -9999\n",false,O,G,E));
+    assert(G.Position(0,0).X==11 && G.Position(0,0).Y==23 && G.Valid[0] && !G.Valid[3]);
+    assert(!ReadTextGrid(Header+"1 2\n3 nan",false,O,G,E) && !G.Valid[3]);
+    assert(!ReadTextGrid("ncols 99999999999\nnrows 2\nxllcenter 1\nyllcenter 2\ncellsize 1",false,O,G,E));
+    assert(ReadTextGrid("ncols 2\nnrows 2\nxllcenter 11\nyllcenter 21\ncellsize 2\n0 2\n4 6",false,O,G,E));
+    assert(G.Sample(12,22).Value()==3);
+    O.X=2; O.Z=0;
+    const std::string Points="6 21 13\n0 23 11\n4 21 11\n";
+    assert(!ReadTextGrid(Points,true,O,G,E));
+    assert(!ReadTextGrid(Points+"2 23 13\n2 23 13",true,O,G,E));
+    assert(!ReadTextGrid(Points+"2 23 12.5",true,O,G,E));
+    assert(ReadTextGrid(Points+"2 23 13",true,O,G,E) && G.Sample(12,22).Value()==3);
+    O.Cancel=[] {return true;};
+    assert(!ReadTextGrid(Header,false,O,G,E) && E=="Cancelled");
+    std::string Tile="ncols 1000\nnrows 1000\nxllcorner 0\nyllcorner 0\ncellsize 1\n";
+    for(int R=0;R<1000;++R) {
+        for(int C=0;C<1000;++C) Tile+="123.125 ";
+        Tile+="\n";
+    }
+    auto Start=std::chrono::steady_clock::now();
+    assert(ReadTextGrid(Tile,false,{},G,E) && G.Values.back()==123.125);
+    std::cout<<"ASC 1M cells ms "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-Start).count()
+             <<" input + grid bytes "<<Tile.size()+G.Values.size()*sizeof(double)+G.Valid.size()<<"\n";
+}
+
 int main(int argc, char** argv)
 {
+    TestTextGrid();
     assert(argc == 2);
     Dir = argv[1];
     using S = FGeoImportIssue::ESeverity;

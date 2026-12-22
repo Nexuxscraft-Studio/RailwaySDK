@@ -239,6 +239,38 @@ struct RAILWAYDEFINITIONS_API FRailwayRasterSettings
 	GENERATED_BODY()
 
 
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FIntVector XYZColumns = FIntVector(0,1,2);
+    UPROPERTY(EditAnywhere, Category="Raster")
+    double StepMeters = 1;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FVector2D MinRouteMeters = FVector2D(-510,-510);
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FVector2D MaxRouteMeters = FVector2D(510,510);
+    UPROPERTY(EditAnywhere, Category="Raster")
+    bool bClipGeographic = false;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FVector2D MinLonLat = FVector2D(-180,-90);
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FVector2D MaxLonLat = FVector2D(180,90);
+    UPROPERTY(EditAnywhere, Category="Raster")
+    TSoftObjectPtr<URailwayGeoSourceDefinition> Corridor;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FString FeatureId;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    double HalfWidthMeters = 500;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    double MarginMeters = 2;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    bool bAcceptWgs84Etrs89Approximation = false;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FName GeoidGridDataRoot;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FString GeoidGridRelativePath;
+    UPROPERTY(EditAnywhere, Category="Raster")
+    FString GeoidGridSha256;
+    UPROPERTY(VisibleAnywhere, Category="Raster")
+    TSoftObjectPtr<URailwayGeoDefinition> RouteGeo;
 };
 
 UENUM()

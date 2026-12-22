@@ -70,7 +70,7 @@ Parsers and processing kernels live in `RailwayGeoImport/Private/ImportCore/` (s
 
 ## 7. Validation and error handling
 
-Each reader returns a structured report (`Info`, `Warning`, `Error` with codes). Hard errors: unknown CRS (unless user assigns), unknown vertical CRS for height data, non-finite values, inconsistent dimensions, irregular XYZ grids, overlapping tiles with conflicting values beyond tolerance, bounds outside the CRS area of use by more than a margin, missing licence/attribution in the source definition. Warnings: NoData coverage > threshold, sample convention inferred from preset, approximate datum shift, duplicate vertices.
+Each reader returns a structured report (`Info`, `Warning`, `Error` with codes). Hard errors: unknown CRS (unless user assigns), unknown vertical CRS for height data, non-finite values, inconsistent dimensions, irregular XYZ grids, bounds outside the CRS area of use by more than a margin, missing licence/attribution in the source definition. Warnings: aligned source samples differing by more than 1 cm (RAS-OVERLAP, first valid file wins), NoData coverage > threshold, sample convention inferred from preset, approximate datum shift, duplicate vertices.
 
 ## 8. Untrusted input (security)
 
