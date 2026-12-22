@@ -119,9 +119,9 @@ bool ReadGeoTiff(const FString& Path, FRasterGrid& Out, FString& Error, TFunctio
     if (Matrix.Data)
     {
         const auto* A=static_cast<double*>(Matrix.Data);
-        if (Matrix.Count!=16 || Scale.Data || Tie.Data || A[2] || A[6] || A[8] || A[9] || A[11]
+        if (Matrix.Count!=16 || A[1] || A[4] || Scale.Data || Tie.Data || A[2] || A[6] || A[8] || A[9] || A[11]
             || A[12] || A[13] || A[14] || A[15]!=1 || (A[10]!=0 && A[10]!=1))
-            return Fail(TEXT("Require a single 2D affine transformation"));
+            return Fail(TEXT("Require a single 2D affine transformation without rotation or shear"));
         Grid.Origin={A[3],A[7]};
         Grid.Column={A[0],A[4]};
         Grid.Row={A[1],A[5]};

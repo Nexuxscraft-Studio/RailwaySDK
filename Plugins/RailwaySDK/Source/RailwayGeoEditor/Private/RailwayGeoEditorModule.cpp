@@ -1,3 +1,4 @@
+#include "GeoRasterWindow.h"
 #include "Modules/ModuleManager.h"
 #include "GeoVectorCommands.h"
 #include "ToolMenus.h"
@@ -52,6 +53,9 @@ public:
             FToolMenuOwnerScoped Owner(this);
             UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Tools");
             FToolMenuSection& Section = Menu->FindOrAddSection("Railway", NSLOCTEXT("RailwayGeo", "RailwaySection", "Railway"));
+            Section.AddMenuEntry("RailwayGeoRaster", NSLOCTEXT("RailwayGeo","Raster","Import Terrain Raster..."),
+                NSLOCTEXT("RailwayGeo","RasterTip","Validate and sample elevation grids."), FSlateIcon(),
+                FUIAction(FExecuteAction::CreateStatic(&OpenRailwayRasterWindow)));
             Section.AddMenuEntry("RailwayGeoVectorImport", NSLOCTEXT("RailwayGeo", "VectorImport", "Import Geo Vector Reference..."),
                 NSLOCTEXT("RailwayGeo", "VectorImportTip", "Import KML, KMZ, GeoJSON, GPX or CSV reference geometry into a GeoSource and draw it."),
                 FSlateIcon(), FUIAction(FExecuteAction::CreateStatic(&RailwayGeoVector::OpenImportWindow)));
