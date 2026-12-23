@@ -110,6 +110,7 @@ The sections below describe the smaller area from the WCS extracts, if not state
 | `Railway.Geo.Corridor.*` (D3D12) | 6/6 Success; Performance and RealRoute skipped in this run |
 | `Railway.Geo.Corridor.Landscape` without the fix | Fails (crash on truncated heights) |
 | Runtime streaming in `-game` | Success |
+| Cook, package and Shipping run of the official-tile map | Success; periodic hitches at the terrain edge are open, see below |
 
 ```
 UnrealEditor-Cmd <uproject> -unattended -nosound -RenderOffscreen -d3d12 -RealRouteData=<folder> -RealRouteShots=<folder>
@@ -247,6 +248,51 @@ The dark cell ahead lies beyond the deliberately short loading range.
 MiB at the end, peak 4659 MiB. The growth per 1020 m tile (55 to 60 MiB in 005.8)
 cannot be checked with this area.
 
+## Packaged Shipping run with the official tiles
+
+Added on the owner's request. The generated 1020 m tile with the test track was
+cooked and packaged as Win64 Shipping in a disposable project copy (branch
+content, test entry point `Scripts/GeoStreamingProbe.cpp`):
+
+```
+RunUAT BuildCookRun -project=<uproject> -platform=Win64 -clientconfig=Shipping -build -cook
+  -map=/Game/<RealRoute map>/Map -stage -pak -archive -archivedirectory=<folder> -unattended -nop4
+<archive>/RailwaySDK-Win64-Shipping.exe -RenderOffscreen -d3d12 -novsync -GeoStreamSpeed=50 -GeoStreamLength=980
+  -GeoStreamAmplitude=0 -GeoStreamStartX=20 -GeoStreamStartY=234 -GeoStreamAway=5000 -GeoStreamExpectTrack
+```
+
+Packaging succeeded: 576 packages, 0 errors, 1 warning without relation to the map
+(`Unable to find package for path C:/Program`).
+
+The whole tile lies inside the loading range of 700 m, so nothing unloads by
+itself. `-GeoStreamAway` moves the source 5 km away at the turn until all terrain
+is unloaded, then back.
+
+| | Along the tile, 980 m, 50 m/s | Along the track, 170 m, 10 m/s |
+|---|---|---|
+| Streaming proxies | 4 loaded, 0 after moving away, 4 again | the same |
+| Frames without terrain below the source | 0 of 9,405 | 0 of 8,801 |
+| Collision heights after unload and reload | 97 points, 0 different | 16 points, 0 different |
+| Track or `RouteToWorld` changed | 0 frames | 0 frames |
+| Editor modules in the process | none | none |
+| Frame time p50 / p99 | 3.9 / 16.3 ms | 2.4 / 17.5 ms |
+| Frames over 50 ms | 35, up to 145 ms | 43, up to 179 ms |
+| Process memory | 3.24 GiB | 3.34 GiB |
+
+**Open: periodic hitches in the package.** About every 0.4 s one frame takes 50 to
+170 ms while the camera looks at the open edge of the generated terrain from less
+than about 340 m.
+
+- Repeatable (34 to 37 frames in three runs along the tile), and the same without the track (44).
+- It depends on the position and view, not on the run time: a run that starts in
+  the middle hitches on the way to the edge and never on the way back.
+- Editor `-game` on the same half of the line: 0 frames over 50 ms, with and
+  without Lumen or ray tracing.
+- 005.8 had none in its package (max 12.8 ms), with another map and smaller proxies.
+
+The cause is not known. Terrain, collision and track stay correct. A long corridor
+has such edges only at its ends and sides, but that is not measured.
+
 ## Defect found and fixed
 
 `IRailwayLandscapeWriter::IsFullyLoaded` took the extent of a block from its
@@ -261,9 +307,11 @@ descriptor of the block and asks whether that proxy is registered, the rule the
 engine itself uses in `ForEachUnloadedProxyDesc` (not exported). Components
 deleted by hand do not block a tile. The synthetic test
 `Railway.Geo.Corridor.Landscape` covers partly loaded blocks and fails without
-the fix. Only the editor module changed: no runtime change, so no new packaging.
+the fix. Only the editor module changed; there is no runtime change.
 
 ## Found, not fixed
+
+Periodic hitches in the Shipping package near the open terrain edge, see above.
 
 Four example materials (`Guide`, `Zinc`, `MI_SYNTH_47_Clip`,
 `MI_SYNTH_47_Timber`) lack the usage flag for instanced meshes. In `-game`,
@@ -276,8 +324,8 @@ have uncommitted changes in the owner's checkout, so they were left alone.
 - Manual use of the editor: **pending**, the owner does it with the quickstart. All steps ran as automated editor tests.
 - Real overlaps and real NoData: the four files have neither. Covered by synthetic tests only.
 - Borders between two generated 1020 m tiles with real data. Covered by synthetic tests only.
-- `-game` streaming with the official tiles. It ran with the smaller area only.
-- Packaging and a Shipping run (no runtime change).
+- Streaming of several 1020 m tiles with real data; only one was generated.
+- Cause of the hitches in the package, and whether they occur in a long corridor.
 - Runtime sources other than the player, 50 and 100 km tests, LiDAR, Cesium.
 - The visual quality of a 3 km corridor cannot be judged from 180 x 240 m.
 

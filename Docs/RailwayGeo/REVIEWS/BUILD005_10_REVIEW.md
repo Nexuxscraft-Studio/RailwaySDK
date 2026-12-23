@@ -38,7 +38,7 @@ collected. The final check uses the registration state of each proxy.
 | `Railway.Geo.Corridor.RealRoute` (D3D12) | Success, heights and collision as before |
 | `Railway.` (NullRHI) | 92/93; `RR-PERF-48` exceeded its 2 ms tick limit next to three other editors, Success when repeated alone |
 | Runtime streaming in `-game`, track required | OK, 0 of 4432 frames without terrain |
-| Shipping build | NOT RUN again; only editor and test modules changed |
+| Shipping build | Built, packaged and run later with the official-tile map; hitches at the terrain edge are open, see the validation |
 
 ## Test gaps closed afterwards
 

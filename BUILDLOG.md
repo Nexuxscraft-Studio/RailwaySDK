@@ -598,7 +598,10 @@ Fixed: partly loaded blocks counted as complete (`IsFullyLoaded`), with a
 regression test that fails without the fix. Development Editor and Win64 Shipping
 built, automation 93/93 NullRHI, D3D12 Landscape 4/4 and Corridor 6/6, plus the new
 RealRoute test. PENDING: manual editor check by the owner. POSTPONED by the owner:
-real route KML. NOT RUN: real overlaps and NoData, packaging, Shipping run.
+real route KML. NOT RUN: real overlaps and NoData.
+The official-tile map was packaged as Win64 Shipping and run: no missing terrain,
+heights unchanged after a full unload and reload, track unchanged. OPEN: periodic
+50 to 170 ms hitches in the package near the open terrain edge, cause unknown.
 See [validation](Docs/RailwayGeo/BUILD005_10_VALIDATION.md),
 [review](Docs/RailwayGeo/REVIEWS/BUILD005_10_REVIEW.md),
 [quickstart](Docs/RailwayGeo/REAL_ROUTE_QUICKSTART.md) and

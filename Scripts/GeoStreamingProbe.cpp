@@ -3,6 +3,8 @@
 // records loaded terrain proxies, collision, streaming latency and frame times.
 //   -GeoStreamSpeed=50 (m/s) -GeoStreamLength=3000 (m) -GeoStreamAmplitude=300 -GeoStreamWave=900 -GeoStreamShots
 //   -GeoStreamStartX=0 -GeoStreamStartY=0 (route position of the start, m)
+//   -GeoStreamAway=5000 (m) moves the source away at the turn until all terrain is unloaded; for areas inside one loading range
+//   -GeoStreamNoTrack removes the track first, to compare frame times
 // The path is y = StartY + Amplitude * sin(x / Wave) at route X = StartX + x in the frame of the first registered RailwayRouteAnchor.
 // The first track preview actor in the map is watched as well: it must keep its transform and its meshes while terrain
 // streams. With -GeoStreamExpectTrack the run fails when the map has no track or the track has no meshes.
@@ -45,10 +47,11 @@ struct FStreamingProbe
 {
     enum class EPhase { Find, Settle, Out, Turn, Back, Finish, Seams, Normals } Phase = EPhase::Find;
     FName RouteId;
-    double Speed = 50, Length = 3000, Amplitude = 300, Wave = 900, StartX = 0, StartY = 0;
+    double Speed = 50, Length = 3000, Amplitude = 300, Wave = 900, StartX = 0, StartY = 0, Away = 0;
     bool bShots = false, bSeams = false, bNormals = false;
     double X = 0, PhaseTime = 0, Total = 0, PendingSince = -1, LastTime = 0;
     TArray<double> Latencies, Frames;
+    FString SlowFrames;
     TMap<int32, double> Heights;
     TSet<FString> Seen;
     TSet<FString> Now;
@@ -226,6 +229,7 @@ struct FStreamingProbe
         Text += FString::Printf(TEXT("frames %d, p50 %.2f ms p95 %.2f ms p99 %.2f ms max %.2f ms, over 33 ms %d, over 50 ms %d\n"), Frames.Num(),
             Percentile(Frames, .5), Percentile(Frames, .95), Percentile(Frames, .99), Percentile(Frames, 1), Slow33, Slow50);
         Text += FString::Printf(TEXT("process memory max %.2f GiB, editor modules loaded %d\n"), MaxMemory / 1073741824.0, bCheck ? 1 : 0);
+        if (!SlowFrames.IsEmpty()) Text += TEXT("over 50 ms at") + SlowFrames + TEXT("\n");
         FFileHelper::SaveStringToFile(Text, *(FPaths::ProjectSavedDir() / TEXT("GeoStreamingProbe.txt")));
         FPlatformMisc::RequestExitWithStatus(false, Code, TEXT("GeoStreamingProbe"));
     }
@@ -254,6 +258,9 @@ struct FStreamingProbe
             const auto Origin = Registry->RouteToWorldCm(RouteId, {0, 0, 0});
             if (!Origin) return true;
             Reference = *Origin;
+            if (FParse::Param(FCommandLine::Get(), TEXT("GeoStreamNoTrack")))
+                for (TActorIterator<AActor> It(World); It; ++It)
+                    if (It->GetClass()->GetName() == TEXT("RailwayTrackPreviewActor")) It->Destroy();
             if (!TActorIterator<ADirectionalLight>(World))
             {
                 World->SpawnActor<ASkyAtmosphere>();
@@ -271,6 +278,17 @@ struct FStreamingProbe
         const auto Origin = Registry->RouteToWorldCm(RouteId, {0, 0, 0});
         AnchorMisses += !Origin || !Origin->Equals(Reference, 0.0);
         const double Direction = Phase == EPhase::Back || Phase == EPhase::Turn ? -1 : 1;
+        if (Phase == EPhase::Turn && Away > 0)
+        {
+            const double Old = X;
+            X += Away;
+            Place(*World, *Registry, 30, Direction);
+            X = Old;
+            WatchTrack(*World);
+            Count(*World);
+            if (PhaseTime >= 2 && bSettled && Now.IsEmpty()) { Away = 0; PhaseTime = 0; }
+            return true;
+        }
         if (Phase == EPhase::Settle || Phase == EPhase::Turn)
         {
             Trace(*World, *Registry, X, Ground);
@@ -294,6 +312,7 @@ struct FStreamingProbe
             return false;
         }
         Frames.Add(Delta * 1000);
+        if (Delta > .05) SlowFrames += FString::Printf(TEXT(" %s@%.0fm/%.2fs:%.0fms"), Phase == EPhase::Out ? TEXT("out") : TEXT("back"), X, PhaseTime, Delta * 1000);
         WatchTrack(*World);
         MaxMemory = FMath::Max<uint64>(MaxMemory, FPlatformMemory::GetStats().UsedPhysical);
         if (!bSettled && PendingSince < 0) PendingSince = Time;
@@ -341,6 +360,7 @@ public:
         FParse::Value(Line, TEXT("GeoStreamWave="), Probe->Wave);
         FParse::Value(Line, TEXT("GeoStreamStartX="), Probe->StartX);
         FParse::Value(Line, TEXT("GeoStreamStartY="), Probe->StartY);
+        FParse::Value(Line, TEXT("GeoStreamAway="), Probe->Away);
         Probe->bShots = FParse::Param(Line, TEXT("GeoStreamShots"));
         Probe->bSeams = FParse::Param(Line, TEXT("GeoStreamSeams"));
         Probe->bNormals = FParse::Param(Line, TEXT("GeoStreamNormals"));
