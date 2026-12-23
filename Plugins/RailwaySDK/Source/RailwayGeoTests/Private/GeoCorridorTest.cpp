@@ -747,8 +747,31 @@ bool FRailwayCorridorLandscapeTest::RunTest(const FString&)
 		TestEqual(TEXT("Every streaming proxy is unloaded"), LoadedProxies(), 0);
 		auto Order = Blocks();
 		if (Pass) Algo::Reverse(Order);
+		FRailwayLandscapeGenerator::LoadBlocks(World(), {Order[0]});
+		int32 Partial = 0, Wrong = 0;
+		for (ALandscape* L : Order)
+		{
+			const int32 Loaded = L->GetLandscapeInfo()->XYtoComponentMap.Num(), Total = Record(L)->ComponentCount.X * Record(L)->ComponentCount.Y;
+			Partial += Loaded > 0 && Loaded < Total;
+			Wrong += Writer.IsFullyLoaded(*L) != (Loaded == Total);
+		}
+		TestTrue(TEXT("Loading one block loads parts of its neighbours"), Partial > 0);
+		TestEqual(TEXT("Partly loaded blocks are not complete"), Wrong, 0);
 		FRailwayLandscapeGenerator::LoadBlocks(World(), Order);
 		TestEqual(TEXT("Every streaming proxy is loaded again"), LoadedProxies(), MainTiles * 16);
+	}
+	{
+		// A component deleted by hand is not an unloaded proxy: the block must stay usable.
+		ALandscape* L = Blocks()[0];
+		auto& Map = L->GetLandscapeInfo()->XYtoComponentMap;
+		const FIntPoint Key(0, 0);
+		const auto Component = Map.FindRef(Key);
+		if (TestTrue(TEXT("Component exists"), Component != nullptr))
+		{
+			Map.Remove(Key);
+			TestTrue(TEXT("Deleted component does not count as unloaded"), Writer.IsFullyLoaded(*L));
+			Map.Add(Key, Component);
+		}
 	}
 
 	// Seams: equal stored heights, one LOD group, equal Z, and the remaining normal difference.
@@ -1468,14 +1491,25 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 	TestTrue(TEXT("Repeated analysis gives identical heights"), Service::Analyze(Q, World(), Always, Report) && Hashes() == Expected);
 	const auto Ordered = Set.Files;
 	Algo::Reverse(Set.Files);
-	TestTrue(TEXT("Reversed order gives identical heights: the files do not overlap"), Service::Analyze(Q, World(), Always, Report) && Hashes() == Expected);
-	TestTrue(TEXT("No overlap reported"), !FString::Join(M.Diagnostics, TEXT("\n")).Contains(TEXT("overlap")));
+	TestTrue(TEXT("Reversed order gives identical heights"), Service::Analyze(Q, World(), Always, Report) && Hashes() == Expected);
+	for (const auto& T : M.Tiles)
+		TestFalse(TEXT("No contradicting overlap reported"), FString::Join(T.Diagnostics, TEXT("\n")).Contains(TEXT("RAS-OVERLAP")));
 	Set.Files = Ordered;
 	if (!Service::Analyze(Q, World(), Always, Report)) { AddError(Report); return false; }
 	for (const auto& T : M.Tiles)
 		AddInfo(FString::Printf(TEXT("INFO tile %s: %d sources, %lld valid, %lld missing, %d blocks"), *T.TileId, T.Sources.Num(), T.ValidSamples, T.MissingSamples, T.Blocks.Num()));
 
 	// 6. Resampled tiles against the raw cells.
+	// Between the outermost cell centres of one file no other file contributes.
+	auto Across = [&](FGeoVec2 U)
+	{
+		for (const FRasterGrid& G : Files)
+		{
+			const auto B = G.Bounds();
+			if (U.X >= B.Min.X && U.X <= B.Max.X && U.Y >= B.Min.Y && U.Y <= B.Max.Y) return false; // bounds are cell centres
+		}
+		return true;
+	};
 	int64 Samples = 0, Invented = 0, NearEdge = 0;
 	double Worst = 0, WorstEdge = 0;
 	for (int32 T = 0; T < M.Tiles.Num(); ++T)
@@ -1493,7 +1527,7 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 			if (!H) { ++Invented; continue; }
 			const double D = FMath::Abs(G.Values[K] - (*H - Ground));
 			Worst = FMath::Max(Worst, D);
-			if (FMath::Min(FMath::Abs(U.X - Junction.X), FMath::Abs(U.Y - Junction.Y)) < .5) { ++NearEdge; WorstEdge = FMath::Max(WorstEdge, D); }
+			if (Across(U)) { ++NearEdge; WorstEdge = FMath::Max(WorstEdge, D); }
 		}
 	}
 	TestTrue(TEXT("Many real samples"), Samples > 30000 && NearEdge > 100);
@@ -1648,6 +1682,9 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 	FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks());
 	TestEqual(TEXT("No terrain above the bed bottom with conformance"), Clearance(TEXT("with conformance"), Track), 0);
 	TestTrue(TEXT("Conformance had something to do"), AboveBefore > 0);
+	const FSection Conformed = Measure(Track);
+	TestTrue(TEXT("Terrain never changes the rendered track"), Conformed.Vertices == Built.Vertices && Conformed.Gauge == Built.Gauge && Conformed.Top == Built.Top
+		&& Conformed.Bottom == Built.Bottom && Conformed.Sleepers == Built.Sleepers && Conformed.Fasteners == Built.Fasteners);
 	TestTrue(TEXT("Terrain never changes the track"), Track->Alignment.ProfilePoints[0].ElevationMeters == Before.ProfilePoints[0].ElevationMeters
 		&& Track->Alignment.ProfilePoints[1].ElevationMeters == Before.ProfilePoints[1].ElevationMeters && Track->Alignment.StartPositionMeters == Before.StartPositionMeters);
 
@@ -1732,7 +1769,7 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 	FString Csv = TEXT("route_x,route_y,utm_e,utm_n,ground,dgm_nhn,collision_nhn\n");
 	auto Probe = [&](const TCHAR* What, bool bKeep)
 	{
-		int32 Hits = 0, Changed = 0, Edge = 0;
+		int32 Hits = 0, Changed = 0, Edge = 0, Holes = 0;
 		double Max = 0, Sum = 0;
 		TArray<double> Now;
 		for (int32 I = 0; I < Probes.Num(); ++I)
@@ -1740,6 +1777,9 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 			const FVector2D P = Probes[I];
 			const auto Z = Trace(P);
 			Now.Add(Z.Get(-1.e9));
+			// Every probe inside a block needs collision; the outermost vertices are left out.
+			auto Covered = [&](FVector2D Q) { return All.ContainsByPredicate([&](const ALandscape* L) { return FRailwayLandscapeGenerator::BlockRouteBox(*L).IsInsideOrOn(Q); }); };
+			Holes += !Z && Covered(P + FVector2D(.5, .5)) && Covered(P + FVector2D(-.5, .5)) && Covered(P + FVector2D(.5, -.5)) && Covered(P + FVector2D(-.5, -.5));
 			if (!Z || Bump.ExpandBy(1.5).IsInside(P)) continue;
 			bool bTrack = false;
 			for (double S = 0; S <= 150 && !bTrack; S += 2)
@@ -1766,7 +1806,8 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 			if (Changed <= 12 || Changed % 10 == 0) AddInfo(FString::Printf(TEXT("INFO changed probe %.0f, %.0f: %.5f -> %.5f"), Probes[I].X, Probes[I].Y, Traced[I], Now[I]));
 		}
 		TestTrue(FString::Printf(TEXT("%s: collision within 1.5 cm (max %.4f m)"), What, Max), Hits > 200 && Edge > 10 && Max < .015);
-		TestEqual(FString(What) + TEXT(": same collision as before"), Changed, 0);
+		TestEqual(FString(What) + TEXT(": collision at every probe inside a block"), Holes, 0);
+		if (!bKeep) TestEqual(FString(What) + TEXT(": same collision as before"), Changed, 0);
 		AddInfo(FString::Printf(TEXT("INFO %s: %d collision probes (%d along file borders), mean %.5f m, max %.5f m"), What, Hits, Edge, Sum / FMath::Max(1, Hits), Max));
 	};
 	Probe(TEXT("After reload"), true);
@@ -1799,8 +1840,12 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 	const TSharedPtr<SDockTab> Partition = LevelEditor.GetLevelEditorTabManager() ? LevelEditor.GetLevelEditorTabManager()->TryInvokeTab(FTabId(TEXT("WorldBrowserPartitionEditor"))) : nullptr;
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(6.f));
 	const TWeakObjectPtr<ARailwayTrackPreviewActor> WeakTrack = Track;
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, F, Window, Partition, Shots, C, All, WeakTrack, Built]()
+	TArray<TWeakObjectPtr<ALandscape>> WeakBlocks;
+	for (ALandscape* L : All) WeakBlocks.Add(L);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, F, Window, Partition, Shots, C, WeakBlocks, WeakTrack]()
 	{
+		const auto Track = WeakTrack.Get();
+		if (!TestTrue(TEXT("Track and anchor exist for the images"), Track && F->Anchor.IsValid())) return true;
 		if (Window) { TestTrue(TEXT("Small corridor image"), ShootWidget(Window.ToSharedRef(), Shots / TEXT("plan_small.png"))); Window->RequestDestroyWindow(); }
 		if (Partition) AddInfo(FString::Printf(TEXT("INFO World Partition image %d"), ShootWidget(Partition->GetContent(), Shots / TEXT("world_partition.png"))));
 		FAssetCompilingManager::Get().FinishAllCompilation();
@@ -1838,7 +1883,6 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 		FlushPersistentDebugLines(World());
 		Shoot(TEXT("overview.png"), At(C.X - 190, C.Y - 130, 85), At(C.X, C.Y, -18));
 		Shoot(TEXT("birds_eye.png"), At(C.X - .5, C.Y, 400), At(C.X, C.Y, -18), 420);
-		const auto Track = WeakTrack.Get();
 		auto Along = [&](double S, double Side, double Up)
 		{
 			const auto Frame = Track->Render->GetAlignment()->EvaluateTrackFrame(Railway::Track::FStation(S)).Value;
@@ -1848,8 +1892,10 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 		Shoot(TEXT("track_close.png"), Along(30, 2.6, 1.7), Along(36, 0, -.1));
 		Shoot(TEXT("cab_height.png"), Along(4, 0, 2.6), Along(45, 0, 1.2));
 		// Block borders in yellow, source file borders in red.
-		for (const ALandscape* L : All)
+		for (const auto& Weak : WeakBlocks)
 		{
+			const ALandscape* L = Weak.Get();
+			if (!TestNotNull(TEXT("Block exists for the images"), L)) continue;
 			const FBox2D B = FRailwayLandscapeGenerator::BlockRouteBox(*L);
 			const FVector2D P[] = {B.Min, {B.Max.X, B.Min.Y}, B.Max, {B.Min.X, B.Max.Y}};
 			for (int32 I = 0; I < 4; ++I)

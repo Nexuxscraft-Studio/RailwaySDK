@@ -51,9 +51,9 @@ as NoData) and complete 1020 m data tiles remain untested with real data.
 
 | Check | Result |
 |---|---|
-| Development Editor and Win64 Shipping build | Succeeded |
+| Development Editor and Win64 Shipping build | Succeeded; Shipping before the review changes, which touch editor and test modules only |
 | `Railway.Geo.Corridor.RealRoute` (new, D3D12) | Success |
-| Regression `Railway.` (NullRHI) | 93/93 Success; opt-in tests skip themselves without their switches |
+| Regression `Railway.` (NullRHI) | 92/93 in the final parallel run: the timing test `RR-PERF-48` failed while three other editors were running; repeated alone it passes. 93/93 before the review changes. Opt-in tests skip themselves without their switches |
 | `Railway.Geo.Landscape.*` (D3D12) | 4/4 Success; Generate and Gernrode with switches, BlockPerformance skipped |
 | `Railway.Geo.Corridor.*` (D3D12) | 6/6 Success; Performance and RealRoute skipped in this run |
 | `Railway.Geo.Corridor.Landscape` without the fix | Fails (crash on truncated heights) |
@@ -203,9 +203,13 @@ counted as complete. `LoadBlocks` then skipped it: terrain and collision were
 missing (4 of 48 proxies), and reading returned too few heights. It appears when
 blocks are small or the route is rotated against the world axes.
 
-The check now also compares the number of components with the block record. The
-synthetic test `Railway.Geo.Corridor.Landscape` covers it and fails without the
-fix. Only the editor module changed: no runtime change, so no new packaging.
+The engine query behind it has a second gap: an unloaded proxy object lives until
+garbage collection and still counts as loaded. The check now looks at every proxy
+descriptor of the block and asks whether that proxy is registered, the rule the
+engine itself uses in `ForEachUnloadedProxyDesc` (not exported). Components
+deleted by hand do not block a tile. The synthetic test
+`Railway.Geo.Corridor.Landscape` covers partly loaded blocks and fails without
+the fix. Only the editor module changed: no runtime change, so no new packaging.
 
 ## Found, not fixed
 

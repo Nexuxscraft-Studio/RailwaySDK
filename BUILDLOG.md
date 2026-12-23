@@ -593,7 +593,8 @@ height at the tile borders, repeatable. A 150 m metre-gauge test track shares th
 route frame; native streaming in `-game` without missing terrain.
 Fixed: partly loaded blocks counted as complete (`IsFullyLoaded`), with a
 regression test that fails without the fix. Development Editor and Win64 Shipping
-built, automation 93/93 NullRHI, D3D12 Landscape 4/4 and Corridor 6/6, plus the new
+built, automation 93/93 NullRHI (after the review changes 92/93 in parallel, the
+timing test RR-PERF-48 passes when repeated alone), D3D12 Landscape 4/4 and Corridor 6/6, plus the new
 RealRoute test. Proposed rating GO WITH CONDITIONS. NOT RUN: official tile files,
 complete 1020 m tiles, real KML, manual editor use, packaging.
 See [validation](Docs/RailwayGeo/BUILD005_10_VALIDATION.md),

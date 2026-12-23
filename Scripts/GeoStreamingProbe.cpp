@@ -4,7 +4,8 @@
 //   -GeoStreamSpeed=50 (m/s) -GeoStreamLength=3000 (m) -GeoStreamAmplitude=300 -GeoStreamWave=900 -GeoStreamShots
 //   -GeoStreamStartX=0 -GeoStreamStartY=0 (route position of the start, m)
 // The path is y = StartY + Amplitude * sin(x / Wave) at route X = StartX + x in the frame of the first registered RailwayRouteAnchor.
-// A track preview actor in the map is watched as well: it must keep its transform and its meshes while terrain streams.
+// The first track preview actor in the map is watched as well: it must keep its transform and its meshes while terrain
+// streams. With -GeoStreamExpectTrack the run fails when the map has no track or the track has no meshes.
 #include "RailwaySDK.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -186,8 +187,8 @@ struct FStreamingProbe
         // At most one step per frame, so that a hitch cannot skip a view.
         const int32 Step = FMath::Min(int32(PhaseTime / 3), NextShot + 1);
         double Ground = 0;
-        Trace(World, Registry, 940, Ground);
-        const FVector Here = *Registry.RouteToWorldCm(RouteId, {940, Y(940) - 60, Ground + 25}), There = *Registry.RouteToWorldCm(RouteId, {1100, Y(940) + 60, Ground - 5});
+        Trace(World, Registry, 940, Ground); // relative to StartX
+        const FVector Here = *Registry.RouteToWorldCm(RouteId, {StartX + 940, Y(940) - 60, Ground + 25}), There = *Registry.RouteToWorldCm(RouteId, {StartX + 1100, Y(940) + 60, Ground - 5});
         APlayerController* Player = World.GetFirstPlayerController();
         if (APawn* Pawn = Player->GetPawn()) Pawn->SetActorLocationAndRotation(Here, (There - Here).Rotation());
         Player->SetControlRotation((There - Here).Rotation());
@@ -288,7 +289,8 @@ struct FStreamingProbe
         if (Phase == EPhase::Finish)
         {
             if (PhaseTime < 1) return true;
-            Finish(TEXT("OK"), Misses || Different || AnchorMisses || TrackChanges || Unloads == 0 ? 43 : 0);
+            Finish(TEXT("OK"), Misses || Different || AnchorMisses || TrackChanges || Unloads == 0
+                || (TrackMeshes <= 0 && FParse::Param(FCommandLine::Get(), TEXT("GeoStreamExpectTrack"))) ? 43 : 0);
             return false;
         }
         Frames.Add(Delta * 1000);
