@@ -2,10 +2,14 @@
 // Moves the native World Partition streaming source of the player along a line and back like a train and
 // records loaded terrain proxies, collision, streaming latency and frame times.
 //   -GeoStreamSpeed=50 (m/s) -GeoStreamLength=3000 (m) -GeoStreamAmplitude=300 -GeoStreamWave=900 -GeoStreamShots
-// The path is y = Amplitude * sin(x / Wave) in the route frame of the first registered RailwayRouteAnchor.
+//   -GeoStreamStartX=0 -GeoStreamStartY=0 (route position of the start, m)
+// The path is y = StartY + Amplitude * sin(x / Wave) at route X = StartX + x in the frame of the first registered RailwayRouteAnchor.
+// A track preview actor in the map is watched as well: it must keep its transform and its meshes while terrain streams.
 #include "RailwaySDK.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Algo/Count.h"
 #include "Containers/Ticker.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -40,7 +44,7 @@ struct FStreamingProbe
 {
     enum class EPhase { Find, Settle, Out, Turn, Back, Finish, Seams, Normals } Phase = EPhase::Find;
     FName RouteId;
-    double Speed = 50, Length = 3000, Amplitude = 300, Wave = 900;
+    double Speed = 50, Length = 3000, Amplitude = 300, Wave = 900, StartX = 0, StartY = 0;
     bool bShots = false, bSeams = false, bNormals = false;
     double X = 0, PhaseTime = 0, Total = 0, PendingSince = -1, LastTime = 0;
     TArray<double> Latencies, Frames;
@@ -50,9 +54,11 @@ struct FStreamingProbe
     int32 MinLoaded = MAX_int32, MaxLoaded = 0, Loads = 0, Unloads = 0, Misses = 0, Traces = 0, Repeats = 0, Different = 0, AnchorMisses = 0;
     int32 ProxyWarnings = 0, NextShot = 0;
     uint64 MaxMemory = 0;
+    int32 TrackMeshes = -1, TrackChanges = 0;
+    FTransform TrackTransform;
     FVector Reference = FVector::ZeroVector;
 
-    double Y(double AtX) const { return Amplitude * FMath::Sin(AtX / Wave); }
+    double Y(double AtX) const { return StartY + Amplitude * FMath::Sin(AtX / Wave); }
 
     static double Percentile(TArray<double> V, double P)
     {
@@ -63,7 +69,7 @@ struct FStreamingProbe
 
     bool Trace(UWorld& World, const URailwayGeoSubsystem& Registry, double AtX, double& OutZ) const
     {
-        const auto Top = Registry.RouteToWorldCm(RouteId, {AtX, Y(AtX), 1500}), Bottom = Registry.RouteToWorldCm(RouteId, {AtX, Y(AtX), -1500});
+        const auto Top = Registry.RouteToWorldCm(RouteId, {StartX + AtX, Y(AtX), 1500}), Bottom = Registry.RouteToWorldCm(RouteId, {StartX + AtX, Y(AtX), -1500});
         FHitResult Hit;
         if (!Top || !Bottom || !World.LineTraceSingleByChannel(Hit, *Top, *Bottom, ECC_Visibility) || !Cast<ALandscapeProxy>(Hit.GetActor())) return false;
         OutZ = Registry.WorldCmToRoute(RouteId, Hit.ImpactPoint)->Z;
@@ -82,13 +88,27 @@ struct FStreamingProbe
         MaxLoaded = FMath::Max(MaxLoaded, Now.Num());
     }
 
+    void WatchTrack(UWorld& World)
+    {
+        for (TActorIterator<AActor> It(&World); It; ++It)
+        {
+            if (It->GetClass()->GetName() != TEXT("RailwayTrackPreviewActor")) continue;
+            TInlineComponentArray<UStaticMeshComponent*> Parts(*It);
+            const int32 Meshes = Algo::CountIf(Parts, [](const UStaticMeshComponent* Part) { return Part->GetStaticMesh() && Part->IsRegistered(); });
+            if (TrackMeshes < 0) { TrackMeshes = Meshes; TrackTransform = It->GetActorTransform(); }
+            else TrackChanges += Meshes != TrackMeshes || !TrackTransform.Equals(It->GetActorTransform(), 0.0);
+            return;
+        }
+        TrackChanges += TrackMeshes >= 0;
+    }
+
     void Place(UWorld& World, const URailwayGeoSubsystem& Registry, double GroundZ, double Direction)
     {
         APlayerController* Player = World.GetFirstPlayerController();
         if (!Player) return;
-        const FVector Here = *Registry.RouteToWorldCm(RouteId, {X, Y(X), GroundZ + (bShots ? 60 : 5)});
+        const FVector Here = *Registry.RouteToWorldCm(RouteId, {StartX + X, Y(X), GroundZ + (bShots ? 60 : 5)});
         const double Ahead = X + 100 * Direction;
-        const FVector There = *Registry.RouteToWorldCm(RouteId, {Ahead, Y(Ahead), GroundZ + (bShots ? 45 : 5)});
+        const FVector There = *Registry.RouteToWorldCm(RouteId, {StartX + Ahead, Y(Ahead), GroundZ + (bShots ? 45 : 5)});
         const FRotator Look = (There - Here).Rotation();
         if (APawn* Pawn = Player->GetPawn()) Pawn->SetActorLocationAndRotation(Here, Look, false, nullptr, ETeleportType::TeleportPhysics);
         Player->SetControlRotation(Look);
@@ -200,6 +220,7 @@ struct FStreamingProbe
         FString Text = FString::Printf(TEXT("status %s\nroute %s speed %.0f m/s length %.0f m\n"), Status, *RouteId.ToString(), Speed, Length);
         Text += FString::Printf(TEXT("proxies loaded min %d max %d, distinct %d, load events %d, unload events %d\n"), MinLoaded, MaxLoaded, Seen.Num(), Loads, Unloads);
         Text += FString::Printf(TEXT("ground traces %d, missing terrain %d, revisited %d, different after reload %d, anchor failures %d\n"), Traces, Misses, Repeats, Different, AnchorMisses);
+        Text += TrackMeshes < 0 ? FString(TEXT("no track in the map\n")) : FString::Printf(TEXT("track meshes %d, frames with a changed track %d\n"), TrackMeshes, TrackChanges);
         Text += FString::Printf(TEXT("streaming periods %d, latency p50 %.0f ms p95 %.0f ms max %.0f ms\n"), Latencies.Num(), Percentile(Latencies, .5), Percentile(Latencies, .95), Percentile(Latencies, 1));
         Text += FString::Printf(TEXT("frames %d, p50 %.2f ms p95 %.2f ms p99 %.2f ms max %.2f ms, over 33 ms %d, over 50 ms %d\n"), Frames.Num(),
             Percentile(Frames, .5), Percentile(Frames, .95), Percentile(Frames, .99), Percentile(Frames, 1), Slow33, Slow50);
@@ -267,10 +288,11 @@ struct FStreamingProbe
         if (Phase == EPhase::Finish)
         {
             if (PhaseTime < 1) return true;
-            Finish(TEXT("OK"), Misses || Different || AnchorMisses || Unloads == 0 ? 43 : 0);
+            Finish(TEXT("OK"), Misses || Different || AnchorMisses || TrackChanges || Unloads == 0 ? 43 : 0);
             return false;
         }
         Frames.Add(Delta * 1000);
+        WatchTrack(*World);
         MaxMemory = FMath::Max<uint64>(MaxMemory, FPlatformMemory::GetStats().UsedPhysical);
         if (!bSettled && PendingSince < 0) PendingSince = Time;
         if (bSettled && PendingSince >= 0) { Latencies.Add((Time - PendingSince) * 1000); PendingSince = -1; }
@@ -294,7 +316,7 @@ struct FStreamingProbe
         if (bShots && Phase == EPhase::Out && X >= NextShot)
         {
             FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Stream_%04d.png"), NextShot), false, false);
-            NextShot += 750;
+            NextShot += Length < 750 ? 50 : 750;
         }
         if (Phase == EPhase::Out && X >= Length) { Phase = EPhase::Turn; PhaseTime = 0; }
         if (Phase == EPhase::Back && X <= 0) { Phase = EPhase::Finish; PhaseTime = 0; }
@@ -315,6 +337,8 @@ public:
         FParse::Value(Line, TEXT("GeoStreamLength="), Probe->Length);
         FParse::Value(Line, TEXT("GeoStreamAmplitude="), Probe->Amplitude);
         FParse::Value(Line, TEXT("GeoStreamWave="), Probe->Wave);
+        FParse::Value(Line, TEXT("GeoStreamStartX="), Probe->StartX);
+        FParse::Value(Line, TEXT("GeoStreamStartY="), Probe->StartY);
         Probe->bShots = FParse::Param(Line, TEXT("GeoStreamShots"));
         Probe->bSeams = FParse::Param(Line, TEXT("GeoStreamSeams"));
         Probe->bNormals = FParse::Param(Line, TEXT("GeoStreamNormals"));

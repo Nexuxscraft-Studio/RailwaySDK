@@ -582,3 +582,21 @@ multi-tile corridor, 50/100 km with track, larger generated corridors.
 See [validation](Docs/RailwayGeo/BUILD005_08_VALIDATION.md),
 [review](Docs/RailwayGeo/REVIEWS/BUILD005_08_REVIEW.md) and
 [quickstart](Docs/RailwayGeo/TERRAIN_STREAMING_QUICKSTART.md).
+
+## Build 005.10 — RailwayGeo real route validation (not complete, awaiting owner review)
+
+2026-12-23, feature/build005-10-real-route-validation on add59bb.
+Real DGM1 heights of four WCS extracts that meet at a corner of the official 2 km
+tile grid near Gernrode, all present locally: 256 x 256 m, 12 Landscape blocks,
+48 proxies. Heights after reload within 1.64 mm of the source, no gap or changed
+height at the tile borders, repeatable. A 150 m metre-gauge test track shares the
+route frame; native streaming in `-game` without missing terrain.
+Fixed: partly loaded blocks counted as complete (`IsFullyLoaded`), with a
+regression test that fails without the fix. Development Editor and Win64 Shipping
+built, automation 93/93 NullRHI, D3D12 Landscape 4/4 and Corridor 6/6, plus the new
+RealRoute test. Proposed rating GO WITH CONDITIONS. NOT RUN: official tile files,
+complete 1020 m tiles, real KML, manual editor use, packaging.
+See [validation](Docs/RailwayGeo/BUILD005_10_VALIDATION.md),
+[review](Docs/RailwayGeo/REVIEWS/BUILD005_10_REVIEW.md),
+[quickstart](Docs/RailwayGeo/REAL_ROUTE_QUICKSTART.md) and
+[data requirements](Docs/RailwayGeo/SELKETALBAHN_DATA_REQUIREMENTS.md).

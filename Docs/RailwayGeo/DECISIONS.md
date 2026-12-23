@@ -139,3 +139,21 @@ Local implementation decisions:
 Still open: **GEO-O09** (shared frame budget). RailwayGeo adds no per-frame
 work in 005.8, so it did not block this build, but track and terrain together
 are not measured. **GEO-O15** and **GEO-O16** are unchanged.
+
+## Build 005.10 owner decisions and record
+
+Owner decisions from the Build 005.10 brief (2026-12): a small connected test area
+at Gernrode only; no download without approval; no generation of the whole
+Selketalbahn; the 3000 m default stays; 005.6 and 005.9 stay deferred.
+
+- **GEO-O10:** the test used the owner-local data root. No geodata in Git.
+- **O-507-3:** partly closed. Real heights across borders of four official tiles
+  were tested with WCS extracts. The official tile files are still missing and
+  need the owner's approval ([list](SELKETALBAHN_DATA_REQUIREMENTS.md)).
+- **O-507-1:** still open. The footprint for the conformance layer was written by
+  the test.
+- **GEO-O09, GEO-O16:** still open. Track and terrain work together on 150 m, but
+  that is too short to measure a shared budget, and baked track chunks do not exist.
+- The conformance layer only lowers terrain. Embankments below a track that lies
+  above the ground need a decision before the real route is built.
+- A block counts as loaded only if all components of its record are present.

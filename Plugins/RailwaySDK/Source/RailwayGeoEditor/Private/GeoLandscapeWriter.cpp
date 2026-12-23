@@ -1,4 +1,5 @@
 #include "GeoLandscapeWriter.h"
+#include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
 #include "Editor.h"
 #include "Landscape.h"
 #include "LandscapeEditLayer.h"
@@ -100,8 +101,12 @@ public:
 	{
 		ULandscapeInfo* Info = Landscape.GetLandscapeInfo();
 		FIntRect Extent;
-		return Info && Info->GetLandscapeExtent(Extent)
-			&& !Info->HasUnloadedComponentsInRegion(Extent.Min.X, Extent.Min.Y, Extent.Max.X, Extent.Max.Y);
+		if (!Info || !Info->GetLandscapeExtent(Extent)
+			|| Info->HasUnloadedComponentsInRegion(Extent.Min.X, Extent.Min.Y, Extent.Max.X, Extent.Max.Y)) return false;
+		// The extent above covers loaded proxies only, so missing outer proxies would go unnoticed.
+		// Generated blocks know how many components they have.
+		const auto* Record = Landscape.FindComponentByClass<URailwayGeoTerrainBlockComponent>();
+		return !Record || Info->XYtoComponentMap.Num() == Record->ComponentCount.X * Record->ComponentCount.Y;
 	}
 
 	TArray<FName> LayerNames(const ALandscape& Landscape) override
