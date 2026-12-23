@@ -26,7 +26,7 @@ struct RAILWAYGEOEDITOR_API FRailwayVectorImportRequest
 	UPROPERTY(EditAnywhere, Category = "Source", meta = (FilePathFilter = "Vector data (*.kml;*.kmz;*.geojson;*.json;*.gpx;*.csv;*.txt)|*.kml;*.kmz;*.geojson;*.json;*.gpx;*.csv;*.txt"))
 	FFilePath File;
 
-	/** Key of a per-user data root (Project Settings > Plugins > Railway Geo Data); the file must lie below it. */
+	/** Key of a per-user data root (Editor Preferences > Plugins > Railway Geo Data); the file must lie below it. */
 	UPROPERTY(EditAnywhere, Category = "Source")
 	FName DataRoot;
 

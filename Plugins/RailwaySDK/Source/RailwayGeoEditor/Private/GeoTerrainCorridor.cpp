@@ -523,7 +523,7 @@ static bool ListFiles(const URailwayTerrainCorridorAsset& M, TArray<FRailwayTerr
 		const FString Root = URailwayGeoDataSettings::ResolveDataRoot(Set.DataRoot);
 		if (Root.IsEmpty())
 		{
-			Error = FString::Printf(TEXT("Source set %d: data root '%s' is not mapped (Project Settings > Plugins > Railway Geo Data)."), S + 1, *Set.DataRoot.ToString());
+			Error = FString::Printf(TEXT("Source set %d: data root '%s' is not mapped (Editor Preferences > Plugins > Railway Geo Data)."), S + 1, *Set.DataRoot.ToString());
 			return false;
 		}
 		auto Safe = [](const FString& Path)

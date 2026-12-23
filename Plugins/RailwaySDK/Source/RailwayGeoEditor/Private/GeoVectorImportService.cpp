@@ -104,7 +104,7 @@ bool FGeoVectorImportService::MakeRelative(FName DataRoot, const FString& Absolu
 	const FString Root = URailwayGeoDataSettings::ResolveDataRoot(DataRoot);
 	if (Root.IsEmpty())
 	{
-		OutError = FText::FromString(FString::Printf(TEXT("Data root '%s' is not mapped on this machine (Project Settings > Plugins > Railway Geo Data "
+		OutError = FText::FromString(FString::Printf(TEXT("Data root '%s' is not mapped on this machine (Editor Preferences > Plugins > Railway Geo Data "
 			"or -RailwayGeoDataRoot=%s=<folder>)."), *DataRoot.ToString(), *DataRoot.ToString()));
 		return false;
 	}

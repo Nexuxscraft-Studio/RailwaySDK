@@ -66,7 +66,7 @@ struct RAILWAYDEFINITIONS_API FRailwayTerrainSourceSet
 {
 	GENERATED_BODY()
 
-	/** Key of a per-user data root (Project Settings > Plugins > Railway Geo Data). */
+	/** Key of a per-user data root (Editor Preferences > Plugins > Railway Geo Data). */
 	UPROPERTY(EditAnywhere, Category = "Source")
 	FName DataRoot;
 

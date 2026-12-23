@@ -9,7 +9,7 @@ Ausführliche Regeln: [TERRAIN_STREAMING_QUICKSTART](TERRAIN_STREAMING_QUICKSTAR
 
 - DGM-Dateien außerhalb von Projekt und Git ablegen. Welche Kacheln:
   [Datenanforderungen](SELKETALBAHN_DATA_REQUIREMENTS.md).
-- *Project Settings > Plugins > Railway Geo Data*: einen Data Root auf diesen Ordner anlegen.
+- *Editor Preferences > Plugins > Railway Geo Data*: einen Data Root auf diesen Ordner anlegen.
 - Ein gespeichertes World-Partition-Level mit registriertem `RailwayRouteAnchor`
   ([EDITOR_QUICKSTART](EDITOR_QUICKSTART.md)).
 
