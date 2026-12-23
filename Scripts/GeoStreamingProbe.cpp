@@ -237,7 +237,7 @@ struct FStreamingProbe
                 World->SpawnActor<ASkyAtmosphere>();
                 auto* Sun = World->SpawnActorDeferred<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(-25, 60, 0)));
                 Sun->GetRootComponent()->SetMobility(EComponentMobility::Movable);
-                Sun->GetComponent()->SetAtmosphereSunLight(true);
+                CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent())->SetAtmosphereSunLight(true);
                 Sun->FinishSpawning(FTransform(FRotator(-25, 60, 0)));
             }
             Place(*World, *Registry, 30, 1);

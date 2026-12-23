@@ -97,6 +97,8 @@ flowchart LR
     T --> RS["resample to route-frame tile grid<br/>(deterministic, levels)"]
     RS --> TC["terrain tile cache (derived, versioned, hashed)"]
     TC --> L["Editor: Landscape generation"]
+    KML["KML reference + DGM files"] --> CM["Editor: corridor manifest<br/>tiles, coverage, hashes (005.8)"]
+    CM --> L
     TC --> HF["Runtime: height field + streaming"]
     I --> REF["vector reference lines (route frame)"]
     REF --> ED["RailwayEditor (later): fitting suggestions"]
