@@ -147,13 +147,24 @@ at Gernrode only; no download without approval; no generation of the whole
 Selketalbahn; the 3000 m default stays; 005.6 and 005.9 stay deferred.
 
 - **GEO-O10:** the test used the owner-local data root. No geodata in Git.
-- **O-507-3:** partly closed. Real heights across borders of four official tiles
-  were tested with WCS extracts. The official tile files are still missing and
-  need the owner's approval ([list](SELKETALBAHN_DATA_REQUIREMENTS.md)).
+- **O-507-3:** closed. Four neighbouring official tile files were tested
+  ([validation](BUILD005_10_VALIDATION.md)).
 - **O-507-1:** still open. The footprint for the conformance layer was written by
   the test.
 - **GEO-O09, GEO-O16:** still open. Track and terrain work together on 150 m, but
   that is too short to measure a shared budget, and baked track chunks do not exist.
 - The conformance layer only lowers terrain. Embankments below a track that lies
   above the ground need a decision before the real route is built.
-- A block counts as loaded only if all components of its record are present.
+- A block counts as loaded only if every streaming proxy of it is registered.
+
+Owner decisions of 2026-12-23:
+
+- The download of exactly four official DGM1 tiles was approved and done; further
+  downloads need a new approval.
+- All four files may be imported, but only a small area around their common corner
+  is generated.
+- The validation of a real route KML moves to the later route construction. The
+  default corridor of 3000 m per side stays.
+- The owner does the manual editor validation later with the
+  [quickstart](REAL_ROUTE_QUICKSTART.md). Until then it is pending.
+- Build 006 RailwayMap can be developed independently of these postponed points.

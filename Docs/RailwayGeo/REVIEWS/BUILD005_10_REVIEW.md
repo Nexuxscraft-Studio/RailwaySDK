@@ -40,8 +40,16 @@ collected. The final check uses the registration state of each proxy.
 | Runtime streaming in `-game`, track required | OK, 0 of 4432 frames without terrain |
 | Shipping build | NOT RUN again; only editor and test modules changed |
 
-## Remaining test gaps
+## Test gaps closed afterwards
 
-- Blocks edited by hand with the Landscape mode, and Delete or Write on a partly loaded block.
-- Unloading and loading of clipped blocks and of blocks from Build 005.7.
-- Valid source cells that would get lost in resampling are not counted.
+- Partly loaded blocks refuse Read, Write and Delete.
+- Valid source cells that would get lost in resampling are counted: none.
+- Clipped blocks and blocks from Build 005.7 need no case of their own any more: the
+  check does not use the component count of the record.
+- Rerun: `Railway.Geo.Corridor.*` 6/6, `RealRoute` with the official tiles and with the
+  WCS extracts Success, `Railway.` (NullRHI) 93/93.
+
+## Remaining test gap
+
+- Components deleted by hand in the Landscape mode. The engine function is not
+  available to tests; it belongs to the manual editor check.

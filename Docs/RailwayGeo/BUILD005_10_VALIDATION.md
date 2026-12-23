@@ -7,26 +7,32 @@ UE 5.9 Win64, Ryzen 7 5700X, 64 GB RAM, Radeon RX 9070 XT, D3D12. Workflow:
 [SELKETALBAHN_DATA_REQUIREMENTS](SELKETALBAHN_DATA_REQUIREMENTS.md). No official
 geodata and no generated maps are committed.
 
-**Proposed rating: GO WITH CONDITIONS. The validation is not complete.** No
-official tile *file* with a neighbour exists locally, and no real KML. What
-could be tested with the real data at hand passed, after one defect was fixed.
+**Proposed rating: GO WITH CONDITIONS.** The terrain part is validated with four
+complete official tile files (approved and downloaded 2026-12-23). The real route
+KML is postponed by the owner to the later route construction, and the manual
+editor check by the owner is **pending**.
 
 ## Data
 
-All data were already on the build machine. Nothing was downloaded for terrain
-in this build. The official tile index was queried as text for six points.
-
 | Files | Extent (EPSG:25832) | Size | Use |
 |---|---|---|---|
-| NW, NE, SW, SE.tif | E 647872..648128, N 5733872..5734128; 128 x 128 m each | 66,693 B each | main test area |
+| Four official tiles, see below | E 646000..650000, N 5732000..5736000; 2000 x 2000 m each | 36.7 MB together | official file test |
+| NW, NE, SW, SE.tif (WCS extracts) | E 647872..648128, N 5733872..5734128; 128 x 128 m each | 66,693 B each | small blocks, streaming |
 | Gernrode.tif (005.7, 005.8) | E 648304..648560, N 5733070..5733326 | 263,333 B | repeated 005.7 and 005.8 tests |
 
-- Source: LVermGeo Sachsen-Anhalt, DGM1, WCS responses of 2026-12-22, one request
+- Download: official [map downloader](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-dgm1.html)
+  of LVermGeo, one archive of 37,201,098 bytes, SHA-256
+  `a800f314d3433ef22cc9bd78eb9a6da6767ef5566c7bbf8311e177c8b362779e`. It holds the four
+  approved tiles, their `.meta` files and the terms of use, nothing else. The
+  archive is packed on request, so there is no lasting URL and the hash can differ next time.
+- Terms of use 5.0 (2024-03-01) checked: open data under dl-de/by-2-0, source note
+  "© GeoBasis-DE / LVermGeo ST".
+- Extracts: LVermGeo Sachsen-Anhalt, DGM1, WCS responses of 2026-12-22, one request
   per file. [Product page](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-dgm-dom-lsa.html).
 - Licence: © GeoBasis-DE / LVermGeo ST, dl-de/by-2-0.
-- Heights: 178.85 to 192.31 m NHN (DHHN2016, EPSG:7837), Float32, 1 m,
-  PixelIsArea, no NoData cells. The vertical CRS is not in the files and was
-  assigned from the official index.
+- Heights of the extracts: 178.85 to 192.31 m NHN (DHHN2016, EPSG:7837), Float32, 1 m,
+  PixelIsArea, no NoData cells. The vertical CRS is not in the TIFF files; it was
+  assigned by hand. The official `.meta` files confirm DHHN2016.
 - KML: only the synthetic fixtures of 005.4 exist. The reference line and the
   track of this test are technical geometry, **not** the course of the Selketalbahn.
 
@@ -43,17 +49,63 @@ grid. Each file lies in another official tile:
 | SE | dgm1_32_648_5732_2_st_2024 | 2021-04-27 |
 
 They are real heights on both sides of real tile borders, from two survey dates,
-and not cuts of one tile. They are also **not the official tile files**: the WCS
-cut them out of the state-wide mosaic. Delivery format (2000 x 2000, LZW, -9999
-as NoData) and complete 1020 m data tiles remain untested with real data.
+and not cuts of one tile. The WCS cut them out of the state-wide mosaic. All
+65,536 cells are identical to the official tile files.
+
+## Official tile files
+
+The four files of the table above, exactly as delivered: 2000 x 2000, Float32,
+1 m, LZW, PixelIsArea, EPSG:25832, NoData value -9999. None of the 16 million
+cells is NoData. An own LZW reader without Unreal or GDAL gave the same ranges.
+
+All four files were imported. Only **one data tile of 1020 x 1020 m** around their
+common corner was generated, about 6 % of the covered area and the smallest unit
+of the standard layout: 4 blocks of 510 m, 16 components of 255 quads.
+
+| Check | Result |
+|---|---|
+| 3000 m plan, coverage only | 41 tiles: 9 full, 16 partial, 16 missing |
+| Samples of the generated tile | 1,042,441 valid, none missing, all equal to the raw cells (< 1 µm) |
+| Samples interpolated between two files | 2,043, same accuracy, no gap, none lost, none invented |
+| New analysis; reversed file order | identical content hashes |
+| South files first, then all four | 2 blocks, then 4; the first two stay, artist edit kept |
+| Generated edit layer, 1,044,484 vertices | mean 1.01 mm, max 2.02 mm (half encoding step 2.01 mm) |
+| Collision after reload, 21,317 points, 77 along file borders | mean 1.02 mm, max 2.70 mm (limit 15 mm) |
+| The same points after unloading and loading | unchanged |
+| Block borders, 2,044 vertices | 0 different |
+| Test track | gauge 1.00000 m, unchanged; 0 of 305 points above the bed with conformance |
+| Generation / saving of all four files | 0.78 / 0.49 s; editor peak 4825 MiB |
+
+Height steps along the whole 2 km borders, from the raw files:
+
+| Border | Mean step at the border | Beside it, inside the files | Largest step |
+|---|---|---|---|
+| E/W, north | 0.094 m | 0.064 and 0.075 m | 3.40 m |
+| E/W, south | 0.122 m | 0.083 and 0.101 m | 2.70 m |
+| N/S, west | 0.105 m | 0.103 and 0.103 m | 0.71 m |
+| N/S, east | 0.057 m | 0.035 and 0.038 m | 0.90 m |
+
+There is no constant offset: the border step minus its neighbours averages between
+-1.2 and +2.2 cm. The largest steps are in the official data (E 648000, N 5735484
+and N 5732213), outside the generated tile. The first drop of 3.5 m also runs
+through the eastern tile itself, so it is probably a bank or wall; this was not
+checked on site. RailwayGeo keeps such steps and does not smooth them.
+
+With the two western files alone no block was generated, because no 510 m block was
+complete. That is the intended behaviour of *Skip Incomplete Blocks*.
+
+![Coverage with the official tiles](Build005_10/official_plan_3000m.png)
+![Official tile borders in red](Build005_10/official_borders.jpg)
+
+The sections below describe the smaller area from the WCS extracts, if not stated otherwise.
 
 ## Results
 
 | Check | Result |
 |---|---|
 | Development Editor and Win64 Shipping build | Succeeded; Shipping before the review changes, which touch editor and test modules only |
-| `Railway.Geo.Corridor.RealRoute` (new, D3D12) | Success |
-| Regression `Railway.` (NullRHI) | 92/93 in the final parallel run: the timing test `RR-PERF-48` failed while three other editors were running; repeated alone it passes. 93/93 before the review changes. Opt-in tests skip themselves without their switches |
+| `Railway.Geo.Corridor.RealRoute` (new, D3D12) | Success with the official tiles and with the WCS extracts |
+| Regression `Railway.` (NullRHI) | 93/93 Success in the final run. One earlier run next to three other editors missed the time limit of `RR-PERF-48`. Opt-in tests skip themselves without their switches |
 | `Railway.Geo.Landscape.*` (D3D12) | 4/4 Success; Generate and Gernrode with switches, BlockPerformance skipped |
 | `Railway.Geo.Corridor.*` (D3D12) | 6/6 Success; Performance and RealRoute skipped in this run |
 | `Railway.Geo.Corridor.Landscape` without the fix | Fails (crash on truncated heights) |
@@ -64,9 +116,9 @@ UnrealEditor-Cmd <uproject> -unattended -nosound -RenderOffscreen -d3d12 -RealRo
   "-ExecCmds=Automation RunTests Railway.Geo.Corridor.RealRoute; Quit" "-TestExit=Automation Test Queue Empty"
 ```
 
-Use a disposable project copy. The same test runs with complete official tiles:
-`-RealRouteQuads=255 -RealRouteHalfWidth=<m> -RealRouteReach=<m>`, and
-`-RealRouteTrackZ=<start>,<end>` for the rail level.
+Use a disposable project copy. The official run adds `-RealRouteQuads=255
+-RealRouteComponents=2 -RealRouteHalfWidth=60 -RealRouteReach=100 -RealRouteSouthFirst`.
+`-RealRouteTrackZ=<start>,<end>` sets the rail level.
 
 ### Planning
 
@@ -220,19 +272,19 @@ have uncommitted changes in the owner's checkout, so they were left alone.
 
 ## NOT RUN
 
-- Complete official tile files, complete 1020 m data tiles, real overlaps, real NoData.
-- Import of a real KML.
-- Manual use of the editor by a person. All steps ran as automated editor tests.
+- Import of a real KML: postponed by the owner to the later route construction.
+- Manual use of the editor: **pending**, the owner does it with the quickstart. All steps ran as automated editor tests.
+- Real overlaps and real NoData: the four files have neither. Covered by synthetic tests only.
+- Borders between two generated 1020 m tiles with real data. Covered by synthetic tests only.
+- `-game` streaming with the official tiles. It ran with the smaller area only.
 - Packaging and a Shipping run (no runtime change).
 - Runtime sources other than the player, 50 and 100 km tests, LiDAR, Cesium.
 - The visual quality of a 3 km corridor cannot be judged from 180 x 240 m.
 
 ## Conditions for GO
 
-1. The owner approves and supplies the four official tiles listed in the data
-   requirements, and `Railway.Geo.Corridor.RealRoute` passes with them.
-2. The owner supplies a KML of the line with a clear licence, or accepts its test later.
-3. The owner walks through the quickstart once by hand.
+1. **Pending:** the owner walks through the quickstart once by hand.
+2. **Postponed:** a real route KML with a clear licence, tested when the real route is built.
 
-Build 006 (RailwayMap) uses the CRS, bounds and vector interfaces. None of the
-open points changes these, so it can start in parallel if the owner agrees.
+Both are accepted by the owner and do not block Build 006 (RailwayMap), which can
+be developed independently.

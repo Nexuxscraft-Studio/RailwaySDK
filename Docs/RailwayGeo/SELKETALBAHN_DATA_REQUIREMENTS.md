@@ -1,9 +1,9 @@
 # Data requirements — Gernrode test and later Selketalbahn
 
-Status: Build 005.10. Nothing below was downloaded. Tile names come from the
+Status: Build 005.10. The four tiles of section 1 were downloaded on 2026-12-23, nothing else. Tile names come from the
 official tile index (WMS GetFeatureInfo, 2026-12-23), sizes are calculated.
 
-## 1. Needed now: four official tiles (owner approval required)
+## 1. Test area: four official tiles (approved, available)
 
 | Tile | Easting | Northing |
 |---|---|---|
@@ -12,23 +12,18 @@ official tile index (WMS GetFeatureInfo, 2026-12-23), sizes are calculated.
 | dgm1_32_646_5734_2_st_2024 | 646000..648000 | 5734000..5736000 |
 | dgm1_32_648_5734_2_st_2024 | 648000..650000 | 5734000..5736000 |
 
-- 4 files, together 4 x 4 km. Raw 2000 x 2000 x 4 byte = 16 MB each, so about
-  **64 MB at most**; LVermGeo states LZW compression, so probably less.
-- Source: map downloader of the
-  [LVermGeo DGM product page](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-dgm-dom-lsa.html)
-  (at most five tiles at once). No direct file URL was verified. Do **not** take
-  the state-wide packages (about 8 to 10 GB each).
-- Store them outside the repository, e.g. `F:\RailwaySDK-Builds\B510-Data\official`.
-- They close: official file format, complete 1020 m tiles, larger blocks.
-- Smallest alternative: only the two 5732 tiles (32 MB). Then one tile border and
-  no four-tile corner is tested.
+- 4 files, together 4 x 4 km, delivered as one archive of 37.2 MB.
+- Source: [map downloader](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-dgm1.html)
+  of LVermGeo (at most five tiles at once). Do **not** take the state-wide packages
+  (about 8 to 10 GB each).
+- Keep them outside the repository.
 
 ## 2. Reference line
 
-A KML of the real line is missing. It only selects terrain and serves as a
-reference; it never becomes track. The owner needs to provide it or name a
-source whose licence allows this use. The product page of the source, its date
-and its licence go into the import provenance.
+A KML of the real line is still missing. The owner postponed its validation to the
+later route construction. It only selects terrain and serves as a reference; it
+never becomes track. The product page of the source, its date and its licence go
+into the import provenance.
 
 ## 3. Later: the whole line (theoretical)
 

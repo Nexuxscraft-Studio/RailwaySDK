@@ -2,6 +2,7 @@
 
 Von der Route bis zum Testgleis auf echtem Gelände (Build 005.10). Die Schritte
 wurden als automatisierte Editor-Tests ausgeführt, **nicht** von Hand geprüft.
+**Status: manuelle Prüfung durch den Projektinhaber ausstehend.**
 Ausführliche Regeln: [TERRAIN_STREAMING_QUICKSTART](TERRAIN_STREAMING_QUICKSTART.md).
 
 ## Vorbereitung

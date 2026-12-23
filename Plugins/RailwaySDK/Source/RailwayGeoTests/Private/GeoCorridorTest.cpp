@@ -741,6 +741,7 @@ bool FRailwayCorridorLandscapeTest::RunTest(const FString&)
 	TestEqual(TEXT("Every streaming proxy is loaded"), LoadedProxies(), MainTiles * 16);
 	Collision(TEXT("After reload"), 0);
 	// A loaded neighbour region can hold some proxies of the next block; that block is not complete then.
+	const FIntPoint Size0 = Writer.Resolution(*Blocks()[0]);
 	for (int32 Pass = 0; Pass < 2; ++Pass)
 	{
 		if (!FRailwayLandscapeGenerator::SaveBlocks(World(), Blocks(), true, Error)) { AddError(Error); return false; }
@@ -754,9 +755,16 @@ bool FRailwayCorridorLandscapeTest::RunTest(const FString&)
 			const int32 Loaded = L->GetLandscapeInfo()->XYtoComponentMap.Num(), Total = Record(L)->ComponentCount.X * Record(L)->ComponentCount.Y;
 			Partial += Loaded > 0 && Loaded < Total;
 			Wrong += Writer.IsFullyLoaded(*L) != (Loaded == Total);
+			if (Loaded > 0 && Loaded < Total)
+			{
+				TArray<double> Heights;
+				Heights.Init(0, Size0.X * Size0.Y);
+				Wrong += Writer.Read(*L, FRailwayLandscapeGenerator::GeneratedLayer, Heights, Error) || Writer.Write(*L, FRailwayLandscapeGenerator::GeneratedLayer, Heights, Error)
+					|| Writer.Delete(*L, Error) || !IsValid(L);
+			}
 		}
 		TestTrue(TEXT("Loading one block loads parts of its neighbours"), Partial > 0);
-		TestEqual(TEXT("Partly loaded blocks are not complete"), Wrong, 0);
+		TestEqual(TEXT("Partly loaded blocks are not complete and refuse Read, Write and Delete"), Wrong, 0);
 		FRailwayLandscapeGenerator::LoadBlocks(World(), Order);
 		TestEqual(TEXT("Every streaming proxy is loaded again"), LoadedProxies(), MainTiles * 16);
 	}
@@ -1321,7 +1329,8 @@ bool ShootWidget(const TSharedRef<SWidget>& Widget, const FString& Path)
 
 // Build 005.10. Opt-in with real neighbouring files in a disposable project copy:
 //   -RealRouteData=<folder of 1 m EPSG:25832 GeoTIFFs> [-RealRouteShots=<folder>] [-CorridorFixed]
-//   [-RealRouteQuads=15] [-RealRouteHalfWidth=100] [-RealRouteReach=120] [-RealRouteTrackZ=<start>,<end>]
+//   [-RealRouteQuads=15] [-RealRouteComponents=4] [-RealRouteHalfWidth=100] [-RealRouteReach=120] [-RealRouteTrackZ=<start>,<end>]
+//   [-RealRouteSouthFirst] starts the extension with the southern instead of the western files; blocks need complete data
 // The reference line and the track are technical test geometry, not the course of any railway.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayCorridorRealRouteTest, "Railway.Geo.Corridor.RealRoute",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1339,10 +1348,11 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 	}
 	FParse::Value(Line, TEXT("RealRouteShots="), Shots);
 	double Half = 100, Reach = 120;
-	int32 Quads = 15;
+	int32 Quads = 15, BlockComponents = 4;
 	FParse::Value(Line, TEXT("RealRouteHalfWidth="), Half);
 	FParse::Value(Line, TEXT("RealRouteReach="), Reach);
 	FParse::Value(Line, TEXT("RealRouteQuads="), Quads);
+	FParse::Value(Line, TEXT("RealRouteComponents="), BlockComponents);
 	// Rail level at both ends, route metres. Set by hand for the junction north-west of Gernrode station; never read from the DGM.
 	FVector2D TrackZ(-15.5, -18.4);
 	FString Text, Right;
@@ -1404,7 +1414,7 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 	Set.Provenance.LicenseUrl = TEXT("https://www.govdata.de/dl-de/by-2-0");
 	Set.Provenance.Attribution = TEXT("(c) GeoBasis-DE / LVermGeo ST");
 	Q.Options.QuadsPerSection = Quads;
-	Q.Options.ComponentsPerBlock = 4;
+	Q.Options.ComponentsPerBlock = BlockComponents;
 	Q.Options.WorldPartitionGridSize = 2;
 	Q.Options.NoData = ERailwayLandscapeNoData::SkipIncompleteBlocks;
 	Q.Options.RuntimeGrid = TEXT("RailwayTerrain");
@@ -1438,12 +1448,13 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 		}
 	}
 
-	// 4. Small corridor. First only the western files, then all: a real extension.
+	// 4. Small corridor. First only the western (or southern) files, then all: a real extension.
+	const bool bSouth = FParse::Param(Line, TEXT("RealRouteSouthFirst"));
 	M.Corridor.HalfWidthMeters = Half;
 	TArray<FString> West;
-	for (int32 K = 0; K < Files.Num(); ++K) if (Files[K].Bounds().Min.X < Junction.X - 1) West.Add(TEXT("dgm") / Names[K]);
+	for (int32 K = 0; K < Files.Num(); ++K) if (bSouth ? Files[K].Bounds().Min.Y < Junction.Y - 1 : Files[K].Bounds().Min.X < Junction.X - 1) West.Add(TEXT("dgm") / Names[K]);
 	Set.Files = West;
-	TestTrue(TEXT("Western part is a real subset"), West.Num() > 0 && West.Num() < Names.Num());
+	TestTrue(TEXT("First part is a real subset"), West.Num() > 0 && West.Num() < Names.Num());
 	const uint64 MemoryBefore = FPlatformMemory::GetStats().UsedPhysical;
 	auto Blocks = [&] { return FRailwayLandscapeGenerator::FindBlocks(World(), F->RouteId); };
 	auto Run = [&](const TCHAR* What)
@@ -1456,9 +1467,9 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 			G.StartPhysicalBytes / 1048576.0, G.MaxPhysicalBytes / 1048576.0, G.RetainedPhysicalBytes / 1048576.0));
 		return true;
 	};
-	if (!Run(TEXT("west"))) return false;
+	if (!Run(bSouth ? TEXT("south") : TEXT("west"))) return false;
 	const int32 WestBlocks = Blocks().Num();
-	if (!TestTrue(TEXT("Blocks from the western files"), WestBlocks > 0)) return false;
+	if (!TestTrue(TEXT("Blocks from the first files"), WestBlocks > 0)) return false;
 	auto& Writer = IRailwayLandscapeWriter::Get();
 	// Artist edit at the outer edge of the first block, saved.
 	ALandscape* Edited = Blocks()[0];
@@ -1510,7 +1521,7 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 		}
 		return true;
 	};
-	int64 Samples = 0, Invented = 0, NearEdge = 0;
+	int64 Samples = 0, Invented = 0, NearEdge = 0, Lost = 0;
 	double Worst = 0, WorstEdge = 0;
 	for (int32 T = 0; T < M.Tiles.Num(); ++T)
 	{
@@ -1519,10 +1530,10 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 		if (!Service::LoadTile(M, *F->Geo, T, Q.Options, G, Error)) { AddError(Error); return false; }
 		for (size_t K = 0; K < G.Valid.size(); ++K)
 		{
-			if (!G.Valid[K]) continue;
 			double Ground = 0;
 			const auto U = F->Utm(FVector2D(G.Origin.X + double(K % G.Width), G.Origin.Y + double(K / G.Width)), &Ground);
 			const auto H = RawHeight(Files, U);
+			if (!G.Valid[K]) { Lost += H.IsSet(); continue; }
 			++Samples;
 			if (!H) { ++Invented; continue; }
 			const double D = FMath::Abs(G.Values[K] - (*H - Ground));
@@ -1532,6 +1543,7 @@ bool FRailwayCorridorRealRouteTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("Many real samples"), Samples > 30000 && NearEdge > 100);
 	TestEqual(TEXT("No height without source cells"), Invented, int64(0));
+	TestEqual(TEXT("No gap where source cells exist"), Lost, int64(0));
 	TestTrue(TEXT("Resampled heights within 5 mm of the raw cells"), Worst < .005 && WorstEdge < .005);
 	AddInfo(FString::Printf(TEXT("INFO samples: %lld, max %.6f m; %lld interpolated across a file border, max %.6f m; %lld without source"), Samples, Worst, NearEdge, WorstEdge, Invented));
 	if (!FApp::CanEverRender()) return true;
