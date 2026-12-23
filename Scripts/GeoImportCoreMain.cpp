@@ -2,6 +2,7 @@
 // GEO-T-KML/VEC/META (reader part) and GEO-T-SEC-01/05 (fuzz and limits).
 #include "ImportCore/VectorReaders.h"
 #include "ImportCore/VectorGeometry.h"
+#include "ImportCore/CorridorTiles.h"
 #include "GeoCore/RouteFrame.h"
 #ifdef NDEBUG
 #error ImportCore tests require assertions
@@ -9,6 +10,7 @@
 #if RAILWAY_TEST_ZLIB
 #include <zlib.h>
 #endif
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -375,6 +377,65 @@ int main(int argc, char** argv)
     REQUIRE(Corridor.Intersects({40, 5, 60, 50, true}) && !Corridor.Intersects({20, 20, 80, 80, true}) && Corridor.Intersects({-50, -50, 200, 200, true}));
     REQUIRE(Corridor.SegmentQuads().size() == 2);
     REQUIRE(SubdivisionCount(25, 10) == 3 && SubdivisionCount(5, 10) == 1 && SubdivisionCount(5, 0) == 1);
+
+    // Corridor tiles (Build 005.8).
+    {
+        std::string Why;
+        FCorridorTilePlan P;
+        auto Has = [](const FCorridorTilePlan& Plan, int X, int Y)
+        {
+            for (const auto& T : Plan.Tiles) if (T.Ix == X && T.Iy == Y) return true;
+            return false;
+        };
+        REQUIRE(TerrainTileEdgeM(0) == 1020 && TerrainTileEdgeM(1) == 4080 && TerrainTileStepM(2) == 16);
+        REQUIRE(TerrainTileId({0, 3, -2}) == "L0_X+0003_Y-0002");
+        REQUIRE(TerrainTileBounds({0, -1, 2}).MinX == -1020 && TerrainTileBounds({0, -1, 2}).MaxY == 3060);
+        // Straight line along +X, 3000 m per side: X -3000..13200 -> tiles -3..12, Y -3000..3000 -> -3..2.
+        REQUIRE(PlanCorridorTiles({{{0, 0}, {10200, 0}}}, 3000, 0, 100000, P, Why));
+        REQUIRE(Has(P, 0, -3) && Has(P, 0, 2) && !Has(P, 0, 3) && !Has(P, 0, -4) && Has(P, -3, 0) && Has(P, 12, 0) && !Has(P, 13, 0));
+        // Round route ends: the near corner of tile (-3, 2) is 2884.996 m from the line end.
+        REQUIRE(Has(P, -3, 2));
+        REQUIRE(PlanCorridorTiles({{{0, 0}, {10200, 0}}}, 2884, 0, 100000, P, Why) && !Has(P, -3, 2) && Has(P, -3, 0) && Has(P, 0, 2));
+        // Brute-force reference: a tile is selected exactly when its nearest point is inside.
+        std::mt19937_64 Rng(508);
+        std::uniform_real_distribution<double> U(-9000, 9000);
+        for (int Case = 0; Case < 20; ++Case)
+        {
+            std::vector<std::vector<FPlanarPoint>> Lines(2);
+            for (auto& L : Lines) for (int K = 0; K < 5; ++K) L.push_back({U(Rng), U(Rng)});
+            const double Half = 100 + std::abs(U(Rng)) / 4;
+            REQUIRE(PlanCorridorTiles(Lines, Half, 0, 100000, P, Why));
+            for (int Y = -15; Y <= 15; ++Y)
+                for (int X = -15; X <= 15; ++X)
+                {
+                    auto Box = TerrainTileBounds({0, X, Y});
+                    Box.Expand(-CorridorTouchToleranceM);
+                    bool bTouch = false;
+                    for (const auto& L : Lines) { FPolylineCorridor C; C.Build(L, Half); bTouch |= C.Intersects(Box); }
+                    REQUIRE(Has(P, X, Y) == bTouch);
+                }
+            // Order, direction and duplicates do not matter.
+            FCorridorTilePlan Q;
+            auto Reversed = Lines;
+            std::reverse(Reversed[0].begin(), Reversed[0].end());
+            REQUIRE(PlanCorridorTiles({Lines[1], Reversed[0], Lines[1]}, Half, 0, 100000, Q, Why) && Q.Tiles == P.Tiles);
+        }
+        // Exact boundaries: a corridor edge exactly on a tile border selects no tile beyond it.
+        REQUIRE(PlanCorridorTiles({{{510, 510}, {511, 510}}}, 510, 0, 100, P, Why));
+        REQUIRE(Has(P, 0, 0) && !Has(P, 0, 1) && !Has(P, 0, -1) && Has(P, 1, 0) && P.Tiles.size() == 2);
+        REQUIRE(PlanCorridorTiles({{{510, 510}, {511, 510}}}, 510.01, 0, 100, P, Why) && Has(P, 0, 1) && Has(P, 0, -1));
+        // Sorted and unique; branch shares tiles with the main line; coarse level works unchanged.
+        REQUIRE(PlanCorridorTiles({{{0, 0}, {20000, 0}}, {{10000, 0}, {15000, 6000}}}, 3000, 0, 100000, P, Why));
+        for (std::size_t K = 1; K < P.Tiles.size(); ++K)
+            REQUIRE(std::pair(P.Tiles[K - 1].Iy, P.Tiles[K - 1].Ix) < std::pair(P.Tiles[K].Iy, P.Tiles[K].Ix));
+        const auto Fine = P.Tiles.size();
+        REQUIRE(PlanCorridorTiles({{{0, 0}, {20000, 0}}, {{10000, 0}, {15000, 6000}}}, 3000, 1, 100000, P, Why) && P.Tiles.size() < Fine);
+        REQUIRE(!PlanCorridorTiles({}, 3000, 0, 100, P, Why) && !PlanCorridorTiles({{{0, 0}, {1, 0}}}, 0, 0, 100, P, Why));
+        REQUIRE(!PlanCorridorTiles({{{0, 0}, {20000, 0}}}, 3000, 0, 10, P, Why) && !PlanCorridorTiles({{{0, 0}, {std::nan(""), 0}}}, 3000, 0, 10, P, Why));
+        REQUIRE(PlanCorridorTiles({{{500, 500}}}, 10, 0, 10, P, Why) && P.Tiles.size() == 1);
+        const FPlanarPoint Diamond[4] = {{0, -10}, {10, 0}, {0, 10}, {-10, 0}};
+        REQUIRE(ConvexQuadIntersectsBox(Diamond, {4, 4, 20, 20, true}) && !ConvexQuadIntersectsBox(Diamond, {6, 6, 20, 20, true}));
+    }
 
     // Fuzz all readers (truncations plus seeded mutations).
     Fuzz("reference.kml", EVectorFormat::Kml, Default, 1500);

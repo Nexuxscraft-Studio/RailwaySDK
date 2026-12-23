@@ -30,6 +30,14 @@ public:
 	virtual bool EnsureLayers(ALandscape& Landscape, const TArray<FName>& Names, FString& OutError) = 0;
 	virtual bool SetLocked(ALandscape& Landscape, FName Layer, bool bLocked, FString& OutError) = 0;
 	virtual bool IsLocked(const ALandscape& Landscape, FName Layer) = 0;
+	/**
+	 * Landscapes with the same non-zero key share LOD selection and border fixup, also across streaming
+	 * proxies (engine LODGroupKey). All members need equal component resolution, scale and rotation.
+	 */
+	virtual bool SetSeamGroup(ALandscape& Landscape, uint32 Key, FString& OutError) = 0;
+	virtual uint32 SeamGroup(ALandscape& Landscape) = 0;
+	/** Merges all edit layers now, so that textures and collision are final before saving. */
+	virtual void FinishLayers(ALandscape& Landscape) = 0;
 	/** World-space centimetres, row-major, vertex 0,0 at the landscape min corner. */
 	virtual bool Write(ALandscape& Landscape, FName Layer, const TArray<double>& HeightsCm, FString& OutError) = 0;
 	/** Layer NAME_None reads the merged result, which needs a rendering editor. */

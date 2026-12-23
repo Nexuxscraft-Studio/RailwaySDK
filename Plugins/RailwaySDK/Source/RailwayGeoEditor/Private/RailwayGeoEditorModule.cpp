@@ -1,5 +1,6 @@
 #include "GeoRasterWindow.h"
 #include "GeoLandscapeGenerator.h"
+#include "GeoTerrainCorridor.h"
 #include "Modules/ModuleManager.h"
 #include "GeoVectorCommands.h"
 #include "ToolMenus.h"
@@ -60,6 +61,9 @@ public:
             Section.AddMenuEntry("RailwayGeoLandscape", NSLOCTEXT("RailwayGeo","Landscape","Generate Landscape from Terrain..."),
                 NSLOCTEXT("RailwayGeo","LandscapeTip","Create native Unreal Landscape blocks from an imported height field."), FSlateIcon(),
                 FUIAction(FExecuteAction::CreateStatic(&OpenRailwayLandscapeWindow)));
+            Section.AddMenuEntry("RailwayGeoCorridor", NSLOCTEXT("RailwayGeo","Corridor","Terrain Corridor..."),
+                NSLOCTEXT("RailwayGeo","CorridorTip","Plan terrain tiles along a KML reference, assign elevation files and generate streamed Landscape."), FSlateIcon(),
+                FUIAction(FExecuteAction::CreateLambda([]{ OpenRailwayCorridorWindow(); })));
             Section.AddMenuEntry("RailwayGeoVectorImport", NSLOCTEXT("RailwayGeo", "VectorImport", "Import Geo Vector Reference..."),
                 NSLOCTEXT("RailwayGeo", "VectorImportTip", "Import KML, KMZ, GeoJSON, GPX or CSV reference geometry into a GeoSource and draw it."),
                 FSlateIcon(), FUIAction(FExecuteAction::CreateStatic(&RailwayGeoVector::OpenImportWindow)));

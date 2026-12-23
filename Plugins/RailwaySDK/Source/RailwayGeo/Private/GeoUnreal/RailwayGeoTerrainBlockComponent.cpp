@@ -38,7 +38,7 @@ bool URailwayGeoTerrainBlockComponent::ValidatePlacement(const URailwayGeoSubsys
 EDataValidationResult URailwayGeoTerrainBlockComponent::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
-	if (GeneratorVersion != CurrentGeneratorVersion || LayoutHash.IsEmpty() || GeneratedHash.IsEmpty())
+	if (GeneratorVersion < OldestSupportedGeneratorVersion || GeneratorVersion > CurrentGeneratorVersion || LayoutHash.IsEmpty() || GeneratedHash.IsEmpty())
 	{
 		Context.AddError(FText::FromString(TEXT("Railway terrain block record is missing or from an unsupported generator.")));
 		return EDataValidationResult::Invalid;

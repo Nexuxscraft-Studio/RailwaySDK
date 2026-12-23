@@ -180,6 +180,29 @@ public:
 		return Edit && Edit->IsLocked();
 	}
 
+	bool SetSeamGroup(ALandscape& Landscape, uint32 Key, FString& OutError) override
+	{
+		if (!EditorLandscape(Landscape, OutError)) return false;
+		if (Landscape.GetLODGroupKey() != Key)
+		{
+			Landscape.Modify();
+			Landscape.SetLODGroupKey(Key);
+			Landscape.MarkPackageDirty();
+		}
+		return Landscape.GetLODGroupKey() == Key;
+	}
+
+	uint32 SeamGroup(ALandscape& Landscape) override
+	{
+		return Landscape.GetLODGroupKey();
+	}
+
+	void FinishLayers(ALandscape& Landscape) override
+	{
+		// Edit layers merge on the GPU; without it the engine keeps the update pending.
+		if (FApp::CanEverRender() && !IsRunningCommandlet()) Landscape.ForceLayersFullUpdate();
+	}
+
 	bool Write(ALandscape& Landscape, FName Layer, const TArray<double>& HeightsCm, FString& OutError) override
 	{
 		auto* Editor = Subsystem(OutError);

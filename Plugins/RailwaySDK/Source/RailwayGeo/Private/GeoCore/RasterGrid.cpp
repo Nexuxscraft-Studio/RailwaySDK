@@ -265,9 +265,19 @@ EGeoStatus ResampleRoute(FRasterGrid& Target,const FRasterMosaic& Mosaic,
     if (Cancel && Cancel(0)) return EGeoStatus::Cancelled;
     std::vector<double> Values(N);
     std::vector<std::uint8_t> Mask(N);
+    // Neighbouring cells share their half-cell corners: transform each corner once per call.
+    // Corner index C sits at I-.5, exactly the I+.5 of the previous cell, so results are
+    // bitwise identical to transforming all four corners of every cell.
+    struct FCorner { FGeoVec2 P{}; bool Ready=false; };
+    std::vector<FCorner> Edges[2]={std::vector<FCorner>(std::size_t(Target.Width)+1),std::vector<FCorner>(std::size_t(Target.Width)+1)};
     for (int J=0; J<Target.Height; ++J)
     {
         if (J && Cancel && Cancel(J)) return EGeoStatus::Cancelled;
+        if (J)
+        {
+            Edges[0].swap(Edges[1]);
+            for (auto& E : Edges[1]) E.Ready=false;
+        }
         for (int I=0; I<Target.Width; ++I)
         {
             const auto P=Target.Position(I,J);
@@ -277,9 +287,15 @@ EGeoStatus ResampleRoute(FRasterGrid& Target,const FRasterMosaic& Mosaic,
             FGeoVec2 Corners[4];
             for (int K=0; K<4; ++K)
             {
-                const auto C=ToSource(Target.Position(I+(K==1 || K==2 ? .5 : -.5),J+(K>=2 ? .5 : -.5)));
-                if (!C.IsOk()) return C.Status();
-                Corners[K]=C.Value();
+                const int CI=I+(K==1 || K==2 ? 1 : 0),Lower=K>=2 ? 1 : 0;
+                auto& E=Edges[Lower][std::size_t(CI)];
+                if (!E.Ready)
+                {
+                    const auto C=ToSource(Target.Position(CI-.5,J+Lower-.5));
+                    if (!C.IsOk()) return C.Status();
+                    E={C.Value(),true};
+                }
+                Corners[K]=E.P;
             }
             const auto Z=Mosaic.Filter(Q.Value(),Corners);
             if (Z.Status()==EGeoStatus::NoData || Z.Status()==EGeoStatus::OutsideCoverage) continue;
