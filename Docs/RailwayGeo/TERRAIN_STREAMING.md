@@ -1,5 +1,13 @@
 # RailwayGeo — terrain tiling and streaming
 
+> **Build 005.8 (implemented):** L0 is generated for a corridor of 3000 m on
+> each side by default (GEO-D26) and streamed by native World Partition
+> (GEO-D28). There is no RailwayGeo streamer, snapshot cache or far mesh at
+> runtime. The bands L1 to L3 and the sections on mesh streaming below remain a
+> proposal that needs owner approval (GEO-O15). See
+> [BUILD005_08_VALIDATION](BUILD005_08_VALIDATION.md) and
+> [TERRAIN_STREAMING_QUICKSTART](TERRAIN_STREAMING_QUICKSTART.md).
+
 Status: Build 005.1 specification (proposed, revised after REN-REV-3/4/7/8/9/10/12). Implementation 005.8. All numbers are design estimates from the stated parameters, **not measurements**.
 
 ## 1. Corridor concept

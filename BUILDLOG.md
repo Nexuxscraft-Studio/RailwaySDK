@@ -564,3 +564,21 @@ technical limitations. Final code: Development Editor and Win64
 Shipping built, automation 87/87 NullRHI, Plan/Generate/Gernrode passed on
 D3D12, GeoCore PASS, GUI clip preview and generation with new screenshots.
 Evidence in the [validation record](Docs/RailwayGeo/BUILD005_07_VALIDATION.md).
+
+## Build 005.8 — RailwayGeo terrain tiling and World Partition (awaiting owner review)
+
+2026-12-23, feature/build005-08-terrain-streaming on 45c2113.
+KML-based corridor planning (3000 m on each side by default), automatic DGM
+assignment by georeferencing, coverage manifest, batched Landscape generation
+with cancel, resume and extension, native World Partition streaming, shared LOD
+group for block borders, editor window. Development Editor and Win64 Shipping
+built. Automation 92/92 NullRHI, 005.7 Landscape tests 4/4 and the five corridor
+tests passed with their switches, engine-free tests PASS. Gernrode DGM1: 0 of 952
+shared border normals differ on the GPU (861 without the engine's patching).
+A generated map with 59 tiles was cooked, packaged and run in Shipping: no missing terrain, frame time p99 5.5 ms.
+Generation 1.25 s per tile; editor memory grows by about 60 MiB per tile (open).
+Independent QA: 4 High, 4 Medium and 4 Low findings, all fixed. NOT RUN: real
+multi-tile corridor, 50/100 km with track, larger generated corridors.
+See [validation](Docs/RailwayGeo/BUILD005_08_VALIDATION.md),
+[review](Docs/RailwayGeo/REVIEWS/BUILD005_08_REVIEW.md) and
+[quickstart](Docs/RailwayGeo/TERRAIN_STREAMING_QUICKSTART.md).

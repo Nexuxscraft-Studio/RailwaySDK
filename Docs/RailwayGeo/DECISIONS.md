@@ -29,6 +29,9 @@ Status legend (same as RailwayRendering): **Proposed binding** — implemented a
 | GEO-D21 | Route placement | Approved (GEO-O17) | one rigid `RouteToWorld` per route shared by RailwayTrack, RailwayRendering and RailwayGeo; validator in RailwayGeoEditor; no offset in GeoDefinition | 005.2 |
 | GEO-D22 | Data tile edge | Proposed binding, harmonized 005.7 | 1020 m × 4^L (L0 = 4 × 255 quads at 1 m) for imported data tiles. The data tile grid and the Landscape block lattice are separate concepts (GEO-D25); Landscape components are not required to align with data tiles | 005.5 |
 | GEO-D25 | Landscape block lattice | Approved (owner, O-507-6) | Landscape blocks and components lie on a lattice anchored permanently at the route origin (block 0,0 starts at route 0,0), independent of the import extent and of the data tile grid | 005.7 |
+| GEO-D26 | Terrain corridor | Approved (owner, Build 005.8 brief) | Default 3000 m on each side of the KML line (6000 m in total), adjustable per corridor. The KML selects terrain tiles and serves as route reference; it never creates or changes track. Tile plan, source assignment, coverage, hashes and generation state live in an editor-only manifest (`URailwayTerrainCorridorAsset`) | 005.8 |
+| GEO-D27 | Block transitions | Implementation decision 005.8 | All blocks of a seam group share one non-zero engine LOD group key, so the engine matches LODs and patches border heights and normals. Heights are never changed to hide seams | 005.8 |
+| GEO-D28 | Terrain streaming | Approved (owner, Build 005.8 brief) | Native World Partition only: Landscape streaming proxies, external actors, runtime grids and streaming sources. No own streaming system, no separate track tiles; RailwayRendering chunks stay | 005.8 |
 | GEO-D23 | Track corridor conformance | Recommendation | generated conformance edit layer under the trackbed footprint; no RailwayRendering change | 005.7 |
 | GEO-D24 | Seam identity | Proposed binding | border samples written once (data-level identity); queries use one owning tile | 005.5 |
 
@@ -110,3 +113,29 @@ Build 005.7 received a provisional GO WITH CONDITIONS from the owner (2026-12-22
 - Missing NoData visibility holes and component trimming are documented
   technical limitations (TERRAIN_GENERATION §6).
 - Cook/package validation of a generated World Partition map moves to 005.8.
+
+## Build 005.8 owner decisions and implementation record
+
+Owner decisions from the Build 005.8 brief (2026-12):
+
+- Corridor 3000 m on each side by default, adjustable (GEO-D26).
+- The KML selects geographic tiles and is a route reference. Tracks are laid
+  manually later in RailwayEditor. No automatic track generation from KML.
+- No separate track tiles in the style of TSW. RailwayRendering chunks stay.
+- Native World Partition is preferred; no additional proprietary streaming
+  architecture (GEO-D28).
+- LiDAR, Cesium, HLOD and Nanite are out of scope. No new Blueprint interfaces.
+- Additional distance bands and far resolutions (GEO-O15) need owner approval.
+  The manifest stores a level per tile; only L0 (DGM1, 1 m) is generated.
+
+Local implementation decisions:
+
+- A tile holds one block of 4 x 4 components by default (GEO-D22, GEO-D25 stay
+  separate concepts; 2 x 2 blocks per tile are supported).
+- Selection includes tiles that only touch the corridor (1 mm tolerance).
+- Heights are saved before the block record that declares them current.
+- Blocks are never deleted or shrunk because source data disappeared.
+
+Still open: **GEO-O09** (shared frame budget). RailwayGeo adds no per-frame
+work in 005.8, so it did not block this build, but track and terrain together
+are not measured. **GEO-O15** and **GEO-O16** are unchanged.

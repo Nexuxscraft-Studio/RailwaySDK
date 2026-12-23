@@ -1,11 +1,9 @@
 #include "GeoRasterWindow.h"
 #include "GeoVectorImportService.h"
 #include "GeoDataSettings.h"
-#include "GeoTiffReader.h"
-#include "CrsTransformer.h"
+#include "GeoRasterOps.h"
 #include "GeoUnreal/RailwayGeoSubsystem.h"
 #include "GeoUnreal/RasterManifest.h"
-#include "ImportCore/TextGrid.h"
 #include "IGeoAssetWriter.h"
 #include "RailwayDefinitions.h"
 #include "Misc/FileHelper.h"
@@ -36,47 +34,8 @@ static bool Resample(FRailwayRasterRequest& R, const URailwayGeoDefinition& Geo,
                      FRasterGrid& Grid, FScopedSlowTask& Task, FString& Error)
 {
     auto& S=R.Settings;
-    FText Reason;
-    auto Frame=URailwayGeoSubsystem::MakeGeoFrame(Geo,Reason);
-    if (!Frame) { Error=Reason.ToString(); return false; }
-    auto Registry=ICrsTransformer::Make();
-    const auto Info=Registry->Describe(R.Horizontal);
-    if (Info.Status!=EGeoImportStatus::Ok ||
-        !((Info.Value.Descriptor.Kind=="Projected" && R.Horizontal.Kind==ERailwayCrsKind::Projected) ||
-          (Info.Value.Descriptor.Kind=="Geographic2D" && R.Horizontal.Kind==ERailwayCrsKind::Geographic2D)))
-    { Error=TEXT("Horizontal CRS kind does not match registry"); return false; }
-    auto Ref=Geo.GeographicCrs;
-    Ref.Kind=ERailwayCrsKind::Geographic2D;
-    const bool Etrs=Ref.Code==TEXT("4258") || Ref.Code==TEXT("4937");
-    Ref.Code=Etrs ? TEXT("4258") : TEXT("4326");
-    FCrsOperationPolicy Policy;
-    if (S.bAcceptWgs84Etrs89Approximation) Policy.AcceptedWgs84Etrs89AccuracyM=1.0;
-    auto XY=Registry->Create(Ref,R.Horizontal,Policy);
-    if (!XY.Value) { Error=TEXT("Horizontal transformation unavailable. ")+XY.Detail; return false; }
-    TUniquePtr<ICoordinateOperation> Vertical;
-    if (Geo.VerticalCrs.Code!=R.Vertical.Code || Geo.VerticalCrs.Authority!=R.Vertical.Authority ||
-        Geo.VerticalCrs.HeightKind!=R.Vertical.HeightKind)
-    {
-        auto From=Ref, To=Ref;
-        From.Kind=To.Kind=ERailwayCrsKind::None;
-        if (R.Vertical.HeightKind==ERailwayHeightKind::Ellipsoidal)
-        {
-            From.Code=Etrs ? TEXT("4937") : TEXT("4979");
-            if (R.Vertical.Code!=From.Code) { Error=TEXT("Ellipsoid datum mismatch"); return false; }
-            From.Kind=ERailwayCrsKind::Geographic3D;
-        }
-        else From.Code+=TEXT("+")+R.Vertical.Code;
-        To.Code+=TEXT("+")+Geo.VerticalCrs.Code;
-        Policy.bRequireHeight=true;
-        FRailwayVectorSettings Geoid;
-        Geoid.GeoidGridDataRoot=S.GeoidGridDataRoot;
-        Geoid.GeoidGridRelativePath=S.GeoidGridRelativePath;
-        Policy.Gcg2016Path=FGeoVectorImportService::ResolveGeoidGrid(Geoid);
-        Policy.Gcg2016Sha256=S.GeoidGridSha256;
-        auto Op=Registry->Create(From,To,Policy);
-        if (!Op.Value) { Error=TEXT("Vertical transformation unavailable. ")+Op.Detail; return false; }
-        Vertical=MoveTemp(Op.Value);
-    }
+    FOperations Ops;
+    if (!Ops.Create(R.Horizontal,R.Vertical,S,Geo,Error)) return false;
     TOptional<FVectorCorridorRegion> Corridor;
     const double Step=S.StepMeters;
     FVector2D Lo=S.MinRouteMeters, Hi=S.MaxRouteMeters;
@@ -102,31 +61,11 @@ static bool Resample(FRailwayRasterRequest& R, const URailwayGeoDefinition& Geo,
     const double W=Samples(Hi.X-Grid.Origin.X), H=Samples(Hi.Y-Grid.Origin.Y);
     if (!(W>1 && H>1 && W*H<=16000000)) { Error=TEXT("Target exceeds 16M cells"); return false; }
     Grid.Width=int(W); Grid.Height=int(H);
-    auto Geographic=[&](FGeoVec2 P){return Frame->Frame.ToGeographic({P.X,P.Y,0});};
-    auto Project=[&](FGeoVec2 P)
-    {
-        using Result=TGeoResult<FGeoVec2>;
-        auto G=Geographic(P);
-        if (!G.IsOk()) return Result::Failure(G.Status());
-        FGeoVec3 V{FMath::RadiansToDegrees(G.Value().LonRad),FMath::RadiansToDegrees(G.Value().LatRad),0};
-        if (XY.Value->TransformInPlace({&V,1})!=EGeoImportStatus::Ok) return Result::Failure(EGeoStatus::OutOfDomain);
-        return Result::Success({V.X,V.Y});
-    };
-    auto Height=[&](FGeoVec2 P,double Z)
-    {
-        using Result=TGeoResult<double>;
-        auto G=Geographic(P);
-        if (!G.IsOk()) return Result::Failure(G.Status());
-        FGeoVec3 V{FMath::RadiansToDegrees(G.Value().LonRad),FMath::RadiansToDegrees(G.Value().LatRad),Z};
-        if (Vertical && Vertical->TransformInPlace({&V,1})!=EGeoImportStatus::Ok)
-            return Result::Failure(EGeoStatus::OutOfDomain);
-        return Result::Success(V.Z-G.Value().HeightM);
-    };
     auto Include=[&](FGeoVec2 P)
     {
         if (P.X<Lo.X || P.Y<Lo.Y || P.X>Hi.X || P.Y>Hi.Y || (Corridor && !Corridor->Contains({P.X,P.Y}))) return false;
         if (!S.bClipGeographic) return true;
-        auto G=Geographic(P);
+        auto G=Ops.Geographic(P);
         return G.IsOk() && FBox2D(S.MinLonLat,S.MaxLonLat).IsInsideOrOn(
             {FMath::RadiansToDegrees(G.Value().LonRad),FMath::RadiansToDegrees(G.Value().LatRad)});
     };
@@ -136,7 +75,8 @@ static bool Resample(FRailwayRasterRequest& R, const URailwayGeoDefinition& Geo,
         Task.EnterProgressFrame(8.f/Grid.Height);
         return Task.ShouldCancel();
     };
-    auto Status=ResampleRoute(Grid,Mosaic,Project,Height,Include,Cancel);
+    auto Status=ResampleRoute(Grid,Mosaic,[&](FGeoVec2 P){return Ops.ToSource(P);},
+        [&](FGeoVec2 P,double Z){return Ops.ToRouteHeight(P,Z);},Include,Cancel);
     if (Status!=EGeoStatus::Ok || !Grid.Range())
     {
         Error=Status==EGeoStatus::Cancelled ? TEXT("Cancelled") : Status==EGeoStatus::InvalidInput ?
@@ -243,7 +183,7 @@ struct FRasterWindow
             FString Relative;
             if (!FGeoVectorImportService::MakeRelative(R.DataRoot,Path,Relative,Reason)) return Show(Reason.ToString());
             int64 Size=IFileManager::Get().FileSize(*Path);
-            if (Size<=0 || Size>268435456 || Task.ShouldCancel()) return Show(TEXT("Cancelled, missing file or >256 MiB"));
+            if (Size<=0 || Size>MaxFileBytes || Task.ShouldCancel()) return Show(TEXT("Cancelled, missing file or >256 MiB"));
             TArray<uint8> Bytes;
             if (!FFileHelper::LoadFileToArray(Bytes,*Path) || Bytes.Num()!=Size) return Show(TEXT("Read error"));
             auto Hash=Sha256OfBytes(Bytes);
@@ -251,19 +191,7 @@ struct FRasterWindow
             Canonical+=Hash;
             auto& T=Tiles.emplace_back();
             auto Cancel=[&]{return Task.ShouldCancel();};
-            if (Bytes.Num()>=4 && ((Bytes[0]=='I' && Bytes[1]=='I') || (Bytes[0]=='M' && Bytes[1]=='M')))
-            {
-                if (!ReadGeoTiffBytes(Bytes,T,Error,Cancel)) return Show(Error);
-            }
-            else
-            {
-                auto C=R.Settings.XYZColumns;
-                FTextGridOptions O{C.X,C.Y,C.Z,16000000,Cancel};
-                std::string Why;
-                if (!ReadTextGrid({reinterpret_cast<const char*>(Bytes.GetData()),size_t(Size)},
-                    FPaths::GetExtension(Path).Equals(TEXT("xyz"),ESearchCase::IgnoreCase),O,T,Why))
-                    return Show(UTF8_TO_TCHAR(Why.c_str()));
-            }
+            if (!Decode(Bytes,FPaths::GetExtension(Path),R.Settings.XYZColumns,T,Error,Cancel)) return Show(Error);
             Total+=int64(T.Values.size());
             if (Total>32000000) return Show(TEXT("Combined grid exceeds 32M samples"));
             auto Range=T.Range();
@@ -271,36 +199,9 @@ struct FRasterWindow
             Report+=FString::Printf(TEXT("%s %dx%d step %.9g x %.9g, Z %.4f..%.4f, embedded %s %s\n"),
                 *Relative,T.Width,T.Height,T.Column.X,T.Row.Y,Range->first,Range->second,
                 UTF8_TO_TCHAR(T.HorizontalCrs.c_str()),UTF8_TO_TCHAR(T.VerticalCrs.c_str()));
-            auto Resolve=[](FRailwayCrsReference& Crs,const std::string& Embedded,bool IsHeight)
-            {
-                FString Id=UTF8_TO_TCHAR(Embedded.c_str());
-                if (Crs.Code.IsEmpty() && Id.StartsWith(TEXT("EPSG:")))
-                {
-                    Crs.Authority=TEXT("EPSG"); Crs.Code=Id.Mid(5);
-                    Crs.Resolution=ERailwayCrsResolution::Resolved;
-                    if (IsHeight)
-                    {
-                        Crs.Kind=ERailwayCrsKind::Vertical;
-                        if (Crs.Code==TEXT("7837")) Crs.HeightKind=ERailwayHeightKind::Normal;
-                    }
-                    else
-                    {
-                        auto Info=ICrsTransformer::Make()->Describe(Crs);
-                        if (Info.Status!=EGeoImportStatus::Ok) return false;
-                        Crs.Kind=Info.Value.Descriptor.Kind=="Projected" ? ERailwayCrsKind::Projected : ERailwayCrsKind::Geographic2D;
-                    }
-                }
-                return Crs.Authority==TEXT("EPSG") && !Crs.Code.IsEmpty() &&
-                    (Id.IsEmpty() || Id==TEXT("EPSG:")+Crs.Code) &&
-                    (Crs.Resolution==ERailwayCrsResolution::Resolved || Crs.Resolution==ERailwayCrsResolution::AssignedByUser) &&
-                    (!IsHeight || (Crs.Kind==ERailwayCrsKind::Vertical && Crs.HeightKind!=ERailwayHeightKind::None &&
-                    (Crs.Code!=TEXT("7837") || Crs.HeightKind==ERailwayHeightKind::Normal)));
-            };
-            if (!Resolve(R.Horizontal,T.HorizontalCrs,false) || !Resolve(R.Vertical,T.VerticalCrs,true))
+            if (!ResolveCrs(R.Horizontal,T.HorizontalCrs,false) || !ResolveCrs(R.Vertical,T.VerticalCrs,true))
                 return Show(Report+TEXT("Missing or conflicting CRS. Assign both axes and height datum explicitly."));
-            T.HorizontalCrs=TCHAR_TO_UTF8(*(TEXT("EPSG:")+R.Horizontal.Code));
-            T.VerticalCrs=TCHAR_TO_UTF8(*(TEXT("EPSG:")+R.Vertical.Code));
-            T.HeightKind=static_cast<EHeightKind>(R.Vertical.HeightKind);
+            ApplyCrs(T,R.Horizontal,R.Vertical);
             T.Source=TCHAR_TO_UTF8(*Relative); T.Hash=TCHAR_TO_UTF8(*Hash);
             T.Licence=TCHAR_TO_UTF8(*R.Provenance.LicenseId); T.Provenance=TCHAR_TO_UTF8(*R.Provenance.Attribution);
             auto B=T.Bounds();
@@ -441,6 +342,7 @@ void OpenRailwayRasterWindow()
 
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "GeoTiffReader.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"

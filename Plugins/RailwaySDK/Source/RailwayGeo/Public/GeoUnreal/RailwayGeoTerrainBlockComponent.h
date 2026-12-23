@@ -19,7 +19,9 @@ class RAILWAYGEO_API URailwayGeoTerrainBlockComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentGeneratorVersion = 507;
+	static constexpr int32 CurrentGeneratorVersion = 508;
+	/** 507 blocks hold the same heights and stay valid; they lack the shared LOD group (GEO-D27). */
+	static constexpr int32 OldestSupportedGeneratorVersion = 507;
 
 	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")
 	FName RouteDefinitionId;
@@ -83,6 +85,17 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")
 	FName NoDataPolicy;
+
+	/** Conformance settings used with the footprint, metres. Zero without a footprint. */
+	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")
+	double ConformanceClearanceMeters = 0.0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")
+	double ConformanceBlendMeters = 0.0;
+
+	/** World Partition runtime grid assigned to the streaming proxies; None is the main grid. */
+	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")
+	FName RuntimeGrid;
 
 	/** Vertices whose height was explicitly filled (FillFlagged); zero otherwise. */
 	UPROPERTY(VisibleAnywhere, Category = "Railway|Terrain")

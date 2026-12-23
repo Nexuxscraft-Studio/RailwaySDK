@@ -107,3 +107,8 @@ representation, never the geometric authority for track or physics.
 
 Attribution for official data: © GeoBasis-DE / LVermGeo ST (dl-de/by-2-0).
 Keep geodata outside the repository.
+
+## Whole corridors
+
+For terrain along a complete line use the corridor window of Build 005.8:
+[TERRAIN_STREAMING_QUICKSTART](TERRAIN_STREAMING_QUICKSTART.md).

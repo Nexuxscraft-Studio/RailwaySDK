@@ -113,6 +113,24 @@ struct RAILWAYGEOEDITOR_API FRailwayLandscapeRequest
 	FVector2D QueryRouteMeters = FVector2D::ZeroVector;
 };
 
+/**
+ * Height field supplied by the corridor workflow (Build 005.8) instead of Request.TerrainData.
+ * The region is always the whole grid; existing blocks are found by area, not only by key.
+ */
+struct FRailwayLandscapeSource
+{
+	Railway::Geo::FRasterGrid Grid;
+	FString Name;
+	/** Stored as ManifestHash in the block records. */
+	FString ContentHash;
+	/** Seam-group Z shared by the whole route. */
+	Railway::Geo::FLandscapeZPolicy Z;
+	/** World Partition runtime grid of the streaming proxies; None keeps the default grid. */
+	FName RuntimeGrid;
+	/** Restricts the run to these blocks; all others of the tile stay untouched. */
+	TOptional<TSet<FIntPoint>> Keys;
+};
+
 enum class ERailwayLandscapeMode : uint8 { New, InPlace, LayoutChange };
 
 /** Result of Analyze: validated inputs, plan and existing blocks. */
@@ -122,7 +140,9 @@ struct FRailwayLandscapeContext
 	TWeakObjectPtr<ARailwayRouteAnchor> Anchor;
 	const URailwayRouteDefinition* Route = nullptr;
 	const URailwayGeoDefinition* Geo = nullptr;
+	/** Null when the heights come from an FRailwayLandscapeSource. */
 	URailwayTerrainDataAsset* Terrain = nullptr;
+	FString SourceName;
 	FName RouteId;
 	FTransform RouteToWorld;
 	FIntPoint GridSize = FIntPoint::ZeroValue;
@@ -155,17 +175,32 @@ public:
 	static const FName ConformanceLayer;
 	static const FName ArtistLayer;
 
-	static bool Analyze(const FRailwayLandscapeRequest& Request, UWorld* World, FRailwayLandscapeContext& Out, FString& Report);
-	static bool Generate(const FRailwayLandscapeRequest& Request, UWorld* World, FRailwayLandscapeResult& Out, FString& Report);
+	static bool Analyze(const FRailwayLandscapeRequest& Request, UWorld* World, FRailwayLandscapeContext& Out, FString& Report,
+		const FRailwayLandscapeSource* Source = nullptr);
+	static bool Generate(const FRailwayLandscapeRequest& Request, UWorld* World, FRailwayLandscapeResult& Out, FString& Report,
+		const FRailwayLandscapeSource* Source = nullptr);
 	/** Saves the current editor level with its dirty external actor packages (World Partition). */
 	static bool Save(UWorld* World, FString& Report);
 	static TArray<ALandscape*> FindBlocks(UWorld* World, FName RouteId);
 	/** Loads the World Partition region of each block so that its data can be read and written. */
 	static void LoadBlocks(UWorld* World, const TArray<ALandscape*>& Blocks);
+	/**
+	 * Saves the packages of these blocks (landscape, streaming proxies, actor folders) without
+	 * touching other dirty content of the level. Optionally releases their proxies from memory:
+	 * unpins them and unloads the regions that LoadBlocks loaded. Regions loaded by the user stay.
+	 */
+	static bool SaveBlocks(UWorld* World, const TArray<ALandscape*>& Blocks, bool bUnload, FString& Error);
+	/** Route-frame rectangle covered by a generated block, metres. */
+	static FBox2D BlockRouteBox(const ALandscape& Landscape);
+	/** Non-zero engine LOD group key of one seam group: equal for every block that may share a border. */
+	static uint32 SeamGroupKey(FName RouteId, const FString& OriginGroupHash, const Railway::Geo::FLandscapeLayoutSpec& Layout,
+		double CellMeters, const Railway::Geo::FLandscapeZPolicy& Z);
 	static bool ParseFootprint(const FString& Json, Railway::Geo::FTrackbedFootprint& Out, FString& Error);
 
 	/** Test hook (automation only): fail after this many written blocks; negative disables. */
 	static int32 ForceFailureAfterBlocks;
+	/** Test hook: SaveBlocks fails after the first step. */
+	static bool ForceSaveFailure;
 };
 
 RAILWAYGEOEDITOR_API void OpenRailwayLandscapeWindow();
