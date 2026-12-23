@@ -227,6 +227,10 @@ struct RAILWAYDEFINITIONS_API FRailwayCorridorTile
 	UPROPERTY(VisibleAnywhere, Category = "Tile")
 	TArray<FIntPoint> Blocks;
 
+	/** Heights and options for which no complete block was possible; such a tile is not tried again. */
+	UPROPERTY(VisibleAnywhere, Category = "Tile")
+	FString SkippedHash;
+
 	UPROPERTY(VisibleAnywhere, Category = "Tile")
 	TArray<FString> Diagnostics;
 };
@@ -257,6 +261,10 @@ public:
 	/** Hash of the corridor settings and the reference geometry that produced Tiles. */
 	UPROPERTY(VisibleAnywhere, Category = "Manifest")
 	FString PlanHash;
+
+	/** Hash of the ordered source sets that Files and Tiles were analysed with. */
+	UPROPERTY(VisibleAnywhere, Category = "Manifest")
+	FString SourcesHash;
 
 	UPROPERTY(VisibleAnywhere, Category = "Manifest")
 	double CentrelineLengthMeters = 0.0;

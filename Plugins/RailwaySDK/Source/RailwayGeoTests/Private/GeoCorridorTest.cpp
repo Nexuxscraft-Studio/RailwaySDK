@@ -8,6 +8,7 @@
 #include "GeoLandscapeGenerator.h"
 #include "GeoLandscapeWriter.h"
 #include "GeoTerrainCorridor.h"
+#include "GeoTiffReader.h"
 #include "GeoUnreal/RailwayGeoSubsystem.h"
 #include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
@@ -305,6 +306,58 @@ FHeightCheck CheckTile(const FFixture& F, int32 Index, double Offset, double Tol
 		++R.Samples;
 	}
 	return R;
+}
+/** Normals stored for the same vertex by two neighbouring Landscapes. Returns the number of border vertices read. */
+int32 BorderNormals(FAutomationTestBase& T, const TArray<ALandscape*>& Blocks)
+{
+	TMap<FIntPoint, TArray<FVector, TInlineAllocator<4>>> Normals; // route vertex on a block border
+	for (ALandscape* L : Blocks)
+	{
+		const auto* R = Record(L);
+		const FIntPoint Origin(FMath::RoundToInt32(R->MinRouteMeters.X), FMath::RoundToInt32(R->MinRouteMeters.Y));
+		const int32 Quads = R->ComponentCount.X * R->QuadsPerSection;
+		L->GetLandscapeInfo()->ForEachLandscapeProxy([&](ALandscapeProxy* P)
+		{
+			for (ULandscapeComponent* Component : P->LandscapeComponents)
+			{
+				UTexture2D* Texture = Component ? Component->GetHeightmap(false) : nullptr;
+				TArray64<uint8> Mip;
+				if (!Texture || !Texture->Source.GetMipData(Mip, 0)) continue;
+				const auto* Texels = reinterpret_cast<const FColor*>(Mip.GetData());
+				const int32 Width = Texture->Source.GetSizeX();
+				const FIntPoint Offset(FMath::RoundToInt32(Component->HeightmapScaleBias.Z * Width),
+					FMath::RoundToInt32(Component->HeightmapScaleBias.W * Texture->Source.GetSizeY()));
+				const FIntPoint Base = Component->GetSectionBase() - L->GetSectionBase();
+				for (int32 J = 0; J <= Component->ComponentSizeQuads; ++J)
+				for (int32 I = 0; I <= Component->ComponentSizeQuads; ++I)
+				{
+					const FIntPoint V = Base + FIntPoint(I, J);
+					// Inner edge vertices only: block corners belong to two edges.
+					if (!((V.X == 0 || V.X == Quads) != (V.Y == 0 || V.Y == Quads))) continue;
+					const FColor C = Texels[(Offset.Y + J) * Width + Offset.X + I];
+					const FVector2D N(C.B / 127.5 - 1, C.A / 127.5 - 1);
+					const FVector Normal(N.X, N.Y, FMath::Sqrt(FMath::Max(0.0, 1 - N.SizeSquared())));
+					auto& List = Normals.FindOrAdd(Origin + V);
+					// Components of one block share the vertex; keep one entry per block.
+					if (List.IsEmpty() || !List.Last().Equals(Normal, 1.e-6)) List.Add(Normal);
+				}
+			}
+			return true;
+		});
+	}
+	int32 Shared = 0;
+	double MaxAngle = 0, Sum = 0;
+	for (const auto& Pair : Normals)
+	{
+		if (Pair.Value.Num() < 2) continue;
+		++Shared;
+		const double Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Pair.Value[0] | Pair.Value[1], -1.0, 1.0)));
+		MaxAngle = FMath::Max(MaxAngle, Angle);
+		Sum += Angle;
+	}
+	T.AddInfo(FString::Printf(TEXT("INFO normals: %d border vertices recorded, %d with two different normals, mean %.3f deg, max %.3f deg"),
+		Normals.Num(), Shared, Sum / FMath::Max(1, Shared), MaxAngle));
+	return Normals.Num();
 }
 }
 
@@ -710,54 +763,7 @@ bool FRailwayCorridorLandscapeTest::RunTest(const FString&)
 	// Lighting at block borders: normals stored for the same vertex in both neighbouring Landscapes.
 	if (FApp::CanEverRender())
 	{
-		TMap<FIntPoint, TArray<FVector, TInlineAllocator<4>>> Normals; // route vertex on a block border
-		for (ALandscape* L : Blocks())
-		{
-			const auto* R = Record(L);
-			const FIntPoint Origin(FMath::RoundToInt32(R->MinRouteMeters.X), FMath::RoundToInt32(R->MinRouteMeters.Y));
-			const int32 Quads = R->ComponentCount.X * R->QuadsPerSection;
-			L->GetLandscapeInfo()->ForEachLandscapeProxy([&](ALandscapeProxy* P)
-			{
-				for (ULandscapeComponent* Component : P->LandscapeComponents)
-				{
-					UTexture2D* Texture = Component ? Component->GetHeightmap(false) : nullptr;
-					TArray64<uint8> Mip;
-					if (!Texture || !Texture->Source.GetMipData(Mip, 0)) continue;
-					const auto* Texels = reinterpret_cast<const FColor*>(Mip.GetData());
-					const int32 Width = Texture->Source.GetSizeX();
-					const FIntPoint Offset(FMath::RoundToInt32(Component->HeightmapScaleBias.Z * Width),
-						FMath::RoundToInt32(Component->HeightmapScaleBias.W * Texture->Source.GetSizeY()));
-					const FIntPoint Base = Component->GetSectionBase() - L->GetSectionBase();
-					for (int32 J = 0; J <= Component->ComponentSizeQuads; ++J)
-					for (int32 I = 0; I <= Component->ComponentSizeQuads; ++I)
-					{
-						const FIntPoint V = Base + FIntPoint(I, J);
-						// Inner edge vertices only: block corners belong to two edges.
-						if (!((V.X == 0 || V.X == Quads) != (V.Y == 0 || V.Y == Quads))) continue;
-						const FColor C = Texels[(Offset.Y + J) * Width + Offset.X + I];
-						const FVector2D N(C.B / 127.5 - 1, C.A / 127.5 - 1);
-						const FVector Normal(N.X, N.Y, FMath::Sqrt(FMath::Max(0.0, 1 - N.SizeSquared())));
-						auto& List = Normals.FindOrAdd(Origin + V);
-						// Components of one block share the vertex; keep one entry per block.
-						if (List.IsEmpty() || !List.Last().Equals(Normal, 1.e-6)) List.Add(Normal);
-					}
-				}
-				return true;
-			});
-		}
-		int32 Shared = 0;
-		double MaxAngle = 0, Sum = 0;
-		for (const auto& Pair : Normals)
-		{
-			if (Pair.Value.Num() < 2) continue;
-			++Shared;
-			const double Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Pair.Value[0] | Pair.Value[1], -1.0, 1.0)));
-			MaxAngle = FMath::Max(MaxAngle, Angle);
-			Sum += Angle;
-		}
-		AddInfo(FString::Printf(TEXT("INFO normals: %d border vertices recorded, %d with two different normals, mean %.3f deg, max %.3f deg"),
-			Normals.Num(), Shared, Sum / FMath::Max(1, Shared), MaxAngle));
-		TestTrue(TEXT("Border normals read"), Normals.Num() > 1000);
+		TestTrue(TEXT("Border normals read"), BorderNormals(*this, Blocks()) > 1000);
 	}
 
 	// Artist edit on one block, saved without the rest of the level.
@@ -867,6 +873,292 @@ bool FRailwayCorridorLandscapeTest::RunTest(const FString&)
 		}));
 	}
 	AddInfo(FString::Printf(TEXT("INFO Disposable packages remain under %s"), *F->Folder));
+	return true;
+}
+
+// Failed saves, changing coverage, replaced layouts and changed settings (review findings of Build 005.8).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayCorridorRegenerationTest, "Railway.Geo.Corridor.Regeneration",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayCorridorRegenerationTest::RunTest(const FString&)
+{
+	using namespace RailwayCorridorTest;
+	using Service = FRailwayTerrainCorridorService;
+	if (!FParse::Param(FCommandLine::Get(), TEXT("RailwayCorridorTest")))
+	{
+		AddInfo(TEXT("Skipped. Use a disposable project copy and -RailwayCorridorTest."));
+		return true;
+	}
+	const auto F = Make(*this, TEXT("CorridorRegeneration"), {{FVector2D(200, 300), FVector2D(1400, 300)}});
+	if (!F) return false;
+	auto& Q = F->Q;
+	auto& M = F->M();
+	auto& Writer = IRailwayLandscapeWriter::Get();
+	FString Report, Error;
+	FRailwayCorridorStats Stats;
+	auto Blocks = [&] { return FRailwayLandscapeGenerator::FindBlocks(World(), F->RouteId); };
+	auto Block = [&](FIntPoint Key) { ALandscape* Found = nullptr; for (ALandscape* L : Blocks()) if (Record(L)->BlockKey == Key) Found = L; return Found; };
+	// A height file over a route rectangle; cell size and offset are free.
+	auto Write = [&](const TCHAR* Name, FVector2D Lo, FVector2D Hi, double Step, double Offset)
+	{
+		FBox2D Box(ForceInit);
+		for (const FVector2D P : {Lo, Hi, FVector2D(Lo.X, Hi.Y), FVector2D(Hi.X, Lo.Y)}) { const auto U = F->Utm(P); Box += FVector2D(U.X, U.Y); }
+		const FVector2D Min(FMath::FloorToDouble(Box.Min.X), FMath::FloorToDouble(Box.Min.Y));
+		return WriteTiff(F->DataDir / Name, Min.X, Min.Y, FMath::CeilToInt32((Box.Max.X - Min.X) / Step), FMath::CeilToInt32((Box.Max.Y - Min.Y) / Step),
+			Step, 25832, true, [Offset](double X, double Y) { return float(Nhn(X, Y) + Offset); });
+	};
+	auto SetFiles = [&](const TArray<FString>& Names) { M.SourceSets[0].Directory.Reset(); M.SourceSets[0].Files = Names; };
+	auto Analyze = [&](const TCHAR* What) { const bool bOk = Service::Analyze(Q, World(), Always, Report); if (!TestTrue(What, bOk)) AddError(Report); return bOk; };
+	auto Run = [&](const TCHAR* What, bool bExpected = true)
+	{
+		Stats = {};
+		const bool bOk = Service::Generate(Q, World(), Always, Report, &Stats);
+		if (!TestEqual(What, bOk, bExpected)) AddError(Report);
+		return bOk == bExpected;
+	};
+	// Tile 0 is complete. Tile 1 is covered up to about x = 1700 m: its left blocks (510 m) are complete.
+	if (!Write(TEXT("a.tif"), FVector2D(-60, -60), FVector2D(1700, 1080), 1, 0) || !Write(TEXT("b.tif"), FVector2D(1600, -60), FVector2D(2110, 1080), 1, 0)
+		|| !Write(TEXT("coarse.tif"), FVector2D(300, 300), FVector2D(700, 700), 5, 3)) return false;
+	SetFiles({TEXT("a.tif")});
+	M.Corridor.HalfWidthMeters = 100;
+	Q.Options.ComponentsPerBlock = 2;
+	Q.Options.WorldPartitionGridSize = 1;
+	Q.Options.VerticalHeadroomMeters = 50;
+	Q.Options.NoData = ERailwayLandscapeNoData::SkipIncompleteBlocks;
+	if (!Analyze(TEXT("Analyse first file")) || !TestEqual(TEXT("Two tiles"), M.Tiles.Num(), 2)) return false;
+
+	// A failed save must not leave a record that claims current heights.
+	FRailwayLandscapeGenerator::ForceSaveFailure = true;
+	Run(TEXT("Failed save"), false);
+	FRailwayLandscapeGenerator::ForceSaveFailure = false;
+	int32 OnDisk = 0, Failed = 0;
+	for (const ALandscape* L : Blocks()) OnDisk += FPackageName::DoesPackageExist(L->GetPackage()->GetName());
+	for (const auto& T : M.Tiles) Failed += T.Generation == ERailwayTileGeneration::Failed;
+	TestTrue(TEXT("No record reaches the disk before its heights"), Blocks().Num() == 6 && OnDisk == 0);
+	TestEqual(TEXT("Tiles are marked as failed"), Failed, 2);
+	if (!Run(TEXT("Repeat after a failed save"))) return false;
+	TestEqual(TEXT("Failed tiles are generated again"), Stats.TilesGenerated, 2);
+	OnDisk = 0;
+	for (const ALandscape* L : Blocks()) OnDisk += FPackageName::DoesPackageExist(L->GetPackage()->GetName());
+	TestTrue(TEXT("Six blocks saved, none duplicated"), OnDisk == 6 && Blocks().Num() == 6);
+	Run(TEXT("Partial tile settled"));
+	TestEqual(TEXT("Partial tile is not generated again"), Stats.TilesGenerated, 0);
+
+	// Artist work on the finished block of the partial tile.
+	auto Paint = [&](ALandscape* L)
+	{
+		const FIntPoint Size = Writer.Resolution(*L);
+		TArray<double> H;
+		H.Init(L->GetActorLocation().Z, Size.X * Size.Y);
+		for (int32 J = 100; J < 110; ++J) for (int32 I = 100; I < 110; ++I) H[J * Size.X + I] += 150;
+		return Writer.Write(*L, FRailwayLandscapeGenerator::ArtistLayer, H, Error) && FRailwayLandscapeGenerator::SaveBlocks(World(), {L}, true, Error);
+	};
+	auto Bump = [&](FIntPoint Key, int32 I, int32 J)
+	{
+		ALandscape* L = Block(Key);
+		TArray<double> H;
+		if (!L) return -1.0;
+		FRailwayLandscapeGenerator::LoadBlocks(World(), {L});
+		if (!Writer.Read(*L, FRailwayLandscapeGenerator::ArtistLayer, H, Error)) return -2.0;
+		return H[J * Writer.Resolution(*L).X + I] - L->GetActorLocation().Z;
+	};
+	const FIntPoint Edited(2, 0);
+	FRailwayLandscapeGenerator::LoadBlocks(World(), {Block(Edited)});
+	if (!TestTrue(TEXT("Artist edit"), Paint(Block(Edited)))) { AddError(Error); return false; }
+	const FString EditedPath = Block(Edited)->GetPathName();
+
+	// More data: neighbours are added without a confirmation and without replacing the edited block.
+	SetFiles({TEXT("a.tif"), TEXT("b.tif")});
+	Run(TEXT("Changed source set without analysis"), false);
+	TestTrue(TEXT("Refusal names the source sets"), Report.Contains(TEXT("source sets changed")));
+	if (!Analyze(TEXT("Analyse both files")) || !Run(TEXT("Add blocks"))) return false;
+	TestEqual(TEXT("Eight blocks"), Blocks().Num(), 8);
+	TestTrue(TEXT("Edited block kept, not replaced"), Block(Edited) && Block(Edited)->GetPathName() == EditedPath && FMath::IsNearlyEqual(Bump(Edited, 105, 105), 150.0, 1.0));
+
+	// Data vanish: the Landscape stays and is reported.
+	SetFiles({TEXT("a.tif")});
+	if (!Analyze(TEXT("Analyse without second file")) || !Run(TEXT("Keep blocks without data"))) return false;
+	TestEqual(TEXT("Nothing deleted"), Blocks().Num(), 8);
+	TestTrue(TEXT("Kept blocks are reported"), Report.Contains(TEXT("keeps 2 Landscape block(s)")) && !Report.Contains(TEXT("All tiles are up to date")));
+	TestTrue(TEXT("Tile stays out of date"), M.Tiles[1].Generation == ERailwayTileGeneration::OutOfDate);
+	Run(TEXT("Kept again"));
+	TestTrue(TEXT("Still reported, nothing regenerated"), Stats.TilesGenerated == 0 && Report.Contains(TEXT("keeps 2 Landscape block(s)")));
+
+	// Another cell size in the same CRS: deviation is reported, the first file still wins.
+	SetFiles({TEXT("a.tif"), TEXT("b.tif")});
+	Analyze(TEXT("Analyse complete data"));
+	const FString Heights = M.Tiles[0].ContentHash;
+	TestFalse(TEXT("No warning for equal heights"), Report.Contains(TEXT("RAS-OVERLAP")));
+	SetFiles({TEXT("a.tif"), TEXT("b.tif"), TEXT("coarse.tif")});
+	Analyze(TEXT("Analyse with a 5 m file"));
+	TestTrue(TEXT("Overlap of two resolutions reported"), Report.Contains(TEXT("another grid before coarse.tif")));
+	TestEqual(TEXT("First file wins over another resolution"), M.Tiles[0].ContentHash, Heights);
+	const auto Sets = M.SourceSets;
+	M.SourceSets.Reset();
+	Run(TEXT("No source set"), false);
+	TestTrue(TEXT("Refusal without licence data"), Report.Contains(TEXT("no elevation source set")));
+	M.SourceSets = Sets;
+	SetFiles({TEXT("a.tif"), TEXT("b.tif")});
+	if (!Analyze(TEXT("Analyse again")) || !Run(TEXT("Complete tiles"))) return false;
+	TestTrue(TEXT("Complete again"), Blocks().Num() == 8 && Report.Contains(TEXT("All tiles are up to date")));
+	Q.Options.NoData = ERailwayLandscapeNoData::Refuse;
+	Run(TEXT("Other missing-data rule"));
+	TestEqual(TEXT("Complete tiles do not depend on the missing-data rule"), Stats.TilesGenerated, 0);
+
+	// Confirmed layout change: old files leave the disk without a level save, memory is released, artist work moves.
+	TArray<FString> Old;
+	for (ALandscape* L : Blocks()) Old.Add(L->GetPackage()->GetName());
+	FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks());
+	for (TActorIterator<ALandscapeStreamingProxy> It(World()); It; ++It) Old.Add(It->GetPackage()->GetName());
+	TestEqual(TEXT("Eight blocks with four proxies each"), Old.Num(), 40);
+	Q.Options.ComponentsPerBlock = 4;
+	Run(TEXT("Layout change without confirmation"), false);
+	Q.Options.bConfirmLayoutChange = true;
+	if (!Run(TEXT("Confirmed layout change"))) return false;
+	Q.Options.bConfirmLayoutChange = false;
+	int32 Left = 0;
+	for (const FString& Name : Old) Left += FPackageName::DoesPackageExist(Name);
+	TestEqual(TEXT("Files of replaced blocks are deleted"), Left, 0);
+	TestEqual(TEXT("Two blocks"), Blocks().Num(), 2);
+	TestEqual(TEXT("Nothing stays loaded after a layout change"), LoadedProxies(), 0);
+	TestTrue(TEXT("Artist work moved to the new block"), FMath::IsNearlyEqual(Bump(FIntPoint(1, 0), 105, 105), 150.0, 1.0));
+
+	// Same session, other lattice: the update must load the right area.
+	if (!Write(TEXT("a.tif"), FVector2D(-60, -60), FVector2D(1700, 1080), 1, 0.5) || !Analyze(TEXT("Analyse changed heights")) || !Run(TEXT("Update after a layout change"))) return false;
+	TestEqual(TEXT("Both tiles updated"), Stats.TilesGenerated, 2);
+
+	// A Z change that is interrupted needs its confirmation again and then finishes.
+	if (!Write(TEXT("a.tif"), FVector2D(-60, -60), FVector2D(1700, 1080), 1, 600) || !Analyze(TEXT("Analyse high terrain"))) return false;
+	Run(TEXT("New Z range without confirmation"), false);
+	Q.Options.bConfirmLayoutChange = true;
+	Q.Options.MaxTilesPerRun = 1;
+	Run(TEXT("First tile with the new Z range"));
+	TestEqual(TEXT("One tile"), Stats.TilesGenerated, 1);
+	Q.Options.bConfirmLayoutChange = false;
+	Q.Options.MaxTilesPerRun = 0;
+	FRailwayCorridorEstimate Cost;
+	TestTrue(TEXT("Estimate names the remaining old block"), Service::Estimate(Q, World(), Cost, Report) && Report.Contains(TEXT("1 existing block(s)")));
+	Run(TEXT("Rest without confirmation"), false);
+	TestTrue(TEXT("Refused before any tile is touched"), Report.Contains(TEXT("Refused: 1 existing block(s)")));
+	Q.Options.bConfirmLayoutChange = true;
+	Run(TEXT("Rest with confirmation"));
+	TSet<double> Scales;
+	for (const ALandscape* L : Blocks()) Scales.Add(Record(L)->ScaleZ);
+	TestTrue(TEXT("One Z range at the end"), Scales.Num() == 1 && Blocks().Num() == 2);
+	return true;
+}
+
+// Opt-in with real data: -GernrodeCorridor=<DGM1 GeoTIFF>. The file stays outside the repository.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayCorridorGernrodeTest, "Railway.Geo.Corridor.Gernrode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayCorridorGernrodeTest::RunTest(const FString&)
+{
+	using namespace RailwayCorridorTest;
+	using Service = FRailwayTerrainCorridorService;
+	FString Tif;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("GernrodeCorridor="), Tif))
+	{
+		AddInfo(TEXT("Skipped. Pass -GernrodeCorridor=<DGM1 GeoTIFF> in a disposable project copy."));
+		return true;
+	}
+	FRasterGrid Source;
+	FString Error, Report;
+	if (!ReadGeoTiff(Tif, Source, Error, [] { return false; })) { AddError(Error); return false; }
+	// Reference line through the data; the route origin of the fixture lies some hundred metres away.
+	auto Epsg = ICrsTransformer::Make()->Create(Crs(TEXT("25832"), ERailwayCrsKind::Projected), Crs(TEXT("4258"), ERailwayCrsKind::Geographic2D));
+	const auto Middle = Source.Position(Source.Width / 2, Source.Height / 2);
+	FGeoVec3 Centre{Middle.X, Middle.Y, 0};
+	if (!Epsg.Value || Epsg.Value->TransformInPlace({&Centre, 1}) != EGeoImportStatus::Ok) return false;
+	TArray<TArray<FVector2D>> Lines = {{FVector2D::ZeroVector, FVector2D(100, 0)}};
+	FVector2D C;
+	{
+		const auto Probe = Make(*this, TEXT("CorridorGernrodeFrame"), Lines);
+		if (!Probe) return false;
+		FGeoPoint Geographic;
+		Geographic.LonRad = FMath::DegreesToRadians(Centre.X);
+		Geographic.LatRad = FMath::DegreesToRadians(Centre.Y);
+		Geographic.HeightM = 200;
+		const auto R = Probe->Frame->Frame.FromGeographic(Geographic);
+		if (!R.IsOk()) { AddError(TEXT("Route position")); return false; }
+		C = FVector2D(R.Value().X, R.Value().Y);
+	}
+	Lines = {{C - FVector2D(100, 40), C, C + FVector2D(100, 40)}};
+	const auto F = Make(*this, TEXT("CorridorGernrode"), Lines);
+	if (!F) return false;
+	auto& Q = F->Q;
+	auto& M = F->M();
+	if (IFileManager::Get().Copy(*(F->DataDir / TEXT("dgm/real.tif")), *Tif) != COPY_OK) return false;
+	auto& Set = M.SourceSets[0];
+	Set.HorizontalCrs = Crs(TEXT("25832"), ERailwayCrsKind::Projected);
+	Set.VerticalCrs = Crs(TEXT("7837"), ERailwayCrsKind::Vertical, ERailwayHeightKind::Normal);
+	Set.Provenance.Provider = TEXT("LVermGeo Sachsen-Anhalt");
+	Set.Provenance.ProductName = TEXT("DGM1 (WCS subset)");
+	Set.Provenance.LicenseIdScheme = ERailwayLicenseIdScheme::Official;
+	Set.Provenance.LicenseId = TEXT("dl-de/by-2-0");
+	Set.Provenance.LicenseUrl = TEXT("https://www.govdata.de/dl-de/by-2-0");
+	Set.Provenance.Attribution = TEXT("(c) GeoBasis-DE / LVermGeo ST");
+	M.Corridor.HalfWidthMeters = 100;
+	Q.Options.QuadsPerSection = 15;
+	Q.Options.ComponentsPerBlock = 4; // blocks of 60 m, so that the small real file holds several
+	Q.Options.WorldPartitionGridSize = 2;
+	if (!TestTrue(TEXT("Analyse real DGM1"), Service::Analyze(Q, World(), Always, Report))) { AddError(Report); return false; }
+	AddInfo(TEXT("INFO ") + Report);
+	int64 Valid = 0;
+	double Max = 0;
+	for (int32 T = 0; T < M.Tiles.Num(); ++T)
+	{
+		TestTrue(TEXT("256 m of data never fill a 1020 m tile"), M.Tiles[T].Coverage != ERailwayTileCoverage::Full);
+		FRasterGrid G;
+		if (!M.Tiles[T].ValidSamples) continue;
+		if (!Service::LoadTile(M, *F->Geo, T, Q.Options, G, Error)) { AddError(Error); return false; }
+		for (int32 J = 0; J < G.Height; ++J)
+		for (int32 I = 0; I < G.Width; ++I)
+		{
+			const size_t K = size_t(J) * G.Width + I;
+			if (!G.Valid[K]) continue;
+			++Valid;
+			// Independent path: exact inverse projection per vertex and bilinear interpolation of the original file.
+			double Ground = 0;
+			const auto U = F->Utm(FVector2D(G.Origin.X + I, G.Origin.Y + J), &Ground);
+			const auto H = Source.Sample(U.X, U.Y);
+			if (!H.IsOk()) { ++Max; continue; }
+			Max = FMath::Max(Max, FMath::Abs(G.Values[K] - (H.Value() - Ground)));
+		}
+	}
+	TestTrue(FString::Printf(TEXT("%lld real samples within 5 mm of the file (max %.5f m)"), Valid, Max), Valid > 50000 && Max < 0.005);
+	AddInfo(FString::Printf(TEXT("INFO real data: %lld samples, max difference %.5f m"), Valid, Max));
+	TestFalse(TEXT("Partial real data are refused by default"), Service::Generate(Q, World(), Always, Report));
+	TestTrue(TEXT("No Landscape after the refusal"), FRailwayLandscapeGenerator::FindBlocks(World(), F->RouteId).IsEmpty());
+	Q.Options.NoData = ERailwayLandscapeNoData::SkipIncompleteBlocks;
+	if (!TestTrue(TEXT("Generate complete blocks"), Service::Generate(Q, World(), Always, Report))) { AddError(Report); return false; }
+	AddInfo(TEXT("INFO ") + Report);
+	const auto Blocks = FRailwayLandscapeGenerator::FindBlocks(World(), F->RouteId);
+	TestTrue(TEXT("Several real blocks"), Blocks.Num() >= 4);
+	FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks);
+	if (!FApp::CanEverRender()) return true;
+	TestTrue(TEXT("Real border normals read"), BorderNormals(*this, Blocks) > 100);
+	const auto* Registry = World()->GetSubsystem<URailwayGeoSubsystem>();
+	int32 Hits = 0;
+	double Collision = 0;
+	for (const ALandscape* L : Blocks)
+	{
+		const FBox2D Box = FRailwayLandscapeGenerator::BlockRouteBox(*L);
+		for (const FVector2D P : {Box.GetCenter(), Box.Min + FVector2D(1, 1), Box.Max - FVector2D(1, 1)})
+		{
+			double Ground = 0;
+			const auto U = F->Utm(P, &Ground);
+			const auto H = Source.Sample(U.X, U.Y);
+			FHitResult Hit;
+			if (!H.IsOk() || !World()->LineTraceSingleByChannel(Hit, *Registry->RouteToWorldCm(F->RouteId, {P.X, P.Y, 2000}),
+				*Registry->RouteToWorldCm(F->RouteId, {P.X, P.Y, -2000}), ECC_Visibility)) continue;
+			++Hits;
+			Collision = FMath::Max(Collision, FMath::Abs(Registry->WorldCmToRoute(F->RouteId, Hit.ImpactPoint)->Z - (H.Value() - Ground)));
+		}
+	}
+	TestEqual(TEXT("Collision at every real probe"), Hits, Blocks.Num() * 3);
+	TestTrue(FString::Printf(TEXT("Real collision within 1.5 cm of the file (%.3f cm)"), Collision * 100), Collision < 0.015);
+	AddInfo(FString::Printf(TEXT("INFO real data: %d blocks, %d collision probes, max %.3f cm"), Blocks.Num(), Hits, Collision * 100));
 	return true;
 }
 

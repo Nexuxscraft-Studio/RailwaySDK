@@ -31,6 +31,7 @@ const FName FRailwayLandscapeGenerator::GeneratedLayer(TEXT("RailwayGenerated"))
 const FName FRailwayLandscapeGenerator::ConformanceLayer(TEXT("RailwayConformance"));
 const FName FRailwayLandscapeGenerator::ArtistLayer(TEXT("Artist"));
 int32 FRailwayLandscapeGenerator::ForceFailureAfterBlocks = -1;
+bool FRailwayLandscapeGenerator::ForceSaveFailure = false;
 
 namespace RailwayLandscape
 {
@@ -87,6 +88,13 @@ static URailwayGeoTerrainBlockComponent* Record(const ALandscape* Landscape)
 }
 
 /** Region adapters created by LoadBlocks, one per block and world. */
+/** Emptied packages of replaced blocks; World Partition keeps them until they are saved, i.e. deleted on disk. */
+static TArray<TWeakObjectPtr<UPackage>>& DeletedPackages()
+{
+	static TArray<TWeakObjectPtr<UPackage>> Packages;
+	return Packages;
+}
+
 static TMap<FString, TWeakObjectPtr<UWorldPartitionEditorLoaderAdapter>>& Adapters()
 {
 	static TMap<FString, TWeakObjectPtr<UWorldPartitionEditorLoaderAdapter>> Map;
@@ -361,6 +369,16 @@ void FRailwayLandscapeGenerator::LoadBlocks(UWorld* World, const TArray<ALandsca
 		const FString Label = RailwayLandscape::AdapterLabel(*R);
 		const FString Key = World->GetPathName() + TEXT("|") + Label;
 		UWorldPartitionEditorLoaderAdapter* Adapter = Adapters.FindRef(Key).Get();
+		if (Adapter)
+		{
+			// The key repeats in another block lattice, where it covers another area.
+			const auto Loaded = Adapter->GetLoaderAdapter()->GetBoundingBox();
+			if (!Loaded || !Loaded->Min.Equals(Box.Min, 1.0) || !Loaded->Max.Equals(Box.Max, 1.0))
+			{
+				Partition->ReleaseEditorLoaderAdapter(Adapter);
+				Adapter = nullptr;
+			}
+		}
 		if (!Adapter)
 		{
 			Adapter = Partition->CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, Box, Label);
@@ -397,7 +415,7 @@ bool FRailwayLandscapeGenerator::SaveBlocks(UWorld* World, const TArray<ALandsca
 	}
 	auto& Writer = IRailwayLandscapeWriter::Get();
 	TArray<UPackage*> Packages, ProxyPackages;
-	TArray<FGuid> Proxies;
+	TArray<FGuid> NewProxies;
 	for (ALandscape* L : Blocks)
 	{
 		if (!IsValid(L)) continue;
@@ -410,7 +428,8 @@ bool FRailwayLandscapeGenerator::SaveBlocks(UWorld* World, const TArray<ALandsca
 				if (Proxy && Proxy != L)
 				{
 					ProxyPackages.AddUnique(Proxy->GetPackage());
-					Proxies.Add(Proxy->GetActorGuid());
+					// The engine pins actors created in the editor. Pins of saved actors belong to the user.
+					if (!FPackageName::DoesPackageExist(Proxy->GetPackage()->GetName())) NewProxies.Add(Proxy->GetActorGuid());
 				}
 				return true;
 			});
@@ -430,23 +449,48 @@ bool FRailwayLandscapeGenerator::SaveBlocks(UWorld* World, const TArray<ALandsca
 			return false;
 		}
 	}
-	// Proxies may leave memory during the save, so packages are only observed weakly afterwards.
-	TArray<TWeakObjectPtr<UPackage>> Saved(Packages);
-	Saved.Append(ProxyPackages);
-	// ALandscape actors are always loaded, but a new one is only referenced from the next partition tick on.
-	// Normal tracking keeps them until then; released early, the following tiles would not find them.
-	bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+	// Proxies hold the heights, ALandscape actors the record that declares them current. The record is
+	// written last: after a failed or interrupted save the tile is recognised as out of date.
+	auto Save = [](const TArray<UPackage*>& List)
+	{
+		// Proxies may leave memory during the save, so packages are only observed weakly afterwards.
+		TArray<TWeakObjectPtr<UPackage>> Weak(List);
+		bool bOk = List.IsEmpty() || UEditorLoadingAndSavingUtils::SavePackages(List, true);
+		for (const auto& Package : Weak) bOk &= !Package.IsValid() || !Package->IsDirty();
+		return bOk;
+	};
+	bool bSaved = false;
 	{
 		// Without this scope the editor would keep every saved proxy loaded.
 		UWorldPartition::FDisableNonDirtyActorTrackingScope Scope(Partition, bUnload);
-		bSaved &= UEditorLoadingAndSavingUtils::SavePackages(ProxyPackages, true);
+		bSaved = !(ForceSaveFailure) && Save(ProxyPackages);
 	}
-	for (const auto& Package : Saved) bSaved &= !Package.IsValid() || !Package->IsDirty();
-	if (!bSaved)
+	// ALandscape actors are always loaded, but a new one is only referenced from the next partition tick on.
+	// Normal tracking keeps them until then; released early, the following tiles would not find them.
+	if (!bSaved || !Save(Packages))
 	{
-		Error = TEXT("Saving the landscape actor packages failed (read-only files or source control?)");
+		Error = TEXT("Saving the landscape actor packages failed (read-only files, full disk or source control?). ")
+			TEXT("Generate again after fixing the cause. If the editor is closed before that, new streaming proxies without a Landscape can remain in the level.");
 		return false;
 	}
+	// Replaced blocks leave the disk only now, when their successors are stored.
+	auto& Deleted = RailwayLandscape::DeletedPackages();
+	TArray<UPackage*> Remove;
+	TArray<FString> RemoveNames;
+	for (const auto& Weak : Deleted)
+	{
+		if (!Weak.IsValid() || !UPackage::IsEmptyPackage(Weak.Get()) || !FPackageName::DoesPackageExist(Weak->GetName())) continue;
+		Remove.Add(Weak.Get());
+		RemoveNames.Add(Weak->GetName());
+	}
+	if (!Remove.IsEmpty()) UEditorLoadingAndSavingUtils::SavePackages(Remove, true);
+	for (const FString& Name : RemoveNames)
+	{
+		if (!FPackageName::DoesPackageExist(Name)) continue;
+		Error = TEXT("Files of replaced landscape blocks could not be deleted (read-only files or source control?). Generate again after fixing the cause.");
+		return false;
+	}
+	Deleted.Reset();
 	if (bUnload)
 	{
 		for (const ALandscape* L : Blocks)
@@ -457,7 +501,7 @@ bool FRailwayLandscapeGenerator::SaveBlocks(UWorld* World, const TArray<ALandsca
 			if (auto* Adapter = RailwayLandscape::Adapters().FindRef(Key).Get(); Adapter && Adapter->GetLoaderAdapter()->IsLoaded())
 				Adapter->GetLoaderAdapter()->Unload();
 		}
-		Partition->UnpinActors(Proxies);
+		Partition->UnpinActors(NewProxies);
 	}
 	return true;
 }
@@ -527,6 +571,9 @@ bool FRailwayLandscapeGenerator::Analyze(const FRailwayLandscapeRequest& Q, UWor
 	if (!PlanLandscape(Grid, Region, Layout, Policy, Q.VerticalHeadroomMeters, C.Plan, Planned))
 		return Fail(UTF8_TO_TCHAR(Planned.c_str()));
 
+	if (Source && Source->Keys)
+		for (auto& B : C.Plan.Blocks) B.bSkipped |= !Source->Keys->Contains(FIntPoint(B.Bx, B.By));
+
 	C.Conformance.ClearanceM = Q.ClearanceMeters;
 	C.Conformance.BlendWidthM = Q.BlendWidthMeters;
 	if (!Q.TrackbedFootprint.FilePath.IsEmpty())
@@ -582,7 +629,7 @@ bool FRailwayLandscapeGenerator::Analyze(const FRailwayLandscapeRequest& Q, UWor
 			// count a different lattice. Equal keys elsewhere are unrelated.
 			const FBox2D Area(FVector2D(Region.RouteBox.Min.X, Region.RouteBox.Min.Y), FVector2D(Region.RouteBox.Max.X, Region.RouteBox.Max.Y));
 			const FBox2D Box = BlockRouteBox(*L).ExpandBy(-0.5 * R->CellSizeMeters);
-			if (!Area.Intersect(Box))
+			if (!Area.Intersect(Box) || (Source->Keys && !Source->Keys->Contains(Key)))
 			{
 				C.Untouched.Add(L);
 				continue;
@@ -892,11 +939,47 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 				++Out.RestoredArtistLayers;
 			}
 		}
+		// Artist heights that no new block covers would disappear with the old block.
+		int64 Lost = 0;
+		for (const auto& A : Captures)
+		{
+			for (int32 K = 0; K < A.DeltaCm.Num(); ++K)
+			{
+				if (FMath::Abs(A.DeltaCm[K]) < 1.e-3) continue;
+				const FVector2D P = A.MinRoute + FVector2D(K % A.Size.X, K / A.Size.X) * A.Cell;
+				Lost += !Created.ContainsByPredicate([&](const ALandscape* L) { return BlockRouteBox(*L).ExpandBy(1.e-3).IsInside(P); });
+			}
+		}
+		if (Lost && Source) return Abort(FString::Printf(TEXT("%lld artist height samples lie outside the new blocks and would be lost."), Lost));
+		if (Lost) Out.Losses.Add(FString::Printf(TEXT("%lld artist height samples lie outside the new blocks"), Lost));
 		for (ALandscape* L : Created) Out.Blocks.Add(L);
+		TArray<FString> OldAdapters;
+		// Deleted external actors stay on disk until their emptied packages are saved, see SaveBlocks.
+		for (const auto& Weak : C.Existing)
+		{
+			ALandscape* L = Weak.Get();
+			if (!L) continue;
+			if (L->IsPackageExternal()) DeletedPackages().AddUnique(L->GetPackage());
+			if (const ULandscapeInfo* Info = L->GetLandscapeInfo())
+			{
+				Info->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
+				{
+					if (Proxy && Proxy->IsPackageExternal()) DeletedPackages().AddUnique(Proxy->GetPackage());
+					return true;
+				});
+			}
+			OldAdapters.Add(World->GetPathName() + TEXT("|") + AdapterLabel(*Record(L)));
+		}
 		TArray<FString> NotDeleted;
 		for (const auto& Weak : C.Existing)
 		{
 			if (Weak.IsValid() && !Writer.Delete(*Weak.Get(), Error)) NotDeleted.Add(Weak->GetActorNameOrLabel() + TEXT(" (") + Error + TEXT(")"));
+		}
+		for (const FString& Key : OldAdapters)
+		{
+			if (auto* Adapter = Adapters().FindRef(Key).Get(); Adapter && World->GetWorldPartition())
+				World->GetWorldPartition()->ReleaseEditorLoaderAdapter(Adapter);
+			Adapters().Remove(Key);
 		}
 		if (!NotDeleted.IsEmpty())
 		{

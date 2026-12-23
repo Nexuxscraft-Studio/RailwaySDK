@@ -127,6 +127,8 @@ struct FRailwayLandscapeSource
 	Railway::Geo::FLandscapeZPolicy Z;
 	/** World Partition runtime grid of the streaming proxies; None keeps the default grid. */
 	FName RuntimeGrid;
+	/** Restricts the run to these blocks; all others of the tile stay untouched. */
+	TOptional<TSet<FIntPoint>> Keys;
 };
 
 enum class ERailwayLandscapeMode : uint8 { New, InPlace, LayoutChange };
@@ -197,6 +199,8 @@ public:
 
 	/** Test hook (automation only): fail after this many written blocks; negative disables. */
 	static int32 ForceFailureAfterBlocks;
+	/** Test hook: SaveBlocks fails after the first step. */
+	static bool ForceSaveFailure;
 };
 
 RAILWAYGEOEDITOR_API void OpenRailwayLandscapeWindow();

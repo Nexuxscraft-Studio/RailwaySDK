@@ -93,6 +93,14 @@ static FString PlanHash(const URailwayTerrainCorridorAsset& M, const FString& Or
 	return Digest(Text);
 }
 
+/** Order, files, CRS, reader options and provenance of all source sets. */
+static FString SourcesHash(const URailwayTerrainCorridorAsset& M)
+{
+	FString Text = TEXT("RailwayTerrainSources v1");
+	for (const auto& Set : M.SourceSets) Text += TEXT("|") + Export(Set);
+	return Digest(Text);
+}
+
 static FRailwayRasterSettings RasterSettings(const FRailwayTerrainSourceSet& Set)
 {
 	FRailwayRasterSettings S;
@@ -385,6 +393,22 @@ private:
 		return true;
 	}
 
+	static bool OverlapsOnOtherLattice(const FRasterGrid& A, const FRasterGrid& B)
+	{
+		auto Extent = [](const FRasterGrid& G)
+		{
+			FBox2D Box(ForceInit);
+			for (const int32 I : {0, G.Width - 1})
+				for (const int32 J : {0, G.Height - 1}) { const auto P = G.Position(I, J); Box += FVector2D(P.X, P.Y); }
+			return Box;
+		};
+		if (!Extent(A).Intersect(Extent(B))) return false;
+		auto Near = [](double U, double V) { return FMath::Abs(U - V) <= 1.e-9; };
+		if (!Near(A.Column.X, B.Column.X) || !Near(A.Column.Y, B.Column.Y) || !Near(A.Row.X, B.Row.X) || !Near(A.Row.Y, B.Row.Y)) return true;
+		const auto Q = B.Index(A.Position(0, 0));
+		return FMath::Abs(Q.X - FMath::RoundToDouble(Q.X)) > 1.e-7 || FMath::Abs(Q.Y - FMath::RoundToDouble(Q.Y)) > 1.e-7;
+	}
+
 	bool Combine(const FRailwayCorridorTile& Tile, TArray<int32>& Files, std::vector<FRasterGrid>& Grids, TArray<FString>& Keys,
 		FRasterGrid& Out, TArray<FString>& Diagnostics, FString& Error)
 	{
@@ -407,6 +431,21 @@ private:
 			if (Checked != EGeoStatus::Ok) { Error = TEXT("The assigned files form an invalid mosaic."); return false; }
 			FRasterGrid Part;
 			if (!Resample(Tile, Run, Files[First], Keys[First], nullptr, Part, Error)) return false;
+			// CheckOverlaps compares equal lattices only. Other cell sizes or offsets are compared at the tile samples.
+			for (size_t B = 1; B < Run.size(); ++B)
+			{
+				bool bCompare = false;
+				for (size_t A = 0; A < B && !bCompare; ++A) bCompare = OverlapsOnOtherLattice(Run[A], Run[B]);
+				if (!bCompare) continue;
+				FRasterGrid Single;
+				if (!Resample(Tile, Run.subspan(B, 1), Files[First], Keys[First], nullptr, Single, Error)) return false;
+				double Deviation = 0;
+				for (size_t K = 0; K < N; ++K)
+					if (Single.Valid[K] && Part.Valid[K]) Deviation = FMath::Max(Deviation, FMath::Abs(Single.Values[K] - Part.Values[K]));
+				if (Deviation > 0.01)
+					Diagnostics.Add(FString::Printf(TEXT("Warning RAS-OVERLAP: files with another grid before %s, max deviation %.4f m at tile samples (> 0.01 m). First valid sample wins."),
+						UTF8_TO_TCHAR(Run[B].Source.c_str()), Deviation));
+			}
 			double MaxDelta = 0;
 			for (size_t K = 0; K < N; ++K)
 			{
@@ -717,11 +756,25 @@ struct FExpected
 	{
 		if (!Footprint.IsEmpty()) { Clearance = O.ClearanceMeters; Blend = O.BlendWidthMeters; }
 	}
+
+	/** Identifies an attempt that found no complete block. */
+	FString SkipHash(const FRailwayCorridorTile& Tile) const
+	{
+		return Digest(FString::Printf(TEXT("RailwaySkippedTile v1|%s|%s|%d|%d|%d"), *Tile.ContentHash, *Policy.ToString(),
+			Layout.QuadsPerSection, Layout.SectionsPerComponent, Layout.ComponentsPerBlock));
+	}
 };
 
 static bool TileUnchanged(const FRailwayCorridorTile& Tile, const FBlockMap& Blocks, const FExpected& E, const URailwayGeoSubsystem& Registry,
 	TArray<FIntPoint>* OutKeys = nullptr)
 {
+	// The blocks of a failed run may be unsaved although their records in memory look current.
+	if (Tile.Generation == ERailwayTileGeneration::Failed) return false;
+	if (Tile.Coverage == ERailwayTileCoverage::Partial && !Tile.SkippedHash.IsEmpty() && Tile.SkippedHash == E.SkipHash(Tile))
+	{
+		if (OutKeys) OutKeys->Reset();
+		return true;
+	}
 	const int32 PerAxis = TerrainTileQuads / E.Layout.BlockQuads();
 	TArray<FIntPoint> Keys = Tile.Blocks;
 	// The recorded keys may count the lattice of another block size.
@@ -742,7 +795,8 @@ static bool TileUnchanged(const FRailwayCorridorTile& Tile, const FBlockMap& Blo
 			|| R->QuadsPerSection != E.Layout.QuadsPerSection || R->SectionsPerComponent != E.Layout.SectionsPerComponent
 			|| R->WorldPartitionGridSize != E.Layout.WorldPartitionGridSize || R->CellSizeMeters != Tile.CellSizeMeters
 			|| R->SeamLocationZMeters != E.Z.LocationZM || R->ScaleZ != E.Z.ScaleZ || R->OriginGroupHash != E.OriginHash
-			|| R->FootprintHash != E.FootprintHash || R->NoDataPolicy != E.Policy || R->RuntimeGrid != E.RuntimeGrid
+			|| R->FootprintHash != E.FootprintHash
+			|| (Tile.Coverage != ERailwayTileCoverage::Full && R->NoDataPolicy != E.Policy) || R->RuntimeGrid != E.RuntimeGrid
 			|| R->ConformanceClearanceMeters != E.Clearance || R->ConformanceBlendMeters != E.Blend
 			|| !R->ValidatePlacement(Registry, Ignored)) return false;
 		if (Tile.Coverage == ERailwayTileCoverage::Full && R->ComponentCount != FIntPoint(E.Layout.ComponentsPerBlock)) return false;
@@ -820,24 +874,85 @@ static void ReleaseRenderMemory()
 	}
 }
 
-/** Existing blocks inside a tile that another layout produced; replacing them needs a confirmation. */
-static int32 ForeignBlocks(const FRailwayCorridorTile& Tile, const TArray<ALandscape*>& Blocks, const FLandscapeLayoutSpec& L)
+static TArray<ALandscape*> BlocksInTile(const FRailwayCorridorTile& Tile, const TArray<ALandscape*>& Blocks)
 {
-	int32 Count = 0;
 	const FBox2D Area = FBox2D(Tile.MinRouteMeters, Tile.MaxRouteMeters).ExpandBy(-0.5 * Tile.CellSizeMeters);
-	const double Edge = L.BlockQuads() * Tile.CellSizeMeters;
-	for (const ALandscape* Landscape : Blocks)
+	return Blocks.FilterByPredicate([&](const ALandscape* L) { return Area.Intersect(FRailwayLandscapeGenerator::BlockRouteBox(*L)); });
+}
+
+/** A block of another lattice, seam-group Z or placement; its whole tile must be replaced. */
+static bool IsForeign(const ALandscape& Landscape, const FRailwayCorridorTile& Tile, const FExpected& E, const URailwayGeoSubsystem& Registry)
+{
+	const auto* R = Landscape.FindComponentByClass<URailwayGeoTerrainBlockComponent>();
+	const double Edge = E.Layout.BlockQuads() * Tile.CellSizeMeters;
+	const FBox2D Cell(FVector2D(R->BlockKey) * Edge, FVector2D(R->BlockKey + FIntPoint(1, 1)) * Edge);
+	FText Ignored;
+	return R->QuadsPerSection != E.Layout.QuadsPerSection || R->SectionsPerComponent != E.Layout.SectionsPerComponent
+		|| R->WorldPartitionGridSize != E.Layout.WorldPartitionGridSize || R->CellSizeMeters != Tile.CellSizeMeters
+		|| !Cell.ExpandBy(0.01).IsInside(FRailwayLandscapeGenerator::BlockRouteBox(Landscape)) || R->OriginGroupHash != E.OriginHash
+		|| R->SeamLocationZMeters != E.Z.LocationZM || R->ScaleZ != E.Z.ScaleZ || !R->ValidatePlacement(Registry, Ignored);
+}
+
+/** What has to happen to the blocks of one pending tile. */
+struct FTileWork
+{
+	bool bWholeTile = false;               // blocks of another layout: replace everything in the tile
+	TSet<FIntPoint> InPlace, New, Replace; // Replace: the block grows, because more data are available
+	int32 Kept = 0;                        // existing blocks that lost source data
+	int32 Replaced = 0;                    // existing blocks that need a confirmation
+};
+
+/** Plan is only needed for partial tiles; a full tile always has all blocks. */
+static FTileWork Classify(const FRailwayCorridorTile& Tile, const FLandscapePlan* Plan, const TArray<ALandscape*>& Blocks,
+	const FExpected& E, const URailwayGeoSubsystem& Registry)
+{
+	FTileWork W;
+	const auto Existing = BlocksInTile(Tile, Blocks);
+	for (const ALandscape* L : Existing) W.bWholeTile |= IsForeign(*L, Tile, E, Registry);
+	if (W.bWholeTile) { W.Replaced = Existing.Num(); return W; }
+	TMap<FIntPoint, FBox2D> Planned;
+	const double Edge = E.Layout.BlockQuads() * Tile.CellSizeMeters, Component = E.Layout.ComponentQuads() * Tile.CellSizeMeters;
+	if (Plan)
 	{
-		const FBox2D Box = FRailwayLandscapeGenerator::BlockRouteBox(*Landscape);
-		if (!Area.Intersect(Box)) continue;
-		const auto* R = Landscape->FindComponentByClass<URailwayGeoTerrainBlockComponent>();
-		const FBox2D Cell(FVector2D(R->BlockKey) * Edge, FVector2D(R->BlockKey + FIntPoint(1, 1)) * Edge);
-		const bool bWhole = R->ComponentCount == FIntPoint(L.ComponentsPerBlock);
-		Count += R->QuadsPerSection != L.QuadsPerSection || R->SectionsPerComponent != L.SectionsPerComponent
-			|| R->WorldPartitionGridSize != L.WorldPartitionGridSize || !Cell.ExpandBy(0.01).IsInside(Box)
-			|| (Tile.Coverage == ERailwayTileCoverage::Full && !bWhole);
+		for (const auto& B : Plan->Blocks)
+		{
+			const FVector2D Min(B.MinRouteM.X, B.MinRouteM.Y);
+			if (!B.bSkipped) Planned.Add(FIntPoint(B.Bx, B.By), FBox2D(Min, Min + FVector2D(B.ComponentsX, B.ComponentsY) * Component));
+		}
 	}
-	return Count;
+	else if (Tile.Coverage == ERailwayTileCoverage::Full)
+	{
+		const int32 PerAxis = TerrainTileQuads / E.Layout.BlockQuads();
+		for (int32 Y = 0; Y < PerAxis; ++Y)
+			for (int32 X = 0; X < PerAxis; ++X)
+			{
+				const FIntPoint Key(Tile.Key.X * PerAxis + X, Tile.Key.Y * PerAxis + Y);
+				Planned.Add(Key, FBox2D(FVector2D(Key) * Edge, FVector2D(Key + FIntPoint(1, 1)) * Edge));
+			}
+	}
+	for (const ALandscape* L : Existing)
+	{
+		const FIntPoint Key = L->FindComponentByClass<URailwayGeoTerrainBlockComponent>()->BlockKey;
+		const FBox2D Box = FRailwayLandscapeGenerator::BlockRouteBox(*L);
+		const FBox2D* New = Planned.Find(Key);
+		if (!New || !New->ExpandBy(0.01).IsInside(Box)) ++W.Kept; // never shrink or delete a Landscape because data vanished
+		else if (Box.ExpandBy(0.01).IsInside(*New)) W.InPlace.Add(Key);
+		else { W.Replace.Add(Key); ++W.Replaced; }
+		Planned.Remove(Key);
+	}
+	for (const auto& Pair : Planned) W.New.Add(Pair.Key);
+	return W;
+}
+
+static bool PlanTile(const FRasterGrid& Grid, const FExpected& E, ERailwayLandscapeNoData Policy, FLandscapePlan& Out, FString& Error)
+{
+	std::string Why;
+	FLandscapeRegion Region;
+	Region.RouteBox = Grid.Bounds();
+	if (PlanLandscape(Grid, Region, E.Layout, static_cast<ELandscapeNoDataPolicy>(Policy), 0, Out, Why)) return true;
+	Out = FLandscapePlan();
+	Error = UTF8_TO_TCHAR(Why.c_str());
+	return false;
 }
 
 static FBlockMap MapBlocks(const TArray<ALandscape*>& Blocks)
@@ -1056,6 +1171,7 @@ bool FRailwayTerrainCorridorService::Analyze(const FRailwayCorridorRequest& Q, U
 		Unique.Add(F.Entry.Sha256, &bDuplicate);
 		if (bDuplicate) F.Error = TEXT("Same content as an earlier file; ignored");
 	}
+	M.SourcesHash.Reset(); // set again when index and assignment are complete
 	M.Files = MoveTemp(Files);
 	for (const auto& F : M.Files)
 	{
@@ -1074,6 +1190,7 @@ bool FRailwayTerrainCorridorService::Analyze(const FRailwayCorridorRequest& Q, U
 	TArray<TArray<FString>> Sources;
 	if (!Assign(M, *C.Geo, Sources, Error)) { Report += Error + TEXT("\n"); return false; }
 	Stats.AssignSeconds = FPlatformTime::Seconds() - Start;
+	M.SourcesHash = SourcesHash(M);
 
 	// 3. Coverage of tiles whose inputs changed.
 	Start = FPlatformTime::Seconds();
@@ -1158,6 +1275,7 @@ bool FRailwayTerrainCorridorService::LoadTile(const URailwayTerrainCorridorAsset
 {
 	if (!M.Tiles.IsValidIndex(Index) || M.Tiles[Index].InputHash.IsEmpty()) { Error = TEXT("Analyse the coverage first."); return false; }
 	const auto& Tile = M.Tiles[Index];
+	if (M.SourcesHash != SourcesHash(M)) { Error = TEXT("The elevation source sets changed. Analyse the coverage again."); return false; }
 	if (ReadCache(CacheFile(M, Tile.InputHash), Tile, Out)) return true;
 	FEvaluator Evaluator(M, Geo, Options);
 	TArray<FString> Ignored;
@@ -1182,6 +1300,7 @@ bool FRailwayTerrainCorridorService::Estimate(const FRailwayCorridorRequest& Q, 
 	bool bNewZ = false;
 	FString ZError;
 	const bool bZ = ChooseZ(M, Existing, Q.Options.VerticalHeadroomMeters, E.Z, bNewZ, ZError);
+	int32 Foreign = 0;
 	for (const auto& Tile : M.Tiles)
 	{
 		Out.TilesFull += Tile.Coverage == ERailwayTileCoverage::Full;
@@ -1190,7 +1309,12 @@ bool FRailwayTerrainCorridorService::Estimate(const FRailwayCorridorRequest& Q, 
 		Out.TilesUnknown += Tile.Coverage == ERailwayTileCoverage::Unknown;
 		if (Tile.Coverage == ERailwayTileCoverage::Missing) continue;
 		if (bZ && Tile.Coverage != ERailwayTileCoverage::Unknown && TileUnchanged(Tile, Blocks, E, *Registry)) ++Out.TilesUnchanged;
-		else ++Out.TilesToGenerate;
+		else
+		{
+			++Out.TilesToGenerate;
+			if (!bZ) continue;
+			for (const ALandscape* L : BlocksInTile(Tile, Existing)) Foreign += IsForeign(*L, Tile, E, *Registry);
+		}
 	}
 	const int64 PerAxis = TerrainTileQuads / E.Layout.BlockQuads();
 	const int64 VerticesPerTile = PerAxis * PerAxis * FMath::Square<int64>(E.Layout.BlockQuads() + 1);
@@ -1209,6 +1333,8 @@ bool FRailwayTerrainCorridorService::Estimate(const FRailwayCorridorRequest& Q, 
 	if (bZ) Report += FString::Printf(TEXT("Seam group: Location.Z %.3f m, Scale.Z %.4f, height step %.3f cm%s\n"), E.Z.LocationZM, E.Z.ScaleZ,
 		E.Z.StepCm(), bNewZ ? TEXT(". The existing blocks use another Z range and must be replaced (Confirm Layout Change).") : TEXT("."));
 	else Report += ZError + TEXT("\n");
+	if (Foreign) Report += FString::Printf(TEXT("%d existing block(s) have another layout or Z range and must be replaced (Confirm Layout Change).\n"), Foreign);
+	if (M.SourcesHash != SourcesHash(M)) Report += TEXT("The elevation source sets changed. Analyse the coverage before generating.\n");
 	if (Out.TilesPerBatch < 1)
 	{
 		Report += TEXT("The Landscape budget is smaller than one tile.\n");
@@ -1272,7 +1398,9 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 	if (!Estimate(Q, World, Cost, Report)) return false;
 	if (Cost.TilesUnknown) return Fail(FString::Printf(TEXT("%d tile(s) are not analysed. Analyse the coverage first."), Cost.TilesUnknown));
 	FString Error;
+	if (M.SourceSets.IsEmpty()) return Fail(TEXT("Refused. The manifest has no elevation source set."));
 	for (int32 S = 0; S < M.SourceSets.Num(); ++S) if (!ValidateSet(M, S, Error)) return Fail(TEXT("Refused. ") + Error);
+	if (M.SourcesHash != SourcesHash(M)) return Fail(TEXT("Refused. The elevation source sets changed. Analyse the coverage again."));
 	if (Q.Options.NoData == ERailwayLandscapeNoData::Refuse && Cost.TilesPartial + Cost.TilesMissing)
 	{
 		Report = FString::Printf(TEXT("Refused: %d tile(s) have incomplete and %d have no elevation data. Add data, or choose Skip Incomplete Blocks or Clip To Valid Data.\n"),
@@ -1296,29 +1424,47 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 	const auto BlockMap = MapBlocks(Existing);
 	if (!Q.Options.bConfirmLayoutChange)
 	{
-		int32 Foreign = 0;
-		for (const auto& Tile : M.Tiles)
-			if (Tile.Coverage != ERailwayTileCoverage::Missing && !TileUnchanged(Tile, BlockMap, E, *Registry)) Foreign += ForeignBlocks(Tile, Existing, E.Layout);
-		if (Foreign)
-			return Fail(FString::Printf(TEXT("Refused: %d existing block(s) have another layout. Use the previous layout, or enable Confirm Layout Change to replace them; artist height layers are resampled, weightmaps, splines and foliage are lost."), Foreign));
+		int32 Replaced = 0;
+		for (int32 T = 0; T < M.Tiles.Num(); ++T)
+		{
+			const auto& Tile = M.Tiles[T];
+			if (Tile.Coverage == ERailwayTileCoverage::Missing || BlocksInTile(Tile, Existing).IsEmpty() || TileUnchanged(Tile, BlockMap, E, *Registry)) continue;
+			FLandscapePlan Plan;
+			const bool bPartial = Tile.Coverage == ERailwayTileCoverage::Partial;
+			if (bPartial)
+			{
+				FRasterGrid Grid;
+				FString Why;
+				if (!LoadTile(M, *C.Geo, T, Q.Options, Grid, Error)) return Fail(Error);
+				PlanTile(Grid, E, Q.Options.NoData, Plan, Why);
+			}
+			Replaced += Classify(Tile, bPartial ? &Plan : nullptr, Existing, E, *Registry).Replaced;
+		}
+		if (Replaced)
+			return Fail(FString::Printf(TEXT("Refused: %d existing block(s) have another layout, Z range or size. Use the previous settings, or enable Confirm Layout Change to replace them; artist height layers are resampled, weightmaps, splines and foliage are lost."), Replaced));
 	}
 	M.Modify();
 	TArray<int32> Pending;
+	TMap<int32, int32> Kept; // tile index: blocks whose source data are gone
 	for (int32 T = 0; T < M.Tiles.Num(); ++T)
 	{
 		auto& Tile = M.Tiles[T];
+		const int32 Present = BlocksInTile(Tile, Existing).Num();
 		if (Tile.Coverage == ERailwayTileCoverage::Missing)
 		{
-			if (Tile.Blocks.IsEmpty()) Tile.Generation = ERailwayTileGeneration::Skipped;
+			if (Present) Kept.Add(T, Present);
+			Tile.Generation = Present ? ERailwayTileGeneration::OutOfDate : ERailwayTileGeneration::Skipped;
 			++Stats.TilesSkipped;
 			continue;
 		}
 		TArray<FIntPoint> Keys;
 		if (TileUnchanged(Tile, BlockMap, E, *Registry, &Keys))
 		{
+			if (Present > Keys.Num()) Kept.Add(T, Present - Keys.Num());
+			Tile.Generation = Present > Keys.Num() ? ERailwayTileGeneration::OutOfDate
+				: Keys.IsEmpty() ? ERailwayTileGeneration::Skipped : ERailwayTileGeneration::Generated;
+			++(Keys.IsEmpty() ? Stats.TilesSkipped : Stats.TilesUnchanged);
 			Tile.Blocks = MoveTemp(Keys);
-			Tile.Generation = ERailwayTileGeneration::Generated;
-			++Stats.TilesUnchanged;
 		}
 		else Pending.Add(T);
 	}
@@ -1348,7 +1494,8 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 			for (const auto& Weak : Batch) if (ALandscape* L = Weak.Get()) Blocks.Add(L);
 			Stats.MaxLoadedBlocks = FMath::Max(Stats.MaxLoadedBlocks, Blocks.Num());
 			bOk = FRailwayLandscapeGenerator::SaveBlocks(World, Blocks, !Q.Options.bKeepLoaded, Error);
-			for (const int32 T : BatchTiles) M.Tiles[T].Generation = bOk ? ERailwayTileGeneration::Generated : ERailwayTileGeneration::Failed;
+			for (const int32 T : BatchTiles) M.Tiles[T].Generation = !bOk ? ERailwayTileGeneration::Failed
+				: Kept.Contains(T) ? ERailwayTileGeneration::OutOfDate : ERailwayTileGeneration::Generated;
 			Batch.Reset();
 			BatchTiles.Reset();
 			Physical();
@@ -1370,6 +1517,9 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 			Stats.MaxLoadedBlocks, Stats.StartPhysicalBytes / 1073741824.0, Stats.MaxPhysicalBytes / 1073741824.0, Stats.RetainedPhysicalBytes / 1073741824.0);
 		if (Restored) Report += FString::Printf(TEXT("%d artist layer(s) resampled to the new layout.\n"), Restored);
 		for (const FString& Loss : Losses) Report += TEXT("Loss: ") + Loss + TEXT("\n");
+		for (const auto& Pair : Kept)
+			Report += FString::Printf(TEXT("Warning: tile %s keeps %d Landscape block(s) with older heights, because their elevation data are missing or incomplete now.\n"),
+				*M.Tiles[Pair.Key].TileId, Pair.Value);
 		Report += Notes + End;
 	};
 	const int32 Limit = Q.Options.MaxTilesPerRun > 0 ? Q.Options.MaxTilesPerRun : MAX_int32;
@@ -1392,22 +1542,31 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 		Source.RuntimeGrid = Q.Options.RuntimeGrid;
 		bool bOk = LoadTile(M, *C.Geo, Pending[K], Q.Options, Source.Grid, Error);
 		Tile.Diagnostics.RemoveAll([](const FString& D) { return D.StartsWith(TEXT("Landscape: ")); });
-		if (bOk && Tile.Coverage == ERailwayTileCoverage::Partial)
+		const bool bPartial = Tile.Coverage == ERailwayTileCoverage::Partial;
+		FTileWork Work;
+		if (bOk && bPartial)
 		{
 			FLandscapePlan Trial;
-			std::string Why;
-			FLandscapeRegion Region;
-			Region.RouteBox = Source.Grid.Bounds();
-			if (!PlanLandscape(Source.Grid, Region, E.Layout, static_cast<ELandscapeNoDataPolicy>(Q.Options.NoData), 0, Trial, Why))
+			FString Why;
+			const bool bPlanned = PlanTile(Source.Grid, E, Q.Options.NoData, Trial, Why);
+			// Earlier batches may have replaced blocks: always look at the current level.
+			Work = Classify(Tile, &Trial, FRailwayLandscapeGenerator::FindBlocks(World, C.Route->DefinitionId), E, *Registry);
+			if (Work.Kept) Kept.Add(Pending[K], Work.Kept);
+			if (!bPlanned)
 			{
-				Tile.Diagnostics.Add(FString::Printf(TEXT("Landscape: left out, %s"), UTF8_TO_TCHAR(Why.c_str())));
-				if (Tile.Blocks.IsEmpty()) Tile.Generation = ERailwayTileGeneration::Skipped;
+				const int32 Present = Work.Kept + Work.Replaced;
+				if (Present) Kept.Add(Pending[K], Present);
+				Tile.Diagnostics.Add(TEXT("Landscape: left out, ") + Why);
+				Tile.Generation = Present ? ERailwayTileGeneration::OutOfDate : ERailwayTileGeneration::Skipped;
+				Tile.SkippedHash = E.SkipHash(Tile);
+				Tile.Blocks.Reset();
 				++Stats.TilesSkipped;
 				continue;
 			}
 			Tile.Diagnostics.Add(FString::Printf(TEXT("Landscape: %d incomplete block(s) left out, %d component(s) clipped, %lld valid samples not covered"),
 				Trial.SkippedIncompleteBlocks, Trial.ClippedComponents, Trial.UncoveredValid));
 		}
+		else if (bOk) Work = Classify(Tile, nullptr, FRailwayLandscapeGenerator::FindBlocks(World, C.Route->DefinitionId), E, *Registry);
 		FRailwayLandscapeRequest R;
 		R.Anchor = Q.Anchor;
 		R.QuadsPerSection = Q.Options.QuadsPerSection;
@@ -1421,12 +1580,21 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 		R.ClearanceMeters = Q.Options.ClearanceMeters;
 		R.BlendWidthMeters = Q.Options.BlendWidthMeters;
 		R.bConfirmLayoutChange = Q.Options.bConfirmLayoutChange;
-		FRailwayLandscapeResult Result;
-		FString TileReport;
-		if (bOk && !FRailwayLandscapeGenerator::Generate(R, World, Result, TileReport, &Source))
+		// Matching blocks are updated in place and additional ones created, so new data never replace a neighbour.
+		TArray<TOptional<TSet<FIntPoint>>> Runs;
+		if (Work.bWholeTile) Runs.AddDefaulted();
+		else for (const auto* Keys : {&Work.InPlace, &Work.New, &Work.Replace}) if (!Keys->IsEmpty()) Runs.Emplace(*Keys);
+		TArray<TWeakObjectPtr<ALandscape>> TileBlocks;
+		for (int32 Run = 0; bOk && Run < Runs.Num(); ++Run)
 		{
-			bOk = false;
-			Error = TileReport;
+			Source.Keys = Runs[Run];
+			FRailwayLandscapeResult Result;
+			FString TileReport;
+			bOk = FRailwayLandscapeGenerator::Generate(R, World, Result, TileReport, &Source);
+			if (!bOk) Error = TileReport;
+			TileBlocks.Append(Result.Blocks);
+			Restored += Result.RestoredArtistLayers;
+			Losses.Append(Result.Losses);
 		}
 		Stats.GenerateSeconds += FPlatformTime::Seconds() - TileStart;
 		Physical();
@@ -1440,13 +1608,12 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 			return false;
 		}
 		Tile.Blocks.Reset();
-		for (const auto& Weak : Result.Blocks)
+		Tile.SkippedHash.Reset();
+		for (const auto& Weak : TileBlocks)
 		{
 			if (ALandscape* L = Weak.Get()) Tile.Blocks.Add(L->FindComponentByClass<URailwayGeoTerrainBlockComponent>()->BlockKey);
 			Batch.Add(Weak);
 		}
-		Restored += Result.RestoredArtistLayers;
-		Losses.Append(Result.Losses);
 		BatchTiles.Add(Pending[K]);
 		++Stats.TilesGenerated;
 		if (BatchTiles.Num() >= Cost.TilesPerBatch && !Flush())
@@ -1456,7 +1623,7 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 		}
 	}
 	const bool bSaved = Flush();
-	Summary(bSaved ? TEXT("All tiles are up to date and saved.\n") : *(Error + TEXT("\n")));
+	Summary(bSaved ? Kept.IsEmpty() ? TEXT("All tiles are up to date and saved.\n") : TEXT("Finished and saved. The tiles named above need more elevation data.\n") : *(Error + TEXT("\n")));
 	return bSaved;
 }
 

@@ -40,7 +40,7 @@ static FLinearColor CoverageColor(const FRailwayCorridorTile& T)
 	}
 }
 
-/** Top view of the planned tiles: coverage colour, generation frame and reference lines. X to the right, Y up. */
+/** Top view of the planned tiles: coverage colour, generation frame and reference lines. As seen from above: X to the right, Y down. */
 class SRailwayTileMap final : public SLeafWidget
 {
 public:
@@ -71,7 +71,7 @@ public:
 		if (!M || !MakeView(*M, Geometry, V)) return Layer;
 		for (const auto& T : M->Tiles)
 		{
-			const FVector2D A = V.ToLocal(FVector2D(T.MinRouteMeters.X, T.MaxRouteMeters.Y)), B = V.ToLocal(FVector2D(T.MaxRouteMeters.X, T.MinRouteMeters.Y));
+			const FVector2D A = V.ToLocal(T.MinRouteMeters), B = V.ToLocal(T.MaxRouteMeters);
 			const bool bDone = T.Generation == ERailwayTileGeneration::Generated;
 			const bool bAttention = T.Generation == ERailwayTileGeneration::OutOfDate || T.Generation == ERailwayTileGeneration::Failed;
 			const float Frame = bDone || bAttention ? 3.f : 1.f;
@@ -113,8 +113,8 @@ private:
 	{
 		FVector2D Centre, Middle;
 		double Scale = 1;
-		FVector2D ToLocal(FVector2D P) const { return Middle + FVector2D(P.X - Centre.X, Centre.Y - P.Y) * Scale; }
-		FVector2D ToRoute(FVector2D L) const { return Centre + FVector2D(L.X - Middle.X, Middle.Y - L.Y) / Scale; }
+		FVector2D ToLocal(FVector2D P) const { return Middle + (P - Centre) * Scale; }
+		FVector2D ToRoute(FVector2D L) const { return Centre + (L - Middle) / Scale; }
 	};
 
 	static bool MakeView(const URailwayTerrainCorridorAsset& M, const FGeometry& Geometry, FView& V)
@@ -410,7 +410,7 @@ static TSharedRef<SWindow> ShowWindow(TSharedRef<FCorridorWindow> State, const F
 					[
 						SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(
 							TEXT("Fill: green full, amber partial, red missing, grey not analysed. Frame: blue generated, orange out of date or failed. ")
-							TEXT("White: reference line. +X right, +Y up. Click a tile for details.")))
+							TEXT("White: reference line. Seen from above, +X right, +Y down. Click a tile for details.")))
 					]
 				]
 			]
