@@ -606,3 +606,8 @@ See [validation](Docs/RailwayGeo/BUILD005_10_VALIDATION.md),
 [review](Docs/RailwayGeo/REVIEWS/BUILD005_10_REVIEW.md),
 [quickstart](Docs/RailwayGeo/REAL_ROUTE_QUICKSTART.md) and
 [data requirements](Docs/RailwayGeo/SELKETALBAHN_DATA_REQUIREMENTS.md).
+
+Follow-up 2026-12-23, fix/geo-settings-path: the data root setting is under Editor
+Preferences > Plugins > Railway Geo Data, not Project Settings. Three guides, two
+error messages and two comments corrected. Development Editor built, `Railway.Geo`
+25/25 NullRHI. Found by the owner in the manual editor check, which is still pending.

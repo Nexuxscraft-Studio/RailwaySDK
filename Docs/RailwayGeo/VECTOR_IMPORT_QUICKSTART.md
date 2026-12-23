@@ -11,7 +11,7 @@ importer and editor modules are not part of cooked games.
 - A route whose GeoDefinition has a supported geographic reference
   (EPSG 4258, 4937, 4326 or 4979) and a vertical CRS. See
   [EDITOR_QUICKSTART](EDITOR_QUICKSTART.md).
-- A per-user **data root**: Project Settings > Plugins > Railway Geo Data, or
+- A per-user **data root**: Editor Preferences > Plugins > Railway Geo Data, or
   `Railway.Geo.Vector.MapDataRoot <Key> <AbsoluteFolder>`. Commandlets and CI
   can pass `-RailwayGeoDataRoot=Key=Path`. Only the key and the relative path
   are stored in assets and reports. Absolute paths are never stored.

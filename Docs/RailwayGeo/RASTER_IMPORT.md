@@ -10,7 +10,7 @@ These checks do not replace maintenance of the engine codecs.
 
 ## Editor
 
-1. Map a local folder under Project Settings > Plugins > Railway Geo Data.
+1. Map a local folder under Editor Preferences > Plugins > Railway Geo Data.
    Keep the original data outside Git. Open Tools > Railway > Import Terrain Raster.
 2. Select a route with a geographic definition. Add files below the same DataRoot.
    Use one horizontal and vertical CRS and one provenance record per batch.
