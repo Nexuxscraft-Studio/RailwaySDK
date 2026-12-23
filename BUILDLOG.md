@@ -582,3 +582,27 @@ multi-tile corridor, 50/100 km with track, larger generated corridors.
 See [validation](Docs/RailwayGeo/BUILD005_08_VALIDATION.md),
 [review](Docs/RailwayGeo/REVIEWS/BUILD005_08_REVIEW.md) and
 [quickstart](Docs/RailwayGeo/TERRAIN_STREAMING_QUICKSTART.md).
+
+## Build 005.10 — RailwayGeo real route validation (GO WITH CONDITIONS proposed, awaiting merge)
+
+2026-12-23, feature/build005-10-real-route-validation on add59bb.
+Four complete official DGM1 tiles (approved by the owner, 37.2 MB archive) imported;
+one 1020 m data tile around their common corner generated: 1,042,441 heights equal
+to the source, no gap at the tile borders, collision within 2.7 mm after reload.
+Before that, real DGM1 heights of four WCS extracts that meet at a corner of the official 2 km
+tile grid near Gernrode, present locally: 256 x 256 m, 12 Landscape blocks,
+48 proxies. Heights after reload within 1.64 mm of the source, no gap or changed
+height at the tile borders, repeatable. A 150 m metre-gauge test track shares the
+route frame; native streaming in `-game` without missing terrain.
+Fixed: partly loaded blocks counted as complete (`IsFullyLoaded`), with a
+regression test that fails without the fix. Development Editor and Win64 Shipping
+built, automation 93/93 NullRHI, D3D12 Landscape 4/4 and Corridor 6/6, plus the new
+RealRoute test. PENDING: manual editor check by the owner. POSTPONED by the owner:
+real route KML. NOT RUN: real overlaps and NoData.
+The official-tile map was packaged as Win64 Shipping and run: no missing terrain,
+heights unchanged after a full unload and reload, track unchanged. OPEN: periodic
+50 to 170 ms hitches in the package near the open terrain edge, cause unknown.
+See [validation](Docs/RailwayGeo/BUILD005_10_VALIDATION.md),
+[review](Docs/RailwayGeo/REVIEWS/BUILD005_10_REVIEW.md),
+[quickstart](Docs/RailwayGeo/REAL_ROUTE_QUICKSTART.md) and
+[data requirements](Docs/RailwayGeo/SELKETALBAHN_DATA_REQUIREMENTS.md).

@@ -6,6 +6,10 @@
 #include "Materials/MaterialInterface.h"
 #include "RHI.h"
 #include "Misc/CoreMiscDefines.h"
+#include "WorldPartition/Landscape/LandscapeActorDesc.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 #include "LandscapeEditorSubsystem.h"
@@ -100,8 +104,21 @@ public:
 	{
 		ULandscapeInfo* Info = Landscape.GetLandscapeInfo();
 		FIntRect Extent;
-		return Info && Info->GetLandscapeExtent(Extent)
-			&& !Info->HasUnloadedComponentsInRegion(Extent.Min.X, Extent.Min.Y, Extent.Max.X, Extent.Max.Y);
+		if (!Info || !Info->GetLandscapeExtent(Extent)) return false;
+		UWorldPartition* Partition = Landscape.GetWorld() ? Landscape.GetWorld()->GetWorldPartition() : nullptr;
+		if (!Partition) return true;
+		// Same rule as ULandscapeInfo::ForEachUnloadedProxyDesc, which is not exported. HasUnloadedComponentsInRegion
+		// is not enough: an unloaded proxy object lives until garbage collection and still counts as loaded there.
+		bool bComplete = true;
+		FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(Partition, [&](const FWorldPartitionActorDescInstance* Instance)
+		{
+			if (static_cast<const FLandscapeActorDesc*>(Instance->GetActorDesc())->GridGuid != Landscape.GetOriginalLandscapeGuid()) return true;
+			const auto* Proxy = Cast<ALandscapeProxy>(Instance->GetActor());
+			// A proxy deleted by hand stays in the descriptors until it is saved; it is not missing.
+			bComplete = Proxy && (!IsValidChecked(Proxy) || Proxy->bIsRegisteredWithLandscapeInfo);
+			return bComplete;
+		});
+		return bComplete;
 	}
 
 	TArray<FName> LayerNames(const ALandscape& Landscape) override
