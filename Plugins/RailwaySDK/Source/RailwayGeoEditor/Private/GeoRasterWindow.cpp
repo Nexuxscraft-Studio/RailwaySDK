@@ -176,12 +176,12 @@ struct FRasterWindow
             Canonical+=Line->SettingsHash+Line->VectorData.OriginGroupHash;
             for (const auto& Entry:Line->Files) Canonical+=Entry.Sha256;
         }
-        for (auto& File:R.Files)
+        for (int32 Row=0; Row<R.Files.Num(); ++Row)
         {
             Task.EnterProgressFrame();
-            const auto& Path=File.FilePath;
-            FString Relative;
-            if (!FGeoVectorImportService::MakeRelative(R.DataRoot,Path,Relative,Reason)) return Show(Reason.ToString());
+            FString Path,Relative;
+            if (!FGeoVectorImportService::ResolveInputFile(R.DataRoot,R.Files[Row].FilePath,Path,Relative,Reason))
+                return Show(FString::Printf(TEXT("Files [%d]: %s"),Row,*Reason.ToString()));
             int64 Size=IFileManager::Get().FileSize(*Path);
             if (Size<=0 || Size>MaxFileBytes || Task.ShouldCancel()) return Show(TEXT("Cancelled, missing file or >256 MiB"));
             TArray<uint8> Bytes;
@@ -479,6 +479,23 @@ bool FRasterAssetRoundTrip::RunTest(const FString&)
             *Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     };
     if (!Write(TEXT("212 212\n212 212"))) return false;
+    // Harmless spellings of a file in the data root are read; every refusal names the row and the cause.
+    for (const FString& Entry : {FString(TEXT("plane.asc")),TEXT("\"")+Path+TEXT("\""),TEXT(" ")+Path})
+    {
+        R.Files[0].FilePath=Entry;
+        Window.Preview={};
+        Window.Probe();
+        TestTrue(TEXT("Entry is read: ")+Window.LastMessage,Window.LastMessage.Contains(TEXT("Route Z")) && Window.Preview.Sample(0,0).IsOk());
+    }
+    R.Files[0].FilePath=Path;
+    R.Files.AddDefaulted();
+    Window.Probe();
+    TestTrue(TEXT("Empty row is named"),Window.LastMessage.StartsWith(TEXT("Files [1]: The file entry is empty")));
+    R.Files.Pop();
+    R.DataRoot=NAME_None;
+    Window.Probe();
+    TestTrue(TEXT("Missing data root is named"),Window.LastMessage.Contains(TEXT("No data root is selected")));
+    R.DataRoot=Key;
     FString Controls;
     if (FParse::Value(FCommandLine::Get(),TEXT("GeoGcgControls="),Controls))
     {

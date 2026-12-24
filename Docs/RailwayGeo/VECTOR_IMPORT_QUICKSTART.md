@@ -22,7 +22,9 @@ importer and editor modules are not part of cooked games.
 
 Tools > Railway > Import Geo Vector Reference (or `Railway.Geo.Vector.Window`).
 
-1. Choose **Route** (or **Geo**), the **File** and its **Data Root**.
+1. Choose **Route** (or **Geo**), the **File** and its **Data Root**. The file must
+   be inside that folder. The "..." button, a pasted path (also in quotation marks)
+   and a name relative to the data root all work.
 2. **Probe** shows format, stated or assigned CRS, feature counts, heights and diagnostics.
 3. Under **Settings** assign the CRS where needed. CSV always needs **Horizontal Crs**.
    It also needs **Vertical Crs** when a Z column is mapped. A GPX `<ele>` value is only

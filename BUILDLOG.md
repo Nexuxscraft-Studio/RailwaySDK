@@ -607,6 +607,13 @@ See [validation](Docs/RailwayGeo/BUILD005_10_VALIDATION.md),
 [quickstart](Docs/RailwayGeo/REAL_ROUTE_QUICKSTART.md) and
 [data requirements](Docs/RailwayGeo/SELKETALBAHN_DATA_REQUIREMENTS.md).
 
+Follow-up 2026-12-24, fix/geo-import-paths (ED-O16): file entries of the raster and vector
+import are read as the user means them (quotation marks, outer spaces, names relative to the
+data root), every refusal names its cause, and the checked path is the path that is read. The
+rule that a file must be inside the data root is unchanged. New test
+`Railway.Geo.Import.InputFile`. Development Editor built, `Railway.Geo` 26/26 NullRHI and
+`Railway.Geo.Raster.Persistence` with the real window (D3D12). The owner's manual import test is **still open**.
+
 Follow-up 2026-12-23, fix/geo-settings-path: the data root setting is under Editor
 Preferences > Plugins > Railway Geo Data, not Project Settings. Three guides, two
 error messages and two comments corrected. Development Editor built, `Railway.Geo`

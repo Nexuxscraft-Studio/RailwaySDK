@@ -75,6 +75,10 @@ Aufgefüllt wird nichts: Unter einem Gleis über einer Senke bleibt ein Spalt.
 | Beobachtung | Ursache |
 |---|---|
 | Alles rot | falscher Data Root oder Daten einer anderen Gegend |
+| `No data root is selected` | Feld *Data Root* ist leer: Schlüssel eintragen, zum Beispiel `DGM1` |
+| `The file entry is empty` | leere Zeile in der Dateiliste: Datei wählen oder Zeile löschen |
+| `'...' is outside data root` | Datei liegt in einem anderen Ordner als der Data Root |
+| `'...' was not found in data root` | Dateiname falsch oder Datei verschoben |
 | *Generate* wird abgelehnt | Kachel unvollständig, Lizenz fehlt oder Quellen geändert: neu analysieren |
 | Gleis liegt weit neben dem Gelände | Transform nicht vom Anker übernommen |
 | Schwellen grau im Spiel | bekanntes fehlendes Material-Flag der Beispielmaterialien |

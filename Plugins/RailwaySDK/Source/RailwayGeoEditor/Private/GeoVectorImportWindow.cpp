@@ -37,8 +37,8 @@ struct FWindowState
 		Text += Geo ? FString::Printf(TEXT("\nTarget route frame: %s (EPSG:%s / %s:%s, origin %.9f, %.9f, H0 %.3f m, heading %.9f rad)\n"),
 			*Geo->DefinitionId.ToString(), *Geo->GeographicCrs.Code, *Geo->VerticalCrs.Authority, *Geo->VerticalCrs.Code,
 			Geo->LatitudeDegrees, Geo->LongitudeDegrees, Geo->ElevationMeters, Geo->HeadingRadians) : TEXT("\n") + Error.ToString() + TEXT("\n");
-		FString Relative;
-		if (!Request.DataRoot.IsNone() && !FGeoVectorImportService::MakeRelative(Request.DataRoot, Request.File.FilePath, Relative, Error))
+		FString Absolute, Relative;
+		if (!Request.DataRoot.IsNone() && !FGeoVectorImportService::ResolveInputFile(Request.DataRoot, Request.File.FilePath, Absolute, Relative, Error))
 			Text += Error.ToString() + TEXT("\n");
 		Show(Text);
 		return FReply::Handled();
@@ -46,7 +46,7 @@ struct FWindowState
 
 	FReply MapRoot()
 	{
-		const FString Folder = FPaths::GetPath(Request.File.FilePath);
+		const FString Folder = FPaths::GetPath(FGeoVectorImportService::CleanEntry(Request.File.FilePath));
 		Show(URailwayGeoDataSettings::SetDataRoot(Request.DataRoot, Folder) ?
 			FString::Printf(TEXT("Data root '%s' mapped to the file's folder for this user."), *Request.DataRoot.ToString()) :
 			FString(TEXT("Choose a file and a data root key (letters, digits, '_' or '-').")));

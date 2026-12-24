@@ -99,26 +99,73 @@ const URailwayGeoDefinition* FGeoVectorImportService::ResolveGeo(const FRailwayV
 	return Geo;
 }
 
-bool FGeoVectorImportService::MakeRelative(FName DataRoot, const FString& AbsoluteFile, FString& OutRelative, FText& OutError)
+FString FGeoVectorImportService::CleanEntry(const FString& Entry)
 {
+	FString Clean = Entry.TrimStartAndEnd();
+	if (Clean.Len() >= 2 && Clean.StartsWith(TEXT("\"")) && Clean.EndsWith(TEXT("\""))) Clean = Clean.Mid(1, Clean.Len() - 2).TrimStartAndEnd();
+	return Clean;
+}
+
+bool FGeoVectorImportService::ResolveInputFile(FName DataRoot, const FString& Entry, FString& OutAbsolute, FString& OutRelative, FText& OutError)
+{
+	OutAbsolute.Reset();
+	OutRelative.Reset();
+	auto Refuse = [&OutError](FString Message) { OutError = FText::FromString(MoveTemp(Message)); return false; };
+	const FString Key = DataRoot.ToString();
+	const FString Clean = CleanEntry(Entry);
+	if (DataRoot.IsNone())
+		return Refuse(TEXT("No data root is selected. Enter the key of the folder that contains your files in 'Data Root'. "
+			"Keys are set in Editor Preferences > Plugins > Railway Geo Data."));
 	const FString Root = URailwayGeoDataSettings::ResolveDataRoot(DataRoot);
 	if (Root.IsEmpty())
 	{
-		OutError = FText::FromString(FString::Printf(TEXT("Data root '%s' is not mapped on this machine (Editor Preferences > Plugins > Railway Geo Data "
-			"or -RailwayGeoDataRoot=%s=<folder>)."), *DataRoot.ToString(), *DataRoot.ToString()));
-		return false;
+		if (URailwayGeoDataSettings::IsMapped(DataRoot))
+			return Refuse(FString::Printf(TEXT("The folder of data root '%s' does not exist. Choose it again in Editor Preferences > Plugins > Railway Geo Data."), *Key));
+		return Refuse(FString::Printf(TEXT("Data root '%s' is not mapped on this machine (Editor Preferences > Plugins > Railway Geo Data "
+			"or -RailwayGeoDataRoot=%s=<folder>)."), *Key, *Key));
 	}
-	FString Full = FPaths::ConvertRelativePathToFull(AbsoluteFile);
-	FPaths::NormalizeFilename(Full);
-	FPaths::CollapseRelativeDirectories(Full);
-	FString Relative = Full;
-	if (!FPaths::IsUnderDirectory(Full, Root) || !FPaths::MakePathRelativeTo(Relative, *Root) || !IsSafeRelative(Relative))
+	if (Clean.IsEmpty()) return Refuse(TEXT("The file entry is empty. Choose a file or remove the entry."));
+
+	IFileManager& Files = IFileManager::Get();
+	// The containment rule is the same for every reading of the entry.
+	auto Inside = [&Root](FString Full, FString& OutFull, FString& OutBelow)
 	{
-		OutError = FText::FromString(FString::Printf(TEXT("The file is not inside data root '%s'."), *DataRoot.ToString()));
-		return false;
+		Full = FPaths::ConvertRelativePathToFull(Full);
+		FPaths::NormalizeFilename(Full);
+		FPaths::CollapseRelativeDirectories(Full);
+		FString Below = Full;
+		if (!FPaths::IsUnderDirectory(Full, Root) || !FPaths::MakePathRelativeTo(Below, *Root) || !IsSafeRelative(Below)) return false;
+		OutFull = MoveTemp(Full);
+		OutBelow = MoveTemp(Below);
+		return true;
+	};
+	TArray<FString, TInlineAllocator<2>> Readings;
+	if (FPaths::IsRelative(Clean)) Readings.Add(Root / Clean);
+	Readings.Add(Clean);
+	bool bInside = false, bFolder = false;
+	for (const FString& Reading : Readings)
+	{
+		FString Full, Below;
+		if (!Inside(Reading, Full, Below))
+		{
+			bFolder |= FPaths::IsUnderDirectory(Reading, Root) && Files.DirectoryExists(*Reading); // the root itself
+			continue;
+		}
+		if (Files.FileExists(*Full))
+		{
+			OutAbsolute = MoveTemp(Full);
+			OutRelative = MoveTemp(Below);
+			return true;
+		}
+		bInside = true;
+		bFolder |= Files.DirectoryExists(*Full);
 	}
-	OutRelative = Relative;
-	return true;
+	FString Name = Clean;
+	FPaths::NormalizeFilename(Name);
+	Name = FPaths::GetCleanFilename(Name);
+	if (bFolder) return Refuse(TEXT("The entry is a folder. Choose a file."));
+	if (bInside) return Refuse(FString::Printf(TEXT("'%s' was not found in data root '%s'."), *Name, *Key));
+	return Refuse(FString::Printf(TEXT("'%s' is outside data root '%s'. Move the file into that folder or select the data root that contains it."), *Name, *Key));
 }
 
 FString FGeoVectorImportService::ResolveSourceFile(const URailwayGeoSourceDefinition& Source, FText& OutError)
@@ -147,7 +194,11 @@ FString FGeoVectorImportService::ResolveGeoidGrid(const FRailwayVectorSettings& 
 
 Railway::Geo::FVectorFileProbe FGeoVectorImportService::Probe(const FRailwayVectorImportRequest& Request)
 {
-	return Railway::Geo::ProbeVectorFile(Request.File.FilePath, Request.Settings);
+	FString Absolute, Relative;
+	FText Ignored;
+	// A probe is possible before a data root exists; an accepted entry is read by its checked path.
+	if (!ResolveInputFile(Request.DataRoot, Request.File.FilePath, Absolute, Relative, Ignored)) Absolute = CleanEntry(Request.File.FilePath);
+	return Railway::Geo::ProbeVectorFile(Absolute, Request.Settings);
 }
 
 URailwayGeoSourceDefinition* FGeoVectorImportService::Import(const FRailwayVectorImportRequest& Request,
@@ -155,10 +206,10 @@ URailwayGeoSourceDefinition* FGeoVectorImportService::Import(const FRailwayVecto
 {
 	OutDiagnostics.Reset();
 	const URailwayGeoDefinition* Geo = ResolveGeo(Request, OutError);
-	FString Relative;
-	if (!Geo || !MakeRelative(Request.DataRoot, Request.File.FilePath, Relative, OutError)) return nullptr;
+	FString Absolute, Relative;
+	if (!Geo || !ResolveInputFile(Request.DataRoot, Request.File.FilePath, Absolute, Relative, OutError)) return nullptr;
 	const FString Folder = Request.DestinationFolder.TrimStartAndEnd();
-	const auto Out = Railway::Geo::ImportVectorFile(Request.File.FilePath, Request.Settings, *Geo, ResolveGeoidGrid(Request.Settings));
+	const auto Out = Railway::Geo::ImportVectorFile(Absolute, Request.Settings, *Geo, ResolveGeoidGrid(Request.Settings));
 	OutDiagnostics = Out.Diagnostics;
 	if (Out.Status != Railway::Geo::EGeoImportStatus::Ok)
 	{

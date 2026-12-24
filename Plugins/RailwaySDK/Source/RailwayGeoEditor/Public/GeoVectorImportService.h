@@ -58,8 +58,21 @@ class RAILWAYGEOEDITOR_API FGeoVectorImportService
 {
 public:
 	static const URailwayGeoDefinition* ResolveGeo(const FRailwayVectorImportRequest& Request, FText& OutError);
-	/** Relative forward-slash path of AbsoluteFile below DataRoot, or false. */
-	static bool MakeRelative(FName DataRoot, const FString& AbsoluteFile, FString& OutRelative, FText& OutError);
+	/**
+	 * Checks a file entry as typed, pasted or returned by a file dialog. Only files inside the data root pass.
+	 * Outer spaces and one pair of quotation marks are ignored. A relative entry is read below the data root
+	 * first and then below the process folder (relative results of the file dialog). Read OutAbsolute, not the
+	 * entry. OutError names the cause and never contains a folder.
+	 */
+	static bool ResolveInputFile(FName DataRoot, const FString& Entry, FString& OutAbsolute, FString& OutRelative, FText& OutError);
+	/** Relative path only; same rules as ResolveInputFile. */
+	static bool MakeRelative(FName DataRoot, const FString& File, FString& OutRelative, FText& OutError)
+	{
+		FString Absolute;
+		return ResolveInputFile(DataRoot, File, Absolute, OutRelative, OutError);
+	}
+	/** Entry without outer spaces and one pair of quotation marks. */
+	static FString CleanEntry(const FString& Entry);
 	/** Absolute path of the first manifest file of a source (never logged). */
 	static FString ResolveSourceFile(const URailwayGeoSourceDefinition& Source, FText& OutError);
 	static FString ResolveGeoidGrid(const FRailwayVectorSettings& Settings);
