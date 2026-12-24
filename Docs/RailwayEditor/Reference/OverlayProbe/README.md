@@ -32,11 +32,19 @@ RENDER overlay off vs base, landscape: mean 0.000 max(sum rgb) 0 /255
 RENDER material B (Decal Response None) 100% position error over 566843 px: median 0.0312 m, p99 0.0442 m, max 3.9688 m; coarse cell equal 99.995 %
 RENDER component-level mask changes the serialized component: 1
 RENDER overlay 100 % without mask, landscape change: mean 0.000 max(sum rgb) 0 /255
+RENDER package dirty after proxy-only mask: 0
 RENDER proxy-only mask changes the serialized component: 0
 RENDER proxy-only mask 100% position error over 566843 px: median 0.0312 m, p99 0.0442 m, max 3.9688 m; coarse cell equal 99.995 %
+RENDER mask removed and pass off vs base, landscape: mean 0.000 max(sum rgb) 0 /255
+RENDER plate 0.05 m above ground, camera 300 m | tolerance 0.001: plate painted 24.01 %, ground painted 100.00 % | tolerance 1e-06: plate painted 0.00 %, ground painted 100.00 %
+RENDER plate 0.15 m above ground, camera 300 m | tolerance 0.001: plate painted 5.40 %, ground painted 100.00 % | tolerance 1e-06: plate painted 0.00 %, ground painted 100.00 %
+RENDER plate 0.30 m above ground, camera 1000 m | tolerance 0.001: plate painted 100.00 %, ground painted 100.00 % | tolerance 1e-06: plate painted 0.00 %, ground painted 100.00 %
+RENDER plate 0.30 m above ground, camera 2000 m | tolerance 0.001: plate painted 100.00 %, ground painted 100.00 % | tolerance 1e-06: plate painted 0.00 %, ground painted 100.00 %
 RENDER decal on material B (Decal Response None), landscape: mean 0.002 max(sum rgb) 4 /255
 RENDER decal on material A, landscape: mean 99.564 max(sum rgb) 457 /255
 RENDER decal on the box above ground: mean 42.868 max(sum rgb) 379 /255
 ```
+
+Four of twelve plate lines are shown; with 1e-06 all twelve give 0.00 % and 100.00 %. The script file is the second version, with the tight depth comparison (review finding).
 
 The position code repeats every 8 m, so errors above 4 m would appear smaller. The second code (coarse cell) repeats every 64 m along each axis and agrees on 99.995 % of the pixels.

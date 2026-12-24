@@ -27,10 +27,10 @@ flowchart LR
 | Edit numbers | any value of one element | following elements move with it, or the change is refused when the end is fixed |
 | Insert point / split element | station | two elements, geometry identical |
 | Split track | station | two alignments, end poses equal |
-| Join | two ends with the same position and heading | one alignment |
+| Join | two ends with equal position, heading, height, cant and gauge | one alignment; rules in MATHEMATICS §6a |
 | Connect | two free ends | proposals, see §5 |
 | Delete | elements at an end; elements in the middle | shorter track; two tracks |
-| Reverse | alignment | same geometry, opposite station |
+| Reverse | alignment | same geometry and bank, opposite station; curvature and cant change sign |
 | Gauge | alignment | whole alignment only; changes only at nodes (O-09 of RailwayTrack) |
 
 Moving an element in the middle changes everything behind it. The tool shows before accepting which part moves and by how much. Default: the start is fixed, the end moves. When the end is connected, the operation needs a solution that keeps it, otherwise it is refused. No silent change of other tracks.
@@ -61,10 +61,10 @@ Search order: one straight; one curve with transitions; S-curve with two curves;
 | several | list of up to five, first one in preview |
 | none | reason: "Radius would be 74 m, the rule needs 100 m", "Not enough space for transitions of 40 m", "Ends point away from each other" |
 | ends already meet, heading differs | kink angle is shown; no automatic repair |
-| gap below 1 mm | "Join" is offered. The last element is solved again; positions are not only rounded |
+| gap below 1 mm | "Join" is offered. Three values of the last elements are solved again; positions are not only rounded |
 | different gauge | refused |
 
-The other track is never moved.
+Connecting never moves the other track. Only Join may move it by the remaining gap, at most 0.01 mm, and shows the value.
 
 ## 6. Numbers
 
@@ -87,7 +87,7 @@ The limits of Build 003 stay: position gap 1e-6 m, heading 1e-9 rad. The tool ne
 
 ## 8. Live preview
 
-`SetPreviewOverride` with LOD 1, only the changed station range, at most ten updates per second while dragging, last state after release. Meshes of the stored track stay visible until accepted (`KeepVisible`). The candidate line is drawn also when no mesh is possible.
+While dragging: the candidate **line** (axis and rails) from RailwayTrack, drawn by the tool. It is always possible, also when no mesh is. After release or a short pause: `SetPreviewOverride` for the changed station range. Limits of the existing API (source): the old chunk stays only until the new one is ready, not until the edit is accepted; a forced LOD changes only what is shown, all LODs are still built; the override has no parameter for another visual. A cheaper preview (one LOD, simple visual) therefore needs a second preview component or an extension of RailwayRendering; decided by measurement in 006.7.
 
 ## 9. Acceptance
 
@@ -95,5 +95,7 @@ The limits of Build 003 stay: position gap 1e-6 m, heading 1e-9 rad. The tool ne
 2. 100 random edits, then 100 times Undo: data hash equals the start; 100 times Redo: equals the end.
 3. Esc at any moment: no transaction, no changed package.
 4. Every refusal shows a reason from the list.
-5. Splitting and joining: positions at 1000 stations differ by at most 1e-9 m relative to local coordinates of a 10 km track.
-6. Reload after save: bitwise equal alignment data.
+5. Reverse, reverse again: equal data hash, for left and right curves, transitions, ramps and both pivots. Rail positions after one reverse are equal within 1e-9 m, left and right exchanged.
+6. Split inside a vertical curve and on a cant ramp, then join: same heights and cant within 1e-9 m.
+7. Splitting and joining: positions at 1000 stations differ by at most 1e-9 m relative to local coordinates of a 10 km track.
+8. Reload after save: bitwise equal alignment data.

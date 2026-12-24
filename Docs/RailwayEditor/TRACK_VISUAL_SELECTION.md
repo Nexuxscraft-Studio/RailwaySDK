@@ -8,13 +8,13 @@ Status: specification for 006.9.
 
 ## 2. Panel
 
-List of all visual definitions with picture, gauge, type, author and note "synthetic" or source. Filter by gauge is on by default. Hover shows the visual on the selected track as preview, click assigns it. "Edit" opens the asset; "Duplicate" makes an own copy. Library assets of the plugin are read-only for the user.
+List of all visual definitions with picture, gauge (when stated), type, author and note "synthetic" or source. Filter by gauge is on by default. A click on "Preview" shows the visual on the selected range with an own preview component (`SetPreviewOverride` cannot change the visual), "Assign" stores it. "Edit" opens the asset; "Duplicate" makes an own copy. Library assets of the plugin are read-only for the user.
 
 ## 3. Rules
 
 1. The visual never changes geometry or gauge.
-2. A visual with another gauge is shown with the reason and cannot be assigned (check exists: rail width mismatch).
-3. Compile errors are shown in the panel; the old visual stays.
+2. **There is no gauge check today.** The visual definition has no gauge field; rails follow the gauge of the alignment, and the existing rail width message only compares rail spacing with the cant width. Proposal: optional gauge field in the visual definition (schema change, ED-O17). Until then the sleeper length is shown and the user decides.
+3. The panel compiles the visual **before** it assigns it (`CompileTrackVisual`). Today a failed visual clears the track display; with the check in front, the old one stays.
 4. Assignment is one transaction on the geometry asset (`Track` reference).
 5. A visual without a `URailwayTrackDefinition`: the panel creates one after confirmation, named after the visual.
 6. Placeholder data are marked "synthetic"; the editor never calls them measured.
@@ -29,4 +29,4 @@ Generated with the normal asset thumbnail system from a 10 m sample track. Store
 
 ## 6. Acceptance
 
-Assign, undo, redo, save and reload; preview leaves no change behind; wrong gauge refused; 20 visuals in the list open in less than 1 s after thumbnails exist.
+Assign, undo, redo, save and reload; preview leaves no change behind; wrong gauge refused when the field exists; 20 visuals in the list open in less than 1 s after thumbnails exist.

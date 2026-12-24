@@ -18,12 +18,12 @@ Real tokens and paid services are never part of a test; a local fake server is u
 
 | ID | Check | Result |
 |---|---|---|
-| V1 | `imagery_reference.py`: 10 checks (IMG-01 against an EPSG example; others are round trips, identities and limits) | PASS |
-| V2 | `track_editing_reference.py`: 8 checks | PASS |
+| V1 | `imagery_reference.py`: 11 checks (IMG-01 against an EPSG example; others are round trips, identities and limits) | PASS |
+| V2 | `track_editing_reference.py`: 12 checks | PASS |
 | V3 | probe project compiles and links on UE 5.9 (`UEdMode`, interactive tool, scene view extension, global shader, DPAPI) | PASS |
 | V4 | path logic of `MakeRelative` with 15 inputs, copied unchanged into the probe | refusals explained, [GEODATA_WORKFLOW §2](GEODATA_WORKFLOW.md) |
 | V5 | DPAPI encrypt and decrypt of a dummy value | PASS |
-| V6 | overlay on a native Landscape, two materials, opacity, off, mask without saved change | PASS, [PROJECTION §5](NATIVE_LANDSCAPE_IMAGERY_PROJECTION.md) |
+| V6 | overlay on a native Landscape, two materials, opacity, off, mask without saved change, thin plate up to 2 km (second run after the review) | PASS, [PROJECTION §5](NATIVE_LANDSCAPE_IMAGERY_PROJECTION.md) |
 | V7 | decals on the same scene | not usable, same table |
 
 V4–V7 ran in a throwaway project outside the repository. Its core files are in [Reference/OverlayProbe](Reference/OverlayProbe/README.md).

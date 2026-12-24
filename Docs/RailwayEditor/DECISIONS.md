@@ -50,13 +50,14 @@
 | ED-O07 | Adapter technique | A own pinned cesium-native build; B link through Cesium for Unreal; C own small ion REST client | spike A first; C if A fails, after reading the official API documentation; B only with an official 5.9 release | start of 006.6 |
 | ED-O08 | Overlay technique | ED-P03 | approve, with the gates in PROJECTION §7 | 006.6 |
 | ED-O09 | Imagery for laying track | A own/official orthophoto uploaded to the owner's ion account; B commercial global imagery for viewing only; C written permission of a provider | **A**, with B only for viewing | before 006.6 |
-| ED-O10 | Project setting `r.CustomDepth=3` for the overlay | session change while the overlay is on / permanent project setting | session change, restored when off | 006.6 |
+| ED-O10 | Project setting `r.CustomDepth=3` for the overlay | permanent project setting / one change per session at the first use | permanent setting in projects that author routes; a change at runtime registers all components again. The SDK never changes the project setting by itself | 006.6 |
 | ED-O11 | Imagery memory | 512 MiB total, 6 rings of 2048 px from 0.25 m | approve as start values, measure | 006.6 |
 | ED-O12 | Imagery cache | memory only / disk cache where the licence allows | memory only | 006.6 |
 | ED-O13 | Terrain conformance | lower only (today) / lower and fill / full cut and fill with slopes | cut and fill with slopes, lower-only stays available | 006.9 |
 | ED-O14 | Embankment form | in the Landscape layer / as mesh of the trackbed | Landscape layer, limited by the 1 m grid; mesh only for walls and later builds | 006.9 |
 | ED-O15 | Scope and order 006.2–006.10 | brief order / changes in IMPLEMENTATION_ROADMAP | brief order with two early spikes and the path fix first | 006.2 |
-| ED-O16 | Fix the confusing import messages now | small separate fix / wait for 006.4 | separate fix, the manual 005.10 check depends on it | now |
+| ED-O16 | Fix the confusing import messages now | small separate fix / wait for 006.3 | separate fix, the manual 005.10 check depends on it | now |
+| ED-O17 | Gauge of a visual definition | new field in the asset (schema change) / no check | new optional field | 006.9 |
 
 ## 4. Effects on earlier decisions
 

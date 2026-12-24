@@ -6,7 +6,7 @@ Status: research of 2026-12-24 and proposal. Nothing was compiled against Cesium
 
 | Component | State | Evidence |
 |---|---|---|
-| Cesium for Unreal 2.32.0 (2026-12-01) | released for UE 5.6, 5.7, 5.8. **No release for 5.9** | release page |
+| Cesium for Unreal 2.32.0 (2026-12-01) | released for UE 5.6, 5.7, 5.8. **No release for 5.9** | [change log](https://cesium.com/learn/cesium-unreal/ref-doc/changes.html), [releases](https://github.com/CesiumGS/cesium-unreal/releases) |
 | Cesium for Unreal, main branch | a 5.9 compile fix was merged on 2026-12-07 (pull request 1924) | repository; a source build was **not** tried |
 | cesium-native 0.67.0 | Apache-2.0, C++17, CMake and vcpkg, no Unreal dependency | headers read, **not** compiled |
 | Cesium ion | web service with account and token | documentation |
@@ -46,7 +46,7 @@ Recommendation (ED-O07): start 006.6 with a **spike of A**, limited to one test 
 | change, remove, test | three buttons; remove deletes the file |
 | clear errors | 401 "The token is not valid or was revoked", 403/404 "This token has no access to asset N", 429 "The quota of the account is used up" |
 
-Recommend to users: own token with the single right `assets:read`, limited to the chosen asset. ion tokens do not expire by themselves.
+Reference: [ion access tokens](https://cesium.com/learn/ion/cesium-ion-access-tokens/). Recommend to users: own token with the single right `assets:read`, limited to the chosen asset. ion tokens do not expire by themselves.
 
 The agent and automated tests never enter real tokens. Tests use a local fake server and a dummy value.
 

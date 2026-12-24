@@ -12,7 +12,7 @@ Status: proposal (ED-P10).
 | split into two tracks | yes | one transaction, same or two assets |
 | create assets | no | atomic writer with rollback (exists); journal of the wizard |
 | Landscape generation, conformance | no | batch, saves packages, resets the undo buffer (exists); "remove" or "update" is the way back |
-| import settings in the manifest | yes | `Modify()` on the manifest |
+| import settings in the manifest | until the next plan or check | `Modify()` on the manifest. Settings and tile results are in the same asset, so an older undo would bring back old results. Plan, check and generation therefore close the undo history of the manifest |
 | imagery on, opacity, source | no | user setting |
 | token | no | — |
 
@@ -23,7 +23,7 @@ Status: proposal (ED-P10).
 3. Only authored data are transacted. Meshes, previews and render components are transient and non-transactional (exists in RailwayRendering).
 4. After undo or redo the subsystem compares the alignment hash, rebuilds the changed range and checks the selection. IDs that no longer exist leave the selection.
 5. Before a step that resets the undo buffer, the user is asked. After it, the menu says why Undo is empty.
-6. Undo of a change while a generation is running is refused with a message.
+6. While a generation is running, Undo is blocked with `UTransBuffer::SetUndoBarrier` before the first batch and removed afterwards; the panel says why. `FEditorUndoClient` cannot refuse an undo.
 7. PIE: no editing.
 
 ## 3. Hook

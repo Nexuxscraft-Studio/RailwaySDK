@@ -19,16 +19,20 @@ Status: proposal for 006.9 (ED-O13, ED-O14).
 
 ## 3. Model
 
-For a grid point with distance `d` from the axis on one side, half width `w` of the formation and formation level `F(s)`:
+`F(s)` is the underside of the trackbed minus the clearance (0.05 m today). For a grid point with distance `d` from the axis on one side and half width `w` of the formation:
 
 - `d <= w`: target `T = F`
-- `d > w`, fill: `T = F - (d - w) / n_fill`; used while `T > ground`
-- `d > w`, cut: `T = F + (d - w) / n_cut`; used while `T < ground`
-- otherwise the ground stays. `n` is the slope ratio (run / rise) and an author input. There is no hidden default for real routes.
+- `d > w`: first compare `F` with the ground at `d = w`. Ground lower: fill; ground higher: cut. Then walk outwards along the cross-section.
+- fill: `T = F - (d - w) / n_fill`; up to the **first** point where `T <= ground` (toe)
+- cut: `T = F + (d - w) / n_cut`; up to the first point where `T >= ground`
+- behind the toe the ground stays, also when a valley further out would be below `T` again. If no toe is found within the largest width, the range is marked and not changed. Before the start and after the end of the track nothing changes; the last 5 m are blended.
+- `n` is the slope ratio (run / rise) and an author input. There is no hidden default for real routes.
 
-`Delta = T - generated height` is written to the conformance layer. Where several tracks are close, the lowest target inside any formation wins, so a neighbouring slope never covers a track. The result does not depend on the order of the tracks.
+`Delta = T - generated height` is written to the conformance layer. Where several tracks are close, the lowest target inside any formation wins, so a neighbouring slope never covers a track. Outside all formations, where slopes meet: two fills take the higher target, two cuts the lower one, a cut and a fill keep the ground. The result does not depend on the order of the tracks.
 
 The ground is always the generated height, never the current merged result. So a second run gives the same values.
+
+The corridor service compares the footprint of its options with the stored one. A later terrain update **without** the footprint would mark fitted tiles as changed and overwrite the fitting. Therefore the active footprint is stored per route and used by every generation (006.5).
 
 ## 4. Limits of the Landscape
 
@@ -44,9 +48,10 @@ Data flow: RailwayTrack frames and RailwayRendering trackbed width -> RailwayEdi
 
 ## 6. Acceptance
 
-1. Synthetic plane, straight track in cut and fill: height error at grid points at most 1 mm plus half a height step.
+1. Synthetic plane, straight track in cut and fill: height error at grid points at most 1 mm plus one height step (both layers are rounded separately).
 2. Second run without change: identical hash.
-3. Track 1 m above ground: ground below the bed at the formation level minus clearance, slope as entered.
+3. Track 1 m above ground: ground below the bed at `F` (underside minus clearance), slope as entered.
 4. Order of two tracks changed: identical result.
 5. Existing lower-only tests of 005.7 stay green.
-6. No change in `FRailwayAlignmentData` (hash).
+6. Valley behind the toe, slopes of two tracks that meet, track end: result as in §3. A terrain update after fitting keeps the fitting.
+7. No change in `FRailwayAlignmentData` (hash).

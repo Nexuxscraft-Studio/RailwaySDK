@@ -10,7 +10,7 @@ Status: targets, **not measured** unless marked. Reference PC: 8 cores / 16 thre
 | Cost of the open workspace | nothing happens | 0.3 ms game thread per frame |
 | Snap and pick | 100 tracks, 10,000 elements | 2 ms per mouse move |
 | Candidate | build and check one alignment, 1000 elements | 5 ms (003 target: 20 ms for 10,000) |
-| Live preview | changed range 200 m | 10 updates per second |
+| Live preview | line while dragging; mesh of 200 m after release | 30 per second; 300 ms with a standard visual |
 | Accept | 1000 elements | 50 ms plus mesh generation in the background |
 | Undo | same | 50 ms |
 | Connect | list of proposals | 50 ms |
@@ -35,7 +35,7 @@ Status: targets, **not measured** unless marked. Reference PC: 8 cores / 16 thre
 
 | Cost | Source |
 |---|---|
-| M-STRESS visual: 1034 ms for 200 m | 004.8; the editor preview uses LOD 1 and a simple visual while dragging |
+| M-STRESS visual: 1034 ms for 200 m | 004.8; the editor draws only lines while dragging |
 | about 60 MiB per generated tile stay in the editor | 005.8, open |
 | custom depth draws the loaded Landscape once more | overlay; measure in 006.6 |
 

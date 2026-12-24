@@ -34,7 +34,7 @@ Own Slate widget (`SLeafWidget`) for drawing, points and handles. The engine's C
 
 "From terrain" makes a proposal: sample the terrain every 5 m, smooth, reduce to few grade changes, keep the grade limit of the rule and fixed end heights. It is a suggestion that the user must accept (GEO-D11). Without a rule the user enters a limit first.
 
-Method: dynamic programming over points every 20 m with a height grid of 0.1 m, cost = cut and fill plus number of points, limit = grade. The result is deterministic. If no solution exists between the fixed ends, the tool names the needed grade.
+Method (proposal, not tested): shortest path over candidate points every 20 m. One step joins two candidates of **any** distance with one grade, so the grade is not limited to coarse steps. The state contains the incoming grade class, so that grade changes can be counted. Fixed ends keep their exact height. Afterwards the heights are fitted to the terrain, each grade change gets a vertical curve from a radius that the user enters, and curves must not overlap. The builder checks the result before it is shown. If no solution exists, the tool names the needed grade. A prototype decides in 006.8 whether this is fast enough; without it, the function is dropped and heights are set by hand.
 
 ## 5. Missing terrain
 

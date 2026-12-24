@@ -9,14 +9,16 @@ stateDiagram-v2
     [*] --> Planned
     Planned --> Analysed: read coverage
     Analysed --> Generated: heights complete
-    Analysed --> Skipped: heights missing
+    Analysed --> Skipped: heights missing, only with the option
+    Analysed --> Failed: error
+    Failed --> Analysed: repeat
     Generated --> OutOfDate: source, plan or settings changed
     OutOfDate --> Generated: update
     Skipped --> Analysed: new files
     Generated --> Retired: outside the corridor
 ```
 
-The states are stored in `URailwayTerrainCorridorAsset` (exists).
+This is the view of the panel. The states come from two fields (coverage and generation) and the list of retired tiles in `URailwayTerrainCorridorAsset` (exists).
 
 ## 2. Panel
 
@@ -30,11 +32,11 @@ The states are stored in `URailwayTerrainCorridorAsset` (exists).
 ## 3. Rules
 
 1. Generation only through `FRailwayTerrainCorridorService::Generate`. No second path.
-2. Missing heights are never invented. Such a tile is skipped and visible in the list.
+2. Missing heights are never invented. The default of the service is to **refuse the whole run** when a tile is incomplete. The panel offers "Skip incomplete tiles" as a visible option and lists them.
 3. Before the first batch: unsaved work is saved or the run stops; the user is told that Undo is cleared.
 4. Cancel works between blocks. "Continue" uses the manifest.
 5. Update of the same layout rewrites only the layers `RailwayGenerated` and `RailwayConformance`. Artist layers stay.
-6. A changed layout (origin, block size, Z range) deletes blocks. It needs an own confirmation with the list of affected blocks and of artist layers that would be lost.
+6. A changed layout (origin, block size, Z range) deletes blocks. It needs an own confirmation with the list of affected blocks. Height layers of artists are resampled; paint layers, splines and foliage of these blocks are lost, and the dialog says so.
 7. Retired tiles are never deleted automatically.
 8. Existing Landscapes that RailwayGeo did not create are never changed. The generator recognises its blocks by `URailwayGeoTerrainBlockComponent`.
 9. The Landscape material is a user choice at creation. The editor never changes it later; imagery does not need it (ED-B13).

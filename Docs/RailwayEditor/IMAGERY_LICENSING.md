@@ -21,13 +21,13 @@ Cesium ion stays the standard source as decided. For laying track, the owner upl
 
 Needs from the owner: approval, download of the orthophotos for the corridor (separate approval, size to be estimated first), upload under the own account, storage quota (10 GB in the free plan). ion states that uploaded data stay the user's and that the user must hold the rights.
 
-Attribution for LVermGeo data: "© GeoBasis-DE / LVermGeo ST", licence name with link, note when data were changed.
+Attribution for LVermGeo data: "© GeoBasis-DE / LVermGeo ST", licence name with link, address (URI) of the data set, note when data were changed.
 
 ## 3. Rules in the software
 
 1. Each source has `Tracing: allowed / forbidden / unknown`, with link and check date. Unknown is treated like forbidden for guidance.
 2. While a forbidden or unknown source is visible, the track tools show "Viewing only". The software does not claim to enforce the law, but it does not lead the user into a breach.
-3. When a track is saved, the asset stores which source the user names as basis (free text, optional). No automatic claim.
+3. When a track is saved, the asset stores the basis. If an image was visible while laying, source, licence and attribution are **required**, filled from the source and confirmed by the user, so that the attribution is not lost. Whether a drawn track is an adaptation of the image data is a legal question for the owner.
 4. Attribution and the Cesium ion logo are drawn in the viewport while the image is visible, including screenshots.
 5. No download button, no export, no bulk loading, no image in assets.
 6. Google tiles must not be shown together with a map of another provider. The overlay shows one source at a time.
@@ -43,7 +43,14 @@ Attribution for LVermGeo data: "© GeoBasis-DE / LVermGeo ST", licence name with
 | image data in a package or the repository | — | no |
 | token | encrypted, per user | never in the project |
 
-## 5. Open
+## 5. Sources (read on 2026-12-24)
+
+- Cesium: [terms](https://cesium.com/legal/terms-of-service/), [Google appendix](https://cesium.com/legal/terms-for-google/), [Bing appendix](https://cesium.com/legal/terms-for-bing/), [third-party terms](https://cesium.com/legal/third-party-terms/), [prices](https://cesium.com/platform/cesium-ion/pricing/), [quotas](https://cesium.com/learn/ion/optimizing-quotas/)
+- Google: [platform terms](https://cloud.google.com/maps-platform/terms), [tile policies](https://developers.google.com/maps/documentation/tile/policies)
+- LVermGeo: [conditions](https://www.lvermgeo.sachsen-anhalt.de/de/nutzungsbedingungen.html), [orthophotos](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-digitale-orthophotos.html), [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)
+- Copernicus: [Sentinel legal notice](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice)
+
+## 6. Open
 
 - Written answer for Bing and Azure if the owner wants to trace from them.
 - Accuracy statement for DOP20 of the used year.

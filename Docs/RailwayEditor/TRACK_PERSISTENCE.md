@@ -26,14 +26,14 @@ UCLASS() class RAILWAYTRACK_API URailwayTrackGeometryDefinition : public URailwa
 {
     TSoftObjectPtr<URailwayRouteDefinition> Route;            // required
     TSoftObjectPtr<URailwayTrackNetworkDefinition> Network;   // optional until Build 008
-    TArray<FRailwayAlignmentData> Alignments;                 // SegmentId unique in the route
+    TArray<FRailwayStoredAlignment> Alignments;               // { FText DisplayName; FRailwayAlignmentData Data; }
 };
 ```
 
 - Default: one asset per named line or station area. The user can move alignments between assets; IDs stay.
-- `SegmentId` is unique within a route; checked over all geometry assets of the route. New IDs are generated (`trk_` plus short GUID); the visible name is separate and needs a new field `DisplayName` in the asset, not in the schema of `FRailwayAlignmentData`.
+- `SegmentId` and element IDs are unique within a route; checked over all geometry assets of the route. New IDs are generated (`trk_` plus short GUID); the visible name is separate and is in the wrapper struct, so the schema of `FRailwayAlignmentData` does not change.
 - Element IDs are the existing GUIDs.
-- The first element has the start pose; the others are derived (`bDeriveStartPoses`). So no gap can be saved.
+- The first element has the start pose; the others are derived (`bDeriveStartPoses`). Schema 1 also allows given start poses (`bDeriveStartPoses = false`), so the validator of the asset refuses them; importing inline data converts them and reports the largest movement.
 - Values are saved as double, without rounding.
 - Size: an element is about 100 bytes. 10,000 elements are about 1 MB per undo step (estimate).
 

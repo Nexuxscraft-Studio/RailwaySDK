@@ -38,14 +38,14 @@ So slashes, case and subfolders are not the cause. A relative entry is resolved 
 
 ## 3. New path rules (ED-P09)
 
-The check stays and becomes stricter in one point (5).
+The check stays and becomes stricter in one point (6).
 
 1. Trim spaces and one pair of quotation marks. An empty row is reported as "row N is empty".
 2. A relative entry is read **relative to the data folder**.
 3. Absolute, normalised, `..` collapsed, compared by whole path parts, without case on Windows. A name such as `DGM1_other` never matches `DGM1`.
 4. The stored value is the relative path; it must pass `IsSafeRelative` as today.
-5. New: links. If the final path of the opened file (after junctions and symbolic links) is outside the final path of the root, it is refused. Drives made with `subst` and network paths are compared by final path as well.
-6. The file is opened by the **checked** path. Today the raster window checks one string and opens the original one.
+5. The file is opened by the **checked** path. Today the raster window and the vector import check one string and open the original one.
+6. New: links. One shared function opens the file, asks Windows for the final path of the **open file** (after junctions, symbolic links, `subst` and network paths), compares it with the final path of the root, and the readers use this open file. So nothing can be exchanged between check and reading. It replaces the separate checks in the raster window, vector import, corridor (single files and folder scan) and geoid files. Readers that need a file name must be changed or keep the file open without write sharing.
 
 | Case | Message |
 |---|---|
@@ -71,12 +71,12 @@ Messages show the key and the relative part. The full path appears only in the d
 |---|---|
 | Find | `.tif`, `.tiff`, `.asc`, `.xyz` for heights; `.kml`, `.kmz`, `.geojson`, `.gpx`, `.csv` for lines; subfolders included |
 | Read | size, date, SHA-256, format, CRS, bounds, spacing, NoData share, height range |
-| Reuse | unchanged size and date: no new hash; "Check again" hashes all |
+| Reuse | today every run hashes every file. Proposal: remember size and date, with "Check again" for all. This needs a new field in the manifest and can miss a file that was changed with the same size and date, so generation always hashes |
 | Duplicates | same SHA-256: used once, second named |
-| Overlap | first valid sample in list order wins (rule from 005.8); the order can be changed; a difference above 0.1 m in the overlap is a warning |
+| Overlap | first valid sample in list order wins (rule from 005.8); the order can be changed; a difference above 0.01 m in the overlap is a warning (exists) |
 | Changed or missing | affected tiles become "out of date" |
 
-Existing readers only; no new format in Build 006. Archives (`.zip`) are not opened: "Please unpack the archive first." Limits stay as they are: 256 MiB per file, 32 million samples per import.
+Existing readers only; no new format in Build 006. Archives (`.zip`) are not opened: "Please unpack the archive first." Limits stay as they are: 256 MiB per file; 32 million samples per import in the raster window; memory budget in the corridor service.
 
 Missing CRS or height system: asked once per folder and stored as assigned by the user. Provider, licence and attribution are mandatory before anything is created (GEO-D13). An `.xml` or `.meta` file beside the data is offered as text, never taken over by itself.
 
@@ -109,5 +109,5 @@ The UI shows "tiles" for data tiles only. No track tiles are introduced (ED-B07)
 
 1. The four official DGM1 files of the 005.10 test are imported by choosing one folder, without typing a key or path.
 2. All 15 path cases plus junction, symbolic link, `subst` and network path have an automated test with the expected text.
-3. A second run on unchanged files decodes no file.
+3. A second check on unchanged files decodes no file.
 4. **The owner repeats the manual 005.10 check successfully.**

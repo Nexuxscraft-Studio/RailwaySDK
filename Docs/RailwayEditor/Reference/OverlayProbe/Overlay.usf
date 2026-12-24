@@ -10,6 +10,7 @@ float2 CameraInDomainM;
 float DomainSizeM;
 float Opacity;
 uint StencilValue;
+float DepthTolerance; // relative, on device Z
 void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
 	const int2 P = int2(SvPosition.xy);
@@ -17,8 +18,9 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition :
 	const float DeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(int3(P, 0)).r;
 	const float CustomZ = SceneTexturesStruct.CustomDepthTexture.Load(int3(P, 0)).r;
 	const uint Stencil = SceneTexturesStruct.CustomStencilTexture.Load(int3(P, 0)) STENCIL_COMPONENT_SWIZZLE;
-	// Visible landscape only: stencil written by the landscape and nothing in front of it.
-	if (DeviceZ <= 0 || Stencil != StencilValue || abs(ConvertFromDeviceZ(DeviceZ) - ConvertFromDeviceZ(CustomZ)) > 0.001 * ConvertFromDeviceZ(DeviceZ)) return;
+	// Custom depth holds the landscape only, so the stencil is also set behind other objects.
+	// The comparison with the scene depth is the occlusion test and has to be tight.
+	if (DeviceZ <= 0 || Stencil != StencilValue || abs(DeviceZ - CustomZ) > DepthTolerance * DeviceZ) return;
 	const float3 T = SvPositionToTranslatedWorld(float4(SvPosition.xy, DeviceZ, 1));
 	const float2 M = float2(dot(T, RouteAxisX), dot(T, RouteAxisY)) * 0.01 + CameraInDomainM;
 	const float2 UV = M / DomainSizeM;

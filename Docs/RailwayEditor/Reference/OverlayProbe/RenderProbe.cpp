@@ -48,13 +48,14 @@ class FProbeOverlayPS : public FGlobalShader
 		SHADER_PARAMETER(float, DomainSizeM)
 		SHADER_PARAMETER(float, Opacity)
 		SHADER_PARAMETER(uint32, StencilValue)
+		SHADER_PARAMETER(float, DepthTolerance)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return IsFeatureLevelSupported(P.Platform, ERHIFeatureLevel::SM5); }
 };
 IMPLEMENT_GLOBAL_SHADER(FProbeOverlayPS, "/Probe/Overlay.usf", "MainPS", SF_Pixel);
 
-struct FOverlayState { FTransform RouteToWorld; FVector2D DomainMinM; double DomainM = 0; float Opacity = 0; FTextureRHIRef Texture; };
+struct FOverlayState { FTransform RouteToWorld; FVector2D DomainMinM; double DomainM = 0; float Opacity = 0; float Tolerance = 1e-6f; FTextureRHIRef Texture; };
 class FProbeOverlay : public FSceneViewExtensionBase
 {
 public:
@@ -84,6 +85,7 @@ public:
 		P->DomainSizeM = S.DomainM;
 		P->Opacity = S.Opacity;
 		P->StencilValue = 77;
+		P->DepthTolerance = S.Tolerance;
 		P->RenderTargets[0] = Out.GetRenderTargetBinding();
 		TShaderMapRef<FProbeOverlayPS> PS(GetGlobalShaderMap(View.GetFeatureLevel()));
 		AddDrawScreenPass(G, RDG_EVENT_NAME("ProbeOverlay"), View, FScreenPassTextureViewport(Out), FScreenPassTextureViewport(Color), PS, P);
@@ -253,10 +255,50 @@ bool FRenderProbe::RunTest(const FString&)
 	Mask(false); World->SendAllEndOfFrameUpdates(); FlushRenderingCommands();
 	Overlay->S.Opacity = 1; const auto NoMask = Shot(TEXT("4_overlay_mask_off"));
 	AddInfo(TEXT("RENDER overlay 100 % without mask, landscape change: ") + Diff(BaseB, NoMask, Ground));
-	bProxyOnly = true; const auto Before = Bytes(); Mask(true);
+	bProxyOnly = true; const auto Before = Bytes(); L->GetPackage()->SetDirtyFlag(false); Mask(true);
+	AddInfo(FString::Printf(TEXT("RENDER package dirty after proxy-only mask: %d"), L->GetPackage()->IsDirty()));
 	const auto ProxyShot = Shot(TEXT("4_overlay_proxy_mask"));
 	AddInfo(FString::Printf(TEXT("RENDER proxy-only mask changes the serialized component: %d"), Bytes() != Before));
 	Accuracy(ProxyShot, TEXT("proxy-only mask 100%"));
+	Mask(false); Overlay->S.Opacity = 0;
+	AddInfo(TEXT("RENDER mask removed and pass off vs base, landscape: ") + Diff(BaseB, Shot(TEXT("4_real_off")), Ground));
+	// Thin plate just above the ground, seen from straight above: must never be painted.
+	Mask(true);
+	{
+		const FVector2D At(12, -9); double Top = -1e9;
+		for (int32 I = -8; I <= 8; ++I) for (int32 J = -8; J <= 8; ++J)
+		{
+			FHitResult Hit; const FVector Q = Anchor.TransformPosition(FVector((At.X + I * .125) * 100, (At.Y + J * .125) * 100, 0));
+			FCollisionQueryParams QP; QP.AddIgnoredActor(Box);
+			if (World->LineTraceSingleByChannel(Hit, Q + FVector(0, 0, 5e4), Q - FVector(0, 0, 5e4), ECC_Visibility, QP)) Top = FMath::Max(Top, Hit.ImpactPoint.Z);
+		}
+		for (const double Gap : {.05, .15, .3}) for (const double Dist : {100., 300., 1000., 2000.})
+		{
+			FVector P = Anchor.TransformPosition(FVector(At.X * 100, At.Y * 100, 0)); P.Z = Top + Gap * 100 - .5;
+			Box->SetActorLocation(P); Box->SetActorScale3D(FVector(2, 2, .01));
+			C->FOVAngle = FMath::RadiansToDegrees(2 * FMath::Atan(4. / Dist)); // 8 m wide picture
+			Cap->SetActorLocationAndRotation(P + FVector(0, 0, Dist * 100), FRotator(-90, 0, 0));
+			Overlay->S.Opacity = 0; const auto B0 = Shot(TEXT("5_plate_base"));
+			Overlay->S.Opacity = 1;
+			FString Line;
+			for (const float Tol : {1e-3f, 1e-6f})
+			{
+				Overlay->S.Tolerance = Tol; const auto O = Shot(TEXT("5_plate"));
+				int32 PlateN = 0, PlateHit = 0, GroundAll = 0, GroundHit = 0;
+				for (int32 Y = 0; Y < Hh; ++Y) for (int32 X = 0; X < W; ++X)
+				{
+					const FVector2D M((X + .5 - W / 2.) * 8 / W, (Y + .5 - Hh / 2.) * 8 / W); // m from the picture centre
+					const int32 I = Y * W + X; const bool Changed = B0[I] != O[I];
+					if (M.Size() < .9) { ++PlateN; PlateHit += Changed; } else if (M.Size() > 1.7) { ++GroundAll; GroundHit += Changed; }
+				}
+				Line += FString::Printf(TEXT(" | tolerance %g: plate painted %.2f %%, ground painted %.2f %%"), Tol, 100. * PlateHit / PlateN, 100. * GroundHit / GroundAll);
+			}
+			AddInfo(FString::Printf(TEXT("RENDER plate %.2f m above ground, camera %.0f m%s"), Gap, Dist, *Line));
+		}
+		Overlay->S.Tolerance = 1e-6f;
+		Box->SetActorLocation(Anchor.TransformPosition(FVector(500, 300, 900))); Box->SetActorScale3D(FVector(8, 8, 8));
+		C->FOVAngle = 70; Cap->SetActorLocationAndRotation(Eye, Look);
+	}
 	Mask(false); bProxyOnly = false; Overlay->S.Opacity = 0;
 	auto* Decal = World->SpawnActor<ADecalActor>(Anchor.GetLocation(), FRotator(-90, 0, 0));
 	Decal->GetDecal()->DecalSize = FVector(6000, 9000, 9000); Decal->SetDecalMaterial(DecalMat); Decal->GetDecal()->SetFadeScreenSize(0);

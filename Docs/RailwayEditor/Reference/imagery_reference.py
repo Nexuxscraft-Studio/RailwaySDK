@@ -70,6 +70,17 @@ def main():
     check("IMG-01 Web Mercator vs EPSG 1024 example", math.hypot(x + 11169055.58, y - 2800000.00) < 0.02,
           f"error {math.hypot(x + 11169055.58, y - 2800000.00):.4f} m (example printed to 1 cm, input to 0.001 arcsec)")
 
+    # Direction without the route frame: 1 km along X / Y against the azimuth on the ellipsoid.
+    a_, e2 = 6378137.0, 0.00669438002290
+    w = 1 - e2 * math.sin(math.radians(51.7)) ** 2
+    M, Nn = a_ * (1 - e2) / w ** 1.5, a_ / math.sqrt(w)
+    worst = 0
+    for p, az in (((1000, 0), 33.0), ((0, 1000), 123.0)):
+        lat, lon = f.to_geo(*p, 0)[:2]
+        north, east = math.radians(lat - 51.7) * M, math.radians(lon - 11.1) * Nn * math.cos(math.radians(51.7))
+        worst = max(worst, math.hypot(north - 1000 * math.cos(math.radians(az)), east - 1000 * math.sin(math.radians(az))))
+    check("IMG-11 direction and side of the route axes", worst < 0.2, f"max {worst:.3f} m at 1 km (local radii, first order)")
+
     # 2 full chain World cm -> route -> geographic -> mercator -> tile/uv and back
     worst = 0
     for yaw, t in ((0, (0, 0, 0)), (math.radians(33.7), (2.3e6, -1.7e6, 12000.0)), (math.radians(-120), (-9e7, 4e7, 0.0))):

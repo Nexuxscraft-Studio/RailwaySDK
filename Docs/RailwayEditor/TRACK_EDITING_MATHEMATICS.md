@@ -6,6 +6,10 @@ Status: proposal, checked with [track_editing_reference.py](Reference/track_edit
 
 Element with length `L`, curvature `k0` to `k1`, split at `s`: `km = k0 + (k1 - k0) s / L`. Parts `(s, k0, km)` and `(L - s, km, k1)`. The start pose of the second part is evaluated by RailwayTrack. Checked for straight, arc and clothoid: 6e-14 m and 2e-16 rad.
 
+**Heights at a split.** On a constant grade both parts get an end point at the split height. Inside a vertical curve each part becomes its own parabola: grade point in the middle of the part, curve length = length of the part, end point with curve length 0 (checked: 1e-16 m). Because the builder compares curve ends strictly and `MaxGradeBreak` is 0, the operation chooses stations in double precision so that a curve never ends behind the next point, and always runs the builder before it reports success.
+
+**Cant at a split** is interpolated linearly; both parts get that value.
+
 Splits closer than 1 mm to an element border are refused, because they would create elements that no one can select.
 
 ## 2. Tangent to tangent
@@ -15,15 +19,17 @@ Poses `A` and `B`, deflection `d = wrap(hB - hA)`. The tangents meet in `V`. Sym
 1. Arc angle: `|d| - Ls / R`. Negative: transition too long for this angle.
 2. The curve is integrated once from the pose (0, 0, 0): end `(ex, ey, d)`.
 3. Tangent lengths: `T2 = ey / sin d`, `T1 = ex - T2 cos d`.
-4. Straights: `a = |AV| - T1`, `b = |VB| - T2`. Both must be at least 0, otherwise the radius is too large for the space.
+4. Straights: `a = |AV| - T1`, `b = |VB| - T2`. Both must be at least 0, otherwise the radius is too large for the space. A straight shorter than 1e-7 m is rounding and is left out, because the builder refuses length 0. Between 1e-7 m and 1 mm the proposal is dropped.
 
 Because step 2 uses the evaluated curve and not a series, the end meets `B` within rounding: 85 solved cases, 4e-13 m and 4e-16 rad.
 
-`d` near 0 or 180 degrees has no usable intersection: parallel ends use §3, opposite directions are refused.
+If `V` lies behind an end, the reason is "tangents meet behind an end", not the radius. Near 180 degrees `V` moves very far away; proposals with a straight above 5 km (setting) are dropped.
+
+**Exactly 0 degrees:** §3. **Exactly 180 degrees (return loop):** the lateral distance fixes the radius for a given `Ls`; it is found by bisection, and one straight takes the rest. Checked: 1e-13 m.
 
 ## 3. Parallel ends
 
-Two equal opposite curves with transitions. The lateral offset grows with the arc length, so the arc is found by bisection. Refusals: transitions alone exceed the offset; offset too large for a turn below 90 degrees. Checked: 4e-14 m.
+Two equal opposite curves with transitions. The lateral offset grows with the arc length, so the arc is found by bisection in the frame of `A`. The remaining length along the track becomes a straight. Refusals: transitions alone exceed the offset; offset too large for a turn below 90 degrees; not enough length. Checked with the full end pose and a rotated start: 6e-14 m.
 
 General position (different heading, no space for one curve): two curves with one free parameter. Solved in 006.7 by a bracketed search over the radius with the same checks; no result is accepted on iteration count alone.
 
@@ -35,13 +41,28 @@ Two ends do not define one curve. In the reference example 69 of 188 pairs of `(
 
 - Curves are computed in coordinates relative to `A`, then stored. Far from the origin this keeps the last digits.
 - The final check is always `FTrackAlignmentBuilder` plus the comparison of the end pose with `B` (1e-6 m, 1e-9 rad).
-- Rounding lengths to 1 mm breaks the joint: 0.36 mm gap and 5e-7 rad kink in the example, 360 and 480 times the limits. Rounded values must be put in **before** solving; one element stays free and takes the rest.
+- Rounding lengths to 1 mm breaks the joint: 0.36 mm gap and 5e-7 rad kink in the example, 360 and 480 times the limits. Rounded values must be put in **before** solving. A pose in the plan has three values, so **three** unknowns must stay free (for example two straights and the arc length). One free element is not enough.
 
 ## 6. Change of a value
 
 The alignment is a chain. Changing element `i` moves all later elements by one rigid motion in the plane (rotation and shift). For a fixed end, two lengths and one curvature must be solved together. If the neighbours are straight - curve - straight, §2 is used with the same tangents; otherwise the change is refused in Build 006.
 
-Heights belong to stations. After a length change the profile points and cant points behind the element move by the change of length; points inside keep their relative place. The tool shows this shift. It is reported in `FStationMap`.
+Heights and cant belong to stations. When the length changes, points behind the element move by the difference and points inside keep their relative place. Moving stations alone changes grades: 10 m rise on 1000 m is 10 ‰; with 100 m more length it is 9.09 ‰, also in front of the element. So each operation has a rule:
+
+| Operation | Heights | Cant |
+|---|---|---|
+| change length, default "keep heights" | heights stay, grades change; old and new grade are shown | values stay |
+| change length, option "keep grades" | later points move up or down | values stay |
+| append, prepend | new end point continues the last grade; the old end point is removed when the grade does not change | last value continues, 0 on a straight only when the user sets it |
+| delete at an end | new end point at the cut, as in §1 | interpolated at the cut |
+
+The first and last point must always be at 0 and at the total length, otherwise the builder reports missing coverage. A shorter tangent can make vertical curves overlap; then the edit is refused with the place.
+
+## 6a. Join and reverse
+
+**Join** needs equal gauge, reference width, pivot and cant at the joint, and equal height. Equal grade: the point at the joint is removed, and two parabolas made by a split become one again. A point with curve length 0 is never kept there: rounding gives a tiny grade break, which the exact limit 0 refuses. Different grade: the user must enter a vertical curve. In the plan, the second track gets a derived start, so it moves by the remaining gap. The largest movement along the track (gap + kink x length) is shown and must stay below 1e-5 m, otherwise the join is refused.
+
+**Reverse**, length `L`: order of elements reversed; `k0' = -k1`, `k1' = -k0`; start = old end pose with heading + 180 degrees; stations `L - s`; heights and vertical curve lengths stay; cant `h' = -h`, because left and right change; the ramp flag of an interval moves to its new first point. The low-rail pivot is not affected (it uses the amount of cant). Negative zero is stored as zero. The plan part was checked (6e-14 m, twice reversed = original); cant and profile need C++ tests against RailwayTrack in 006.7.
 
 ## 7. Vertical curve
 
@@ -49,4 +70,4 @@ Between grades `g1` and `g2` with length `L`: parabola, `z = g1 s + (g2 - g1) s�
 
 ## 8. Limits
 
-Reference checks use the same element integration for solving and checking. They prove the closing, not the element formulas; those were proven in Build 003. C++ tests in 006.7 compare with RailwayTrack directly.
+Reference checks cover the plan and simple parabolas only and use the same element integration for solving and checking. They prove the closing, not the element formulas; those were proven in Build 003. C++ tests in 006.7 compare with RailwayTrack directly.

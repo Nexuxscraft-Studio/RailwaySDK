@@ -120,7 +120,7 @@ Acceptance: all tests green with evidence. Benchmark numbers recorded as measure
 
 ## Out of scope for Build 003 (do not implement)
 
-Network topology, nodes, directed traversal and turnouts (Builds 006/007); rail/sleeper meshes (004); editor tools (005); georeferencing and CRS transforms (008); vehicle physics, wheel–rail contact and comfort metrics (009); Bloss/sinusoidal transitions and circular vertical curves (on demand, O-06/O-07); BVH/grid spatial index (only after measurement).
+Network topology, nodes, directed traversal and turnouts (now Builds 008/009); rail/sleeper meshes (004); editor tools (now 006); georeferencing and CRS transforms (now 005); vehicle physics, wheel–rail contact and comfort metrics (now 011); Bloss/sinusoidal transitions and circular vertical curves (on demand, O-06/O-07); BVH/grid spatial index (only after measurement).
 
 ## Build 003.4 review follow-up
 

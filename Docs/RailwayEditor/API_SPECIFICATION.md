@@ -41,20 +41,28 @@ The frame comes from `URailwayGeoSubsystem::GetRouteFrame` and `GetRouteToWorld`
 ## 3. Edit operations (`EditCore`, engine-free)
 
 ```cpp
-struct FAlignmentEdit { Track::FTrackAlignmentDesc Desc; Track::FTrackBuildReport Report;
-                        std::shared_ptr<const Track::FTrackAlignment> Built; std::vector<FStationMap> Map; };
+struct FStationMap { std::string FromSegment, ToSegment; double From0, From1, To0, To1; };  // To1 < To0: reversed
+struct FEditedAlignment { Track::FTrackAlignmentDesc Desc; Track::FTrackBuildReport Report;
+                          std::shared_ptr<const Track::FTrackAlignment> Built; };
+struct FAlignmentEdit { std::vector<FEditedAlignment> Results; std::vector<std::string> RemovedSegments;
+                        std::vector<FStationMap> Map; std::string Refusal; };   // 0, 1 or 2 results
+using FNewId = std::function<Track::FTrackElementId()>;                       // injected, fixed in tests
 
 FAlignmentEdit AppendElement (const Desc&, EEnd, const FHorizontalElementDesc&);
-FAlignmentEdit SplitAlignment(const Desc&, FStation, Desc& OutSecond);
+FAlignmentEdit SplitElement  (const Desc&, FStation, const FNewId&);
+FAlignmentEdit SplitAlignment(const Desc&, FStation, const FNewId&);
+FAlignmentEdit Join          (const Desc& A, EEnd, const Desc& B, EEnd);
+FAlignmentEdit Reverse       (const Desc&);
+FAlignmentEdit SetGauge      (const Desc&, const FTrackGaugeDesc&);
 FAlignmentEdit RemoveElements(const Desc&, span<const FTrackElementId>);
 FAlignmentEdit SetElementValues(const Desc&, FTrackElementId, const FElementValues&);
 std::vector<FConnection> Connect(const FEndPose& A, const FEndPose& B, const FConnectOptions&, std::vector<FConnectRefusal>&);
 ```
 
 - `Built` is set only when `FTrackAlignmentBuilder::Build` (**exists**) reports no error.
-- `FStationMap` lists old and new station intervals, so that later markers can be moved (risk K-05 of RailwayTrack).
+- `FStationMap` lists old and new station intervals with segment and direction, so that later markers can be moved (risk K-05 of RailwayTrack).
 - `RailwayTrackConversion.h` has `ToDesc` (**exists**); the reverse `FromDesc` is missing and is added in 006.7.
-- Element IDs stay when an element only changes its values. A split keeps the ID on the first part and creates a new ID for the second.
+- Element IDs stay when an element only changes its values. An element split keeps the ID on the first part and creates a new ID for the second. A track split keeps the segment ID on the first track; Join keeps the ID of the first track and reports the other as removed. Element IDs are unique in the whole route: copying an asset or joining a copy creates new ones, because the builder only checks one alignment.
 
 ## 4. Tools
 
@@ -65,17 +73,20 @@ struct FRailwayToolDescriptor
     TFunction<UInteractiveToolBuilder*(UObject* Outer)> Builder;     // or
     TFunction<TSharedRef<SWidget>(FRailwayRouteContext&)> Panel;
     TFunction<bool(const FRailwayRouteContext&, FText& WhyNot)> CanRun;
+    TSharedPtr<FUICommandInfo> Command;      // needed for UEdMode::RegisterTool and own shortcuts
 };
+struct FRailwayExtensionHandle { FName Owner; uint32 Id; };
 class IRailwayEditorExtensions   // module interface of RailwayEditor
 {
-    void RegisterArea(FName Id, FText Name, int32 Order);
-    void RegisterTool(const FRailwayToolDescriptor&);
-    void RegisterValidator(FName Id, TFunction<void(FRailwayRouteContext&, TArray<FRailwayEditorIssue>&)>);
-    void Unregister(FName Id);
+    FRailwayExtensionHandle RegisterArea(FName Owner, FName Id, FText Name, int32 Order);
+    FRailwayExtensionHandle RegisterTool(FName Owner, const FRailwayToolDescriptor&);
+    FRailwayExtensionHandle RegisterValidator(FName Owner, FName Id, TFunction<void(FRailwayRouteContext&, TArray<FRailwayEditorIssue>&)>);
+    void Unregister(FRailwayExtensionHandle); void UnregisterOwner(FName Owner);
+    FSimpleMulticastDelegate OnChanged;
 };
 ```
 
-RailwayMarkers, Turnouts and later modules add their editor parts here. An area without tools is hidden. A disabled tool shows its `WhyNot` text.
+RailwayMarkers, Turnouts and later modules add their editor parts here. An area without tools is hidden. A disabled tool shows its `WhyNot` text. Registration works at any time; an open mode rebuilds its toolbar. A module calls `UnregisterOwner` in `ShutdownModule`; a running tool of this owner is cancelled first, so no function of an unloaded module stays.
 
 ## 5. Services used
 
@@ -86,8 +97,9 @@ RailwayMarkers, Turnouts and later modules add their editor parts here. An area 
 | Tiles, coverage, estimate, generation | `FRailwayTerrainCorridorService` (**exists**) |
 | CRS search and origin check | `SuggestCrs`, `ListCrs`, `ValidateOrigin` (new in RailwayGeoImport, 006.3) |
 | Index a folder without a manifest | `ProbeElevationFolder` (new in RailwayGeoEditor, 006.4) |
+| Plan, coverage and estimate without assets and level | `FRailwayTerrainPreflight` (new in RailwayGeoEditor, 006.4) |
 | Height at one point from source files | `SampleSourceHeight` (new, 006.4) |
-| Data root for a folder | `FRailwayDataRoots::FindOrAdd(Folder, Consent)` (moved out of the corridor window, 006.4) |
+| Data root for a folder | `FRailwayDataRoots::FindOrAdd(Folder, Consent)` (moved out of the corridor window, 006.3) |
 | Level and anchor | `FRailwayLevelService::CreateOrOpen`, `PlaceAnchor` (new in RailwayEditor, 006.3) |
 
 ## 6. Imagery

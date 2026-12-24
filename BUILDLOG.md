@@ -620,7 +620,7 @@ Specification in [Docs/RailwayEditor](Docs/RailwayEditor/ARCHITECTURE.md): 25 do
 reference material and review record. New binding build order in ROADMAP (006
 RailwayEditor, 007 RailwayMap, 008 Network), references in ARCHITECTURE, README and the
 module documents updated.
-Checks that ran: two Python references (18 checks PASS); a probe module on UE 5.9.0
+Checks that ran: two Python references (23 checks PASS); a probe module on UE 5.9.0
 (outside the repository) for the imagery overlay and the path check. The overlay works on
 a native Landscape independent of its material; switched off, the image is identical.
 Decals do not meet the requirement. The 005.10 import messages are explained: an empty

@@ -15,7 +15,9 @@ Status: specification for 006.3 (pages A–C, G, H) and 006.4–006.6 (pages D�
 | G Summary | confirmation | full list of assets, files and costs in time and memory | no |
 | H Create | — | progress, cancel, result | — |
 
-Order in the UI: a reference file can be chosen before the origin, so "From KML start" can fill page B.
+Order in the UI: the reference file and the elevation folder can be chosen before the origin ("From KML start", "DGM1 at this point"). If the folder comes later, page B is marked "height not confirmed" and Create stays off until it is, because the origin is locked afterwards.
+
+Without a reference line there is no corridor. Then page D offers a rectangle around the origin only as a later extension; in Build 006 terrain needs a reference line.
 
 ## 2. Four different points
 
@@ -47,9 +49,9 @@ Each page saves to `Saved/RailwayEditor/Drafts/<guid>.json` (per user, ignored b
 
 | Step | Action | Existing service | If it fails |
 |---|---|---|---|
-| 1 | check everything again, reserve names | validators | nothing was written |
-| 2 | import reference | `CreateGeoSource` | that step removes its own package |
-| 3 | Geo, Terrain, Route assets | `CreateRouteSet` (atomic) | rolled back by the service |
+| 1 | save or cancel unsaved levels, check everything again, reserve names | validators | nothing was written |
+| 2 | Geo, Terrain, Route assets | `CreateRouteSet` (atomic) | rolled back by the service |
+| 3 | import reference; it needs the saved Geo asset | `CreateGeoSource` | that step removes its own package |
 | 4 | corridor manifest | `CreateManifest` | delete the new manifest |
 | 5 | create or open the level | level service (new) | a new empty level is removed; an existing one is not saved |
 | 6 | place `ARailwayRouteAnchor`, save | anchor class exists | remove the actor |
@@ -57,13 +59,13 @@ Each page saves to `Saved/RailwayEditor/Drafts/<guid>.json` (per user, ignored b
 | 8 | generate Landscape in batches | corridor service | finished batches stay, resume |
 | 9 | open the workspace | — | message only |
 
-A **journal** beside the draft records each finished step with the created package names and their hashes. After an error, a cancel or a crash the wizard offers:
+A **journal** beside the draft records **before** each step what will be created (step, package names, actor packages) and after it the hashes. Every later save by the wizard's own services (for example the manifest after each batch) updates the hash. So after a crash between writing and noting, the files are known and can be taken over or removed, including `.tmp` files. After an error, a cancel or a crash the wizard offers:
 
 - **Continue** from the first unfinished step.
-- **Undo creation**: lists the files of steps 2–6 and removes those whose hash still matches the journal. Changed files stay and are named. The user confirms the list. An existing level loses only the anchor that the wizard added.
+- **Undo creation**: lists the files of steps 2–6 and removes those whose hash still matches the journal. Changed files stay and are named. The user confirms the list. Before removal the level is closed and references are released. An existing level loses only the anchor that the wizard added, and its runtime grid setting returns to the noted old value if nobody changed it since.
 - **Keep** what exists and close.
 
-Generated Landscape blocks are removed only by an explicit second question, because generation can take long. Before step 5 all unsaved levels must be saved or the user cancels.
+Generated Landscape blocks are removed only by an explicit second question, because generation can take long.
 
 ## 6. Undo
 
@@ -75,7 +77,7 @@ Generated Landscape blocks are removed only by an explicit second question, beca
 
 ## 7. Estimate on page G
 
-Uses `FRailwayTerrainCorridorService::Estimate`: tiles, vertices, batches, peak memory, seconds. Measured reference from 005.8: 1.25 s per tile, about 60 MiB editor memory growth per tile. The page compares with free disk and physical memory and warns at 80 %.
+The existing `Plan`, `Analyze` and `Estimate` need an anchor in the level, a route and a manifest, which do not exist yet on pages D and G. So a **new preflight function without assets and level** is needed (`FRailwayTerrainPreflight`, 006.4) that uses the same internal calculation. It returns tiles, coverage, vertices, batches, peak memory, seconds. Measured reference from 005.8: 1.25 s per tile, about 60 MiB editor memory growth per tile. The page compares with free disk and physical memory and warns at 80 %.
 
 ## 8. Acceptance (006.3, extended in 006.4–006.6)
 

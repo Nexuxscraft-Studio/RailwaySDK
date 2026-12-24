@@ -17,7 +17,7 @@ Rings are proposed. A virtual texture stays an option if rings are too coarse fr
 
 Six textures of 2048 x 2048, first ring 0.25 m per pixel, each next ring twice as coarse. The last ring covers 16.4 km, more than the 6 km corridor. Memory: 96 MiB as RGBA8 or 12 MiB as BC1. Quality "High" adds a ring with 0.125 m.
 
-- Ring centre follows the point where the view hits the ground, snapped to 64 pixels. Texture addressing wraps, so only new stripes are filled.
+- Ring centre is near the camera, moved in view direction by at most a quarter of the ring width, snapped to 64 pixels. Following the point where the view hits the ground would leave the foreground coarse in flat views, and there is no such point at the horizon. Texture addressing wraps, so only new stripes are filled.
 - The shader uses the finest ring that contains valid data and blends to the next over 10 % of the width.
 - A pixel without data in any ring shows the Landscape.
 - Several viewports share one set of rings; the active viewport leads.
@@ -26,7 +26,7 @@ Six textures of 2048 x 2048, first ring 0.25 m per pixel, each next ring twice a
 
 1. **Plan** (game thread, at most every 100 ms): needed stripes -> source tiles, sorted by ring, distance and view direction.
 2. **Request**: at most 8 at the same time, same key only once, cancel when the tile is no longer needed for 1 s.
-3. **Decode** (worker): JPEG, PNG through `ImageWrapper` or by the adapter; limits 4096 x 4096 and 32 MiB per tile.
+3. **Decode** (worker): JPEG, PNG through `ImageWrapper` or by the adapter; limits 1024 x 1024 pixels and 8 MiB file per tile. The decoded size (4 MiB) is reserved in the budget **before** decoding; without space the request waits.
 4. **Resample** (worker, CPU first): exact transform at 64 m grid nodes, bilinear in between. GPU compute is an optimisation if the CPU misses the target.
 5. **Upload** (render thread): at most 2 ms per frame.
 

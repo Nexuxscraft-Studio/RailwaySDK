@@ -7,7 +7,7 @@ Status: proposal (ED-P01, ED-P02). No module has been created in Build 006.1.
 | Module | Type, loading phase | Content |
 |---|---|---|
 | `RailwayEditor` | Editor, Default | workspace, wizard, Railway Mode, tools, edit operations, validation center |
-| `RailwayEditorImagery` | Editor, PostConfigInit | provider interface, reprojection, tile scheduler, overlay renderer. A separate module because global shaders must be registered before the default phase, and because a consumer may leave it out |
+| `RailwayEditorImagery` | Editor, PostConfigInit | provider interface, reprojection, tile scheduler, overlay renderer. A separate module because global shaders must be registered before the default phase, and because a consumer may leave it out. It registers its panel through the extension interface of RailwayEditor, so RailwayEditor does not know it. The shader part must not need RailwayEditor at load time |
 | `RailwayCesiumImagery` in the separate plugin `RailwayCesium` | Editor, Default | adapter for Cesium ion. The only place with Cesium code |
 
 Edit operations live in the engine-free folder `RailwayEditor/Public/EditCore`. They may move into RailwayTrack when Build 008 or 009 needs them at runtime; that is a separate decision.
@@ -16,7 +16,7 @@ Edit operations live in the engine-free folder `RailwayEditor/Public/EditCore`. 
 
 ```mermaid
 flowchart LR
-    RE[RailwayEditor] --> REI[RailwayEditorImagery]
+    REI[RailwayEditorImagery] --> RE[RailwayEditor]
     RE --> GE[RailwayGeoEditor]
     RE --> RRE[RailwayRenderingEditor]
     RE --> RR[RailwayRendering]
@@ -49,7 +49,7 @@ The `RailwaySDK.uplugin` must not list `RailwayCesium` or Cesium, not even as op
 
 ## 4. Engine modules needed
 
-`UnrealEd`, `EditorFramework`, `EditorSubsystem`, `InteractiveToolsFramework`, `ToolMenus`, `Slate`, `SlateCore`, `PropertyEditor`, `LevelEditor`, `WorkspaceMenuStructure`, `DesktopPlatform`; for imagery `RenderCore`, `RHI`, `Renderer`, `Landscape`, `HTTP`, `ImageWrapper`. A probe module with `UEdMode`, an interactive tool with hover and click behaviour, a scene view extension and a global shader compiled and linked on UE 5.9 (measured). `EditorInteractiveToolsFramework` is not part of `Source/Editor` in 5.9 and is not needed.
+`UnrealEd`, `EditorFramework`, `EditorSubsystem`, `InteractiveToolsFramework`, `ToolMenus`, `Slate`, `SlateCore`, `PropertyEditor`, `LevelEditor`, `WorkspaceMenuStructure`, `DesktopPlatform`; for imagery `RenderCore`, `RHI`, `Renderer`, `Landscape`, `HTTP`, `ImageWrapper`. A probe module with `UEdMode`, an interactive tool with hover and click behaviour, a scene view extension and a global shader compiled and linked on UE 5.9 (measured). `EditorInteractiveToolsFramework` is experimental in 5.9 and is not needed.
 
 ## 5. Shipping
 

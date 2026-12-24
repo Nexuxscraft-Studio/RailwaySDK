@@ -12,7 +12,7 @@ In scope for Build 003:
 - Chaining of elements, continuity validation, station/distance queries, frame and rail evaluation, and point projection.
 - Unreal serialization structs, conversion to Unreal space and debug visualization.
 
-Out of scope (later builds; interfaces only keep room for them): network topology and directed traversal (008), turnouts and crossings (009), track editor (006), rail/sleeper rendering (004), georeferenced imports (005 RailwayGeo), vehicle physics (009). No HSB-specific values and no real-railway parameter defaults.
+Out of scope (later builds; interfaces only keep room for them): network topology and directed traversal (008), turnouts and crossings (009), track editor (006), rail/sleeper rendering (004), georeferenced imports (005 RailwayGeo), vehicle physics (011). No HSB-specific values and no real-railway parameter defaults.
 
 ## 2. Decision register
 

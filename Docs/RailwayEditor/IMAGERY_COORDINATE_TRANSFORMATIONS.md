@@ -34,6 +34,7 @@ So the source image is resampled into the route frame with exact transforms on a
 | Web Mercator position in 32-bit float | up to 0.15 m wrong, not allowed in shaders |
 | route metres relative to a ring origin in 32-bit float | 0.0002 m |
 | round trip world -> tile pixel -> world, three anchors, up to 20 km | 3e-9 m |
+| direction: 1 km along X and along Y against azimuth 33 and 123 degrees, computed from the radii of the ellipsoid without the route frame | 0.11 m at 1 km (first-order comparison), so sign and side of the rotation are right |
 | moved and rotated anchor | no difference |
 | shared tile border from both sides | no gap |
 
@@ -43,6 +44,8 @@ CPU: double. GPU: camera-relative or ring-relative float.
 
 German data use ETRS89, web imagery usually WGS 84. Both differ by the movement of the European plate, estimated at about 0.9 m in 2026 (2.5 cm per year since 1989; estimate, not measured). Providers rarely state the exact realisation. Rules:
 
+- In Build 006 no shift is applied: ETRS89 coordinates are used as WGS 84 coordinates (null transformation). This is for display only and accepts about 1 m. `ICrsTransformer` refuses this pair unless the accuracy is accepted explicitly; the overlay does that and names it in Details.
+- A fictional route has no geographic position. Imagery is off with this reason.
 - The difference is shown as part of the position uncertainty.
 - An own orthophoto in ETRS89 that is uploaded to ion is converted by ion; whether a datum shift is applied is unknown and must be tested with control points.
 - The user can enter an offset (east, north, at most 5 m) per source. It is stored with the user's imagery settings, shown in the panel, and never applied to track or terrain.
@@ -76,7 +79,7 @@ Buildings and trees in ordinary aerial images lean away from the image centre; o
 ## 7. Reference tests for 006.6
 
 1. EPSG example for method 1024 (done here: 0.005 m, the example is printed to 0.01 m).
-2. C++ against the Python values at 20 points, at most 1e-6 m.
+2. C++ against the Python values at 20 points, at most 1e-6 m, and the full chain against PROJ values at 5 points (round trips alone would not find a wrong sign).
 3. Test image with a coded position: rendered pixel against CPU reference (method of the probe), at most 0.10 m.
 4. Anchor at zero, moved by 100 km, rotated: same result.
 5. Points on tile borders and level changes.
