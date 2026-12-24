@@ -4,7 +4,20 @@ Status: specification. Path rules 1–5 and the messages: small fix before 006.2
 
 ## 1. Owner test of Build 005.10
 
-The manual check is **not passed**. It stays open until the real import has worked in the UI.
+**Passed on 2026-12-24:** the owner imported a KML and the four official DGM1 tiles in the UI and generated terrain near Gernrode with it. The reference line was synthetic. Reopening the level and the test track were not reported.
+
+It took several attempts. The wizard (006.3, 006.4) has to remove these obstacles:
+
+| Obstacle | Required |
+|---|---|
+| `DefinitionId is required` | suggest an ID from the file name |
+| height datum missing, five fields to fill in by hand | preset "DHHN2016 (EPSG:7837)"; suggest it when the provider's `.meta` file names it |
+| the same folder added three times without a notice | refuse or merge duplicates |
+| 3000 m by default, but only four tiles present: 56 tiles planned, most without data | say which width the present files cover |
+| `Incomplete or unsafe Provenance` | name the missing field and the date format; preset for LVermGeo ST |
+| only incomplete tiles are listed in the report | say which tiles are complete |
+
+The analysis below describes the state before the import fix (ED-O16).
 
 | # | Problem | Cause in the code | Solution |
 |---|---|---|---|
@@ -111,4 +124,4 @@ The UI shows "tiles" for data tiles only. No track tiles are introduced (ED-B07)
 1. The four official DGM1 files of the 005.10 test are imported by choosing one folder, without typing a key or path.
 2. All 15 path cases, a file picked with the "…" button, too wide data folders, plus junction, symbolic link, `subst` and network path have an automated test with the expected text.
 3. A second check on unchanged files decodes no file.
-4. **The owner repeats the manual 005.10 check successfully.**
+4. **The owner repeats the manual 005.10 check successfully.** (import and terrain: done on 2026-12-24)

@@ -1,8 +1,8 @@
 # Schnellanleitung: kleines Testgebiet mit echten DGM-Daten
 
 Von der Route bis zum Testgleis auf echtem Gelände (Build 005.10). Die Schritte
-wurden als automatisierte Editor-Tests ausgeführt, **nicht** von Hand geprüft.
-**Status: manuelle Prüfung durch den Projektinhaber ausstehend.**
+wurden als automatisierte Editor-Tests ausgeführt.
+**Status: Import und Geländeerzeugung (Schritte 1 bis 8) am 24.12.2026 vom Projektinhaber von Hand geprüft. Erneutes Öffnen und Testgleis stehen aus.**
 Ausführliche Regeln: [TERRAIN_STREAMING_QUICKSTART](TERRAIN_STREAMING_QUICKSTART.md).
 
 ## Vorbereitung
@@ -75,6 +75,9 @@ Aufgefüllt wird nichts: Unter einem Gleis über einer Senke bleibt ein Spalt.
 | Beobachtung | Ursache |
 |---|---|
 | Alles rot | falscher Data Root oder Daten einer anderen Gegend |
+| `Missing or conflicting CRS` | unter *Elevation data > Source Sets > Index [0] > Vertical Crs* alle fünf Felder setzen: `EPSG`, `7837`, `Vertical`, `Normal`, `Assigned by User` |
+| `Incomplete or unsafe Provenance` | im selben Eintrag unter *Provenance* fehlt ein Pflichtfeld, oder ein Datum ist nicht `JJJJ-MM-TT` |
+| Dateien erscheinen mehrfach | Ordner mehrfach hinzugefügt: überzählige *Source Sets* löschen |
 | `No data root is selected` | Feld *Data Root* ist leer: Schlüssel eintragen, zum Beispiel `DGM1` |
 | `The file entry is empty` | leere Zeile in der Dateiliste: Datei wählen oder Zeile löschen |
 | `'...' is outside data root` | Datei liegt in einem anderen Ordner als der Data Root |

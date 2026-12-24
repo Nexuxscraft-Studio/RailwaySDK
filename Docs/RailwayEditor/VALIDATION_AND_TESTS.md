@@ -57,7 +57,7 @@ Build with `-DisableAdaptiveUnity` before a commit. Without it, Unreal compiles 
 | overlay in the real editor viewport, temporal upscaling, streaming proxies, Nanite, several viewports, GPU time | gates of 006.6 |
 | real imagery position with control points | no approved imagery |
 | junction, symbolic link, `subst`, network path | part of 006.3 |
-| the owner's manual import | open since 005.10; the exact input that caused the second message is unknown |
+| the owner's manual import | passed on 2026-12-24 after the import fix, see [GEODATA_WORKFLOW](GEODATA_WORKFLOW.md) |
 
 ## 4. Acceptance of Build 006 (006.10)
 
