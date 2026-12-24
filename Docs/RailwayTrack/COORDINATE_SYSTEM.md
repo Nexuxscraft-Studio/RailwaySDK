@@ -58,10 +58,10 @@ Headings are stored normalized to (−π, π] per element start (D-03). Differen
 | API family | Parameter | Reason |
 |---|---|---|
 | All `Evaluate*`, `FindElementAtStation`, projection results, markers, profile/cant definitions | station s | Stable under profile edits; matches design data |
-| Vehicle odometry, running distance, energy/work integrals (Build 009) | track distance d, or station with `ds/dt = v·cos θ` | Physical path length |
+| Vehicle odometry, running distance, energy/work integrals (Build 011) | track distance d, or station with `ds/dt = v·cos θ` | Physical path length |
 | Rail mesh lengths (rendering) | sampled 3D length of each rail curve | Rails are offset curves; neither s nor d equals a rail length in curves |
 
-Recommendation for Build 009 (not decided here): vehicles carry their position as a station and integrate `ds/dt = ±v·cos θ(s)` (+ Forward, − Reverse), where v ≥ 0 is the speed along the **reference line** P(s) (§7.3). This avoids an inverse per step. `DistanceToStation` is provided for odometers and tests.
+Recommendation for Build 011 (not decided here): vehicles carry their position as a station and integrate `ds/dt = ±v·cos θ(s)` (+ Forward, − Reverse), where v ≥ 0 is the speed along the **reference line** P(s) (§7.3). This avoids an inverse per step. `DistanceToStation` is provided for odometers and tests.
 
 ## 6. Track frame K(s) — D-07
 
@@ -117,7 +117,7 @@ Here `P(s) = (x(s), y(s), z(s))` is the reference-line point. For `LowRail` the 
 dC/ds = √(1+g²)·T + Δ'·U0 + Δ·dU0/ds,   Δ' = sgn(h)·h'/2,   dU0/ds = −θ'·T − κ·sinθ·Rh
 ```
 
-Along a cant ramp, C therefore climbs about |h'|/2 more than P. For a 1:400 ramp that is ~1.25 ‰ (synthetic example). C also shifts slightly along T, so the station of C is not exactly s. Whether physics uses P or C for grade resistance is a Build 009 decision. Under `Centerline`, C = P and the question does not arise. At h = 0 with nonzero h', Δ' is one-sided (C kinks).
+Along a cant ramp, C therefore climbs about |h'|/2 more than P. For a 1:400 ramp that is ~1.25 ‰ (synthetic example). C also shifts slightly along T, so the station of C is not exactly s. Whether physics uses P or C for grade resistance is a Build 011 decision. Under `Centerline`, C = P and the question does not arise. At h = 0 with nonzero h', Δ' is one-sided (C kinks).
 
 Rails are placed at ±e/2 along the **canted** R axis, so their plan offset from the centreline is (e/2)cos φ, not e/2. At φ = 0.1 rad the difference is 0.5 % of e/2. This follows from rigid rotation of the cross-section and is intentional.
 

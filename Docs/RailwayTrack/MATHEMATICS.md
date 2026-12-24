@@ -182,7 +182,7 @@ Not supported as native elements: the cubic parabola (y = x³/(6RL), not arc-len
 | Grade force component | uses sin θ = g/√(1+g²), not g |
 | Rail plan length rate (rail at signed plan offset y, + right) | ds_rail/ds = √((1 − κ·y)² + (dy/ds)²), with y = ±(e/2)·cos φ. For constant cant: 1 − κ·y |
 
-`EvaluateCurvature` returns the plan curvature per metre of station (κ). The other rows are consumer formulas for Build 009 (curving, cant deficiency, rolling-radius difference). They are documented here so the geometry layer and physics use the same definitions. They are not separate queries in Build 003.
+`EvaluateCurvature` returns the plan curvature per metre of station (κ). The other rows are consumer formulas for Build 011 (curving, cant deficiency, rolling-radius difference). They are documented here so the geometry layer and physics use the same definitions. They are not separate queries in Build 003.
 
 ## 6. Vertical profile
 
@@ -261,7 +261,7 @@ Bloss ramp (later):  h = h_j + Δh(3v² − 2v³),   h' = Δh·6v(1 − v)/Δs
 
 Cant is C0 by construction, so a cant step is impossible in the data model. The cant gradient may jump at ramp ends (linear ramps). That is permitted, and a configurable rule can limit it. Coincidence of cant ramps with horizontal transition curves is a validation rule (§8), not a structural constraint, because real track sometimes deviates.
 
-Time rate of cant for a vehicle at speed v: `dh/dt = h'(s)·v·cos θ`. This is a consumer formula for Build 009/comfort checks.
+Time rate of cant for a vehicle at speed v: `dh/dt = h'(s)·v·cos θ`. This is a consumer formula for Build 011/comfort checks.
 
 ## 8. Track frame and rails
 
