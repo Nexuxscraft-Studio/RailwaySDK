@@ -664,3 +664,11 @@ Follow-up 2026-12-24, fix/editor-unity-build: 006.2 did not compile in a clean c
 The build evidence above missed it, because Unreal compiles files with uncommitted changes
 one by one. Reproduced with `-DisableAdaptiveUnity`, constant renamed, Development Editor built
 with that option, `Railway.Editor` 6/6 NullRHI and the workspace test with D3D12.
+
+## Build 005.10 — manual import check by the owner (passed)
+
+2026-12-24, on f2c3e50. The owner imported a synthetic KML line and the four official DGM1 tiles in
+the editor UI and generated terrain near Gernrode. Evidence: screenshot sent by the owner and the
+vector import in the editor log. Not covered: reopening the level, test track, a real route KML.
+Usability findings for 006.3 and 006.4 are in [GEODATA_WORKFLOW](Docs/RailwayEditor/GEODATA_WORKFLOW.md).
+Earlier entries that call this check open describe the state at their time.
