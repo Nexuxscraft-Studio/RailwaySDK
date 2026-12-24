@@ -2,7 +2,9 @@
 #include "Editor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
+#include "Landscape.h"
 #include "RailwayDefinitions.h"
 #include "RailwayEditorExtensions.h"
 #include "RailwayEditorSettings.h"
@@ -119,6 +121,9 @@ void URailwayEditorSubsystem::ReadContext(URailwayRouteDefinition& Route)
 	if (UWorld* World = GEditor->GetEditorWorldContext().World())
 		for (TActorIterator<ARailwayRouteAnchor> It(World); It; ++It)
 			if (It->Route.ToSoftObjectPath() == FSoftObjectPath(&Route)) Next.Anchors.Add(*It);
+	if (UWorld* World = GEditor->GetEditorWorldContext().World(); World && !Route.DefinitionId.IsNone())
+		for (TActorIterator<ALandscape> It(World); It; ++It)
+			if (const auto* Block = It->FindComponentByClass<URailwayGeoTerrainBlockComponent>(); Block && Block->RouteDefinitionId == Route.DefinitionId) ++Next.TerrainBlocks;
 	// The world keeps a copy of the origin; without this, positions stay at the old values. Validate reports the reason of a refusal.
 	FText Ignored;
 	if (auto* Anchor = Next.Anchor()) Anchor->RegisterRoute(Ignored);
@@ -181,7 +186,7 @@ void URailwayEditorSubsystem::OnMapChange(uint32 Flags)
 
 void URailwayEditorSubsystem::OnActor(AActor* Actor)
 {
-	if (Cast<ARailwayRouteAnchor>(Actor)) RefreshSoon();
+	if (Actor && (Actor->IsA<ARailwayRouteAnchor>() || Actor->IsA<ALandscape>())) RefreshSoon();
 }
 
 void URailwayEditorSubsystem::OnLevel(ULevel*, UWorld* World)

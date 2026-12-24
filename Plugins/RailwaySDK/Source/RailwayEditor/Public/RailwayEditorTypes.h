@@ -48,6 +48,7 @@ struct FRailwayRouteContext
 	TWeakObjectPtr<URailwayGeoDefinition> Geo;
 	TWeakObjectPtr<URailwayTerrainDefinition> Terrain;
 	TArray<TWeakObjectPtr<ARailwayRouteAnchor>> Anchors; // of this route in the current level
+	int32 TerrainBlocks = 0; // generated Landscapes of this route in the current level, also with unloaded proxies
 
 	ARailwayRouteAnchor* Anchor() const { return Anchors.Num() == 1 ? Anchors[0].Get() : nullptr; }
 };

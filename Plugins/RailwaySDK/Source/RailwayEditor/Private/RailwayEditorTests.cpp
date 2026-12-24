@@ -10,7 +10,9 @@
 #include "Framework/Commands/InputBindingManager.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Docking/TabManager.h"
+#include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
+#include "Landscape.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "InteractiveToolManager.h"
@@ -276,9 +278,43 @@ bool FRailwayEditorUpdateTest::RunTest(const FString&)
 	});
 	Step([this, Editor] { TestTrue(TEXT("Deleted anchor is noticed"), HasIssue(TEXT("Level.NoAnchor"))); TestTrue(TEXT("Undo"), GEditor->UndoTransaction()); });
 	Step([this, Editor] { TestNotNull(TEXT("Undo is noticed"), Editor->Context()->Anchor()); TestTrue(TEXT("Redo"), GEditor->RedoTransaction()); });
-	Step([this, Test, Editor]
+	// Landscapes from the corridor service count as terrain, those of another route do not.
+	const auto Block = MakeShared<TWeakObjectPtr<ALandscape>>();
+	const auto AddBlock = [Test](FName Route)
+	{
+		auto* Landscape = Test->World->SpawnActor<ALandscape>();
+		Landscape->SetLandscapeGuid(FGuid::NewGuid());
+		auto* Record = NewObject<URailwayGeoTerrainBlockComponent>(Landscape);
+		Record->RouteDefinitionId = Route;
+		Landscape->AddInstanceComponent(Record);
+		Record->RegisterComponent();
+		return Landscape;
+	};
+	const auto TerrainStatus = [Test, Editor]
+	{
+		const auto Row = RailwayRouteOutline::Find(Editor->Outline(), {RailwaySelection::Terrain, Test->Terrain->GetPathName()});
+		return Row ? Row->Status.ToString() : FString();
+	};
+	Step([this, Editor, AddBlock]
 	{
 		TestTrue(TEXT("Redo is noticed"), HasIssue(TEXT("Level.NoAnchor")));
+		AddBlock(TEXT("RailwayOtherRoute"));
+	});
+	Step([this, Test, Block, AddBlock]
+	{
+		TestTrue(TEXT("Terrain of another route does not count"), HasIssue(TEXT("Terrain.Empty")));
+		*Block = AddBlock(Test->Route->DefinitionId);
+	});
+	Step([this, Test, Block, TerrainStatus]
+	{
+		TestFalse(TEXT("Generated landscape is noticed"), HasIssue(TEXT("Terrain.Empty")));
+		TestEqual(TEXT("Generated landscape in the outliner"), TerrainStatus(), FString(TEXT("1 landscape block")));
+		Test->World->EditorDestroyActor(Block->Get(), true);
+	});
+	Step([this, Test, Editor, TerrainStatus]
+	{
+		TestTrue(TEXT("Deleted landscape is noticed"), HasIssue(TEXT("Terrain.Empty")));
+		TestEqual(TEXT("No terrain in the outliner"), TerrainStatus(), FString(TEXT("no terrain in this level yet")));
 		Test->Terrain->RuntimeData = TSoftObjectPtr<URailwayTerrainDataAsset>(FSoftObjectPath(TEXT("/Game/RailwayMissing/Data.Data")));
 		Test->Terrain->Sources.AddDefaulted_GetRef().Source = TSoftObjectPtr<URailwayGeoSourceDefinition>(FSoftObjectPath(TEXT("/Game/RailwayMissing/Source.Source")));
 		Test->Terrain->Corridor.CentrelineSource = TEXT("RailwayMissingLine");

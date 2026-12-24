@@ -34,7 +34,7 @@ V4–V7 ran in a throwaway project outside the repository. Its source files and 
 |---|---|
 | `Railway.Editor.Extensions` | registration rules, order, hidden areas, removal by owner |
 | `Railway.Editor.Context` | open and close, missing, double and scaled anchor, wrong value, selection, search, position text, route of a level |
-| `Railway.Editor.AutomaticUpdate` | the workspace notices a new anchor, a changed origin, delete, undo, redo and missing assets by itself |
+| `Railway.Editor.AutomaticUpdate` | the workspace notices a new anchor, a changed origin, delete, undo, redo, missing assets and generated Landscapes by itself |
 | `Railway.Editor.Mode` | selection and F key, tool start, blocked tool, owner removed, change to Landscape Mode and back, used keys |
 | `Railway.Editor.PlayInEditor` | read-only during the game (simulate), editable afterwards |
 | `Railway.Editor.Workspace` | panels open and docked in the main window, readable outliner; `-RailwayEditorScreenshot=<file>` saves a picture |

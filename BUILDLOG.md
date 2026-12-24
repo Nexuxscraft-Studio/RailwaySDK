@@ -672,3 +672,10 @@ the editor UI and generated terrain near Gernrode. Evidence: screenshot sent by 
 vector import in the editor log. Not covered: reopening the level, test track, a real route KML.
 Usability findings for 006.3 and 006.4 are in [GEODATA_WORKFLOW](Docs/RailwayEditor/GEODATA_WORKFLOW.md).
 Earlier entries that call this check open describe the state at their time.
+
+Follow-up 2026-12-24, fix/editor-terrain-status: the workspace of 006.2 showed "no terrain data yet"
+although the corridor service had generated Landscapes (found by the owner). It only read the
+terrain data asset. It now also counts the Landscapes that carry the ID of the open route, and
+notices new and deleted ones. Development Editor built with `-DisableAdaptiveUnity`,
+`Railway.Editor` 6/6 NullRHI (test extended). A copy of the owner's level shows 4 landscape blocks
+and no issue. NOT RUN: Win64 Shipping (editor module only).
