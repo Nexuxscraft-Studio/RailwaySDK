@@ -619,7 +619,7 @@ Preferences > Plugins > Railway Geo Data, not Project Settings. Three guides, tw
 error messages and two comments corrected. Development Editor built, `Railway.Geo`
 25/25 NullRHI. Found by the owner in the manual editor check, which is still pending.
 
-## Build 006.1 — RailwayEditor architecture (specification, approved in principle, merge pending)
+## Build 006.1 — RailwayEditor architecture (specification, approved in principle, merged)
 
 2026-12-24, feature/build006-01-editor-architecture on c623604. Documentation and
 throwaway probes only; no SDK code, asset or project setting changed.
@@ -641,3 +641,20 @@ Owner decisions 2026-12-24: layout, module split, order, geometry asset, track a
 through Cesium ion (subject to the licence check), cesium-native test after 006.2 and a
 separate import fix are approved in principle. New binding decisions on no-code routes and
 PhysikGraph (Build 011/012) are documented in ARCHITECTURE, not implemented.
+
+## Build 006.2 — RailwayEditor workspace (implemented, review and merge by the owner pending)
+
+2026-12-24, feature/build006-02-editor-workspace on d43a34b. New editor module `RailwayEditor`:
+Railway Mode with toolbar, Route Outliner, Route Properties, Height Profile (still empty),
+Route Validation, route context, extension points for areas, tools and validators, user settings.
+Not included: wizard, track tools, imagery, task queue.
+Checks that ran: Development Editor and Win64 Shipping built (the module is not part of the game
+target), automation 100/100 NullRHI (Editor 6, Geo 26, Track 38, Rendering 14, Definitions 11,
+Core 5), `Railway.Editor.Workspace` also with D3D12 and a picture of the real editor window.
+Railway Mode and Landscape Mode replace each other without conflict; key conflicts for the later
+track tools are listed. Independent QA review, all findings fixed.
+NOT RUN: work by hand in the editor, several viewports, sublevels with the anchor, packaged run.
+Known: tests that write assets can fail when several editors use the same project folder.
+See [quickstart](Docs/RailwayEditor/WORKSPACE_QUICKSTART.md),
+[tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md) and
+[review](Docs/RailwayEditor/REVIEWS/BUILD006_02_REVIEW.md).

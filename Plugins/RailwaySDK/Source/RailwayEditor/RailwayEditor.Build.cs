@@ -1,0 +1,16 @@
+using UnrealBuildTool;
+
+// Workspace for route development. No runtime module depends on it and it never depends on RailwayMap or Cesium.
+public class RailwayEditor : ModuleRules
+{
+	public RailwayEditor(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "EditorSubsystem", "Slate", "SlateCore" });
+		PrivateDependencyModuleNames.AddRange(new[] {
+			"RailwayDefinitions", "RailwayGeo", "UnrealEd", "EditorFramework", "InteractiveToolsFramework", "ToolMenus",
+			"PropertyEditor", "LevelEditor", "WorkspaceMenuStructure", "ContentBrowser", "AssetRegistry", "DeveloperSettings",
+			"InputCore", "ImageCore", "RHI"
+		});
+	}
+}

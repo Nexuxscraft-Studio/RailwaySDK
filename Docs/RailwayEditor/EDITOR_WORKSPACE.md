@@ -1,6 +1,6 @@
 # RailwayEditor — workspace and framework
 
-Status: proposal (ED-P06). Implementation 006.2.
+Status: base implemented in 006.2 ([quickstart](WORKSPACE_QUICKSTART.md)); areas and tools follow in the sub-builds of §3.
 
 ## 1. Engine building blocks
 
@@ -23,7 +23,7 @@ Read in the UE 5.9 source; items marked M were compiled and linked in the probe.
 
 ## 2. Layout
 
-"Railway > Open workspace" activates the mode and opens the tabs in the level editor layout of [UI_DESIGN §2](UI_DESIGN.md). Tabs are normal dock tabs: the user can move or close them and Unreal stores the layout. "Reset layout" restores the default. The Asset Browser is the Content Browser with a Railway filter, not a copy.
+"Railway > Open workspace" activates the mode and opens the tabs in the level editor layout of [UI_DESIGN §2](UI_DESIGN.md). Tabs are normal dock tabs: the user can move or close them and Unreal stores the layout. "Show panels" brings closed panels back at their last place. There is no own "Reset layout", because the engine gives a module no way to reset only its tabs; Window > Load Layout resets the whole editor. The Route Outliner gets its own column next to the viewport, since the left column of a saved layout can be too narrow to read (found with a real layout in 006.2). Height Profile and Validation share one tab stack at the bottom. The Asset Browser is the Content Browser with a Railway filter, not a copy.
 
 ## 3. Areas and tools
 
@@ -64,7 +64,19 @@ Only active in Railway Mode, registered as `FUICommandInfo`, so the user can cha
 | I | imagery on or off |
 | Del | delete selection |
 
-Conflicts with engine defaults are tested in 006.2.
+No shortcut is registered yet, because there are no track tools before 006.7. Conflicts with the engine defaults, read from the running editor in 006.2 (test `Railway.Editor.Mode`):
+
+| Key | Used by the engine for | Consequence |
+|---|---|---|
+| 1, 2, 3 | jump to camera bookmark | conflict, decide in 006.7 |
+| X | hold to switch snapping | conflict, decide in 006.7 |
+| Tab | context menu in the viewport | conflict, decide in 006.7 |
+| Del | delete actors | must delete the railway selection only if one exists |
+| Esc | unselect all | a running tool has to take it first |
+| F | frame selected actors | solved: frames the route only if a part of it and no actor is selected |
+| C, I, Enter | free | — |
+
+Which command list wins while a tool runs was not measured.
 
 ## 6. Validation center
 
@@ -75,4 +87,4 @@ One list with severity, text, place and two actions, "Go to" and "Fix" where an 
 - No route open: tabs show "Open or create a route".
 - Level without anchor, or two anchors with the same route: tools are off with the reason.
 - PIE: read-only.
-- A failing extension is caught, named in the log and disabled for the session.
+- A wrong registration (missing name, used ID, nothing to run) is refused and named in the log. A crash inside an extension cannot be caught, because Unreal modules are built without C++ exceptions.

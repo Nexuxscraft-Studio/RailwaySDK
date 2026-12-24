@@ -28,6 +28,23 @@ Real tokens and paid services are never part of a test; a local fake server is u
 
 V4–V7 ran in a throwaway project outside the repository. Its source files and log lines are in [Reference/OverlayProbe](Reference/OverlayProbe/README.md).
 
+## 2a. Build 006.2
+
+| Test | Content |
+|---|---|
+| `Railway.Editor.Extensions` | registration rules, order, hidden areas, removal by owner |
+| `Railway.Editor.Context` | open and close, missing, double and scaled anchor, wrong value, selection, search, position text, route of a level |
+| `Railway.Editor.AutomaticUpdate` | the workspace notices a new anchor, a changed origin, delete, undo, redo and missing assets by itself |
+| `Railway.Editor.Mode` | selection and F key, tool start, blocked tool, owner removed, change to Landscape Mode and back, used keys |
+| `Railway.Editor.PlayInEditor` | read-only during the game (simulate), editable afterwards |
+| `Railway.Editor.Workspace` | panels open and docked in the main window, readable outliner; `-RailwayEditorScreenshot=<file>` saves a picture |
+
+`Railway.Editor.Workspace` checks the width only with real rendering (`-RenderOffscreen`), because widgets have no size with NullRHI.
+
+NOT RUN in 006.2: real mouse clicks and dialogs by hand, deleting an open route asset, adding and removing a sublevel with the anchor, change between several viewports, read-only details panel during the game, scaled display.
+
+Run tests that write assets (`Railway.Geo.*`) without other editors on the same project folder. In one parallel run `Railway.Geo.PublishRollback` failed because a file was locked (Windows error 32); alone it passed 4 of 4 times. The parallel editors are the likely cause, this is not proven.
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |
