@@ -77,8 +77,15 @@ FRailwayOutlineNodePtr RailwayRouteOutline::Build(const FRailwayRouteContext& Co
 	if (auto* Terrain = Context.Terrain.Get())
 	{
 		const auto* Data = Terrain->RuntimeData.LoadSynchronous();
-		const FText Status = !Data && !Terrain->RuntimeData.IsNull() ? LOCTEXT("TerrainMissing", "terrain data, asset not found") : !Data ? LOCTEXT("TerrainEmpty", "no terrain data yet")
-			: FText::Format(LOCTEXT("TerrainTiles", "{0} {0}|plural(one=tile,other=tiles)"), Data->Records.Num());
+		// Terrain is either Landscape in the level (corridor) or a data asset of the terrain definition, or both.
+		FText Status = !Terrain->RuntimeData.IsNull() && !Data ? LOCTEXT("TerrainMissing", "terrain data, asset not found")
+			: Data ? FText::Format(LOCTEXT("TerrainTiles", "{0} {0}|plural(one=tile,other=tiles)"), Data->Records.Num()) : FText();
+		if (Context.TerrainBlocks > 0)
+		{
+			const FText Blocks = FText::Format(LOCTEXT("TerrainBlocks", "{0} landscape {0}|plural(one=block,other=blocks)"), Context.TerrainBlocks);
+			Status = Status.IsEmpty() ? Blocks : FText::Format(LOCTEXT("TerrainBoth", "{0}, {1}"), Status, Blocks);
+		}
+		if (Status.IsEmpty()) Status = LOCTEXT("TerrainEmpty", "no terrain in this level yet");
 		const auto Node = Add(*Root, RailwaySelection::Terrain, Terrain->GetPathName(), LOCTEXT("TerrainRow", "Terrain"), Status, TEXT("LevelEditor.LandscapeMode"), Terrain);
 		for (const auto& Use : Terrain->Sources)
 		{
@@ -208,8 +215,8 @@ void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<F
 
 	if (const auto* Terrain = Context.Terrain.Get())
 	{
-		if (Terrain->RuntimeData.IsNull())
-			Report(Info, TEXT("Terrain.Empty"), LOCTEXT("TerrainEmptyWhat", "The route has no terrain data yet."),
+		if (Terrain->RuntimeData.IsNull() && Context.TerrainBlocks == 0)
+			Report(Info, TEXT("Terrain.Empty"), LOCTEXT("TerrainEmptyWhat", "The route has no terrain in this level yet."),
 				LOCTEXT("TerrainEmptyFix", "Use Tools > Railway > Terrain Corridor."), Terrain);
 	}
 	else if (Route->Terrain.IsNull())
