@@ -16,8 +16,8 @@ The order below was set by the owner in the Build 006.1 brief (2026-12-24) and i
 | 008 | Network & TrackRules | planned | Topology, directed traversal, segment rules | Connectivity, rule interval and persistence tests |
 | 009 | RailwayTurnouts | planned | First validated procedural turnout and traversal paths (needs 008) | Both paths traversable, switch state and mesh checks |
 | 010 | RailwayMarkers | planned | Track ranges, stations, platforms, stops | To be defined in 010.1 |
-| 011 | RailwayPhysics | planned | Fixed-step longitudinal dynamics, resistance, grade, traction and braking | Analytic/reference tests, stable integration |
-| 012 | RailwayVehicle | planned | Vehicle composition, basic test vehicle on synthetic metre-gauge track | Drive, brake, traverse and reproduce recorded tests |
+| 011 | RailwayPhysics | planned | Fixed-step longitudinal dynamics, resistance, grade, traction and braking in the native C++ core; **PhysikGraph**, the visual vehicle physics system (specification and implementation) | Analytic/reference tests, stable integration; a graph gives the same result as the same model built in C++ |
+| 012 | RailwayVehicle | planned | Vehicle composition with Blueprints, data assets and PhysikGraph; Blueprint API; basic test vehicle on synthetic metre-gauge track, built without C++ | Drive, brake, traverse and reproduce recorded tests |
 | 013 | RailwayControls | planned | Switches, levers, interlocks and state mapping | To be defined in 013.1 |
 | 014 | RailwayInput | planned | Enhanced Input integration | To be defined in 014.1 |
 | 015 | RailwayAudio | planned | State-driven MetaSounds, rail joints, squeal, brakes | To be defined in 015.1 |
@@ -36,7 +36,16 @@ The order below was set by the owner in the Build 006.1 brief (2026-12-24) and i
 | Editor memory growth of about 60 MiB per generated tile (005.8) | open, planned in 006.5 |
 | 50/100 km corridor with track; real overlaps and NoData | NOT RUN |
 | Baked World Partition track chunks (RR-O07), Nanite and HLOD | deferred |
-| Saved container for track geometry (RailwayTrack O-01) | proposal in 006.1, needs approval (ED-O03) |
+| Saved container for track geometry (RailwayTrack O-01) | approved in principle (ED-O03), built in 006.7 |
+
+### Next steps (owner, 2026-12-24)
+
+1. Build 006.1 is approved in principle; the draft pull request waits for the merge by the owner.
+2. The import messages and path reading of 005.10 are fixed in an own small pull request (ED-O16). Afterwards the owner repeats the manual import test.
+3. After the merge: Build 006.2.
+4. After 006.2: compile test of cesium-native (ED-O18).
+
+Routes are developed without code; vehicles with Blueprints, data assets and PhysikGraph ([owner decisions](ARCHITECTURE.md#owner-decisions-on-authoring-2026-12-24)).
 
 ### Earlier numbering
 

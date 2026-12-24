@@ -1,6 +1,6 @@
 # RailwayEditor — imagery licences
 
-Status: technical reading of public terms on 2026-12-24. **This is not legal advice.** Terms change; the owner decides (ED-O09).
+Status: technical reading of public terms on 2026-12-24. **This is not legal advice.** Terms change; the owner approved official DOP20 through Cesium ion **subject to the licence check** (ED-O09). The check has two parts: the terms of the exact data set and year, and the ion terms for the plan that is used. It is not done yet.
 
 ## 1. The critical question
 

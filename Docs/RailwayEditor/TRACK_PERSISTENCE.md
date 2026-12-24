@@ -1,6 +1,6 @@
 # RailwayEditor — ownership and saving of track geometry
 
-Status: proposal for owner approval (ED-O03, ED-O04). No schema was changed.
+Status: own geometry asset and own track actor approved in principle (ED-O03, ED-O04, 2026-12-24). Fields are fixed in 006.7. No schema was changed.
 
 ## 1. Today
 

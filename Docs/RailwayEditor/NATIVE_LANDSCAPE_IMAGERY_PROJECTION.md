@@ -81,19 +81,19 @@ Images and source: [Reference/OverlayProbe](Reference/OverlayProbe/README.md).
 
 ## 7. Gates at the start of 006.6
 
-Not tested in 006.1. Each needs a result before the full implementation:
+Not tested in 006.1. Each needs a result before the full implementation. Gates 1, 3 and 4 and the Cesium compile test are required by the owner (ED-B16):
 
 1. Real editor viewport with temporal anti-aliasing at 100 % and 50 % screen percentage, moving camera. Includes objects of 0.05, 0.15 and 0.30 m height at 0.1 to 2 km, seen flat and from above.
 2. Editor lines, gizmo and selection outline stay visible above the image.
 3. World Partition: proxies load and unload, mask follows within one frame.
-4. Landscape with Nanite, and with visibility holes. Nanite Landscape uses its own component; if it fails, the overlay reports "not supported".
+4. Landscape with Nanite, and with visibility holes. Nanite Landscape uses its own component; if it fails, the overlay reports "not supported" and the owner decides.
 5. More than one viewport; high-resolution screenshot.
 6. GPU time at 2560 x 1440 for all masked components of a loaded corridor ([PERFORMANCE_STRATEGY](PERFORMANCE_STRATEGY.md)).
 7. Save all while the overlay is on: no changed Landscape package.
 8. Materials with masks, world position offset and pixel depth offset; LOD changes of the Landscape.
 9. Time for changing `r.CustomDepth` in a large level, and restoring the old value.
 
-If gate 1 or 3 fails and cannot be solved with public interfaces, work stops and the owner gets the alternatives. The requirement is not changed on our own.
+If gate 1, 3 or 4 fails and cannot be solved with public interfaces, work stops and the owner gets the alternatives. The requirement is not changed on our own.
 
 ## 8. Runtime
 

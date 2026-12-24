@@ -1,6 +1,6 @@
 # RailwayEditor — modules and dependencies
 
-Status: proposal (ED-P01, ED-P02). No module has been created in Build 006.1.
+Status: module split approved in principle (ED-O05); name of the Cesium plugin open (ED-O06). No module has been created in Build 006.1.
 
 ## 1. New modules
 

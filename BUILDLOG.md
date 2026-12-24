@@ -612,7 +612,7 @@ Preferences > Plugins > Railway Geo Data, not Project Settings. Three guides, tw
 error messages and two comments corrected. Development Editor built, `Railway.Geo`
 25/25 NullRHI. Found by the owner in the manual editor check, which is still pending.
 
-## Build 006.1 — RailwayEditor architecture (specification, awaiting owner review)
+## Build 006.1 — RailwayEditor architecture (specification, approved in principle, merge pending)
 
 2026-12-24, feature/build006-01-editor-architecture on c623604. Documentation and
 throwaway probes only; no SDK code, asset or project setting changed.
@@ -629,3 +629,8 @@ NOT RUN: SDK build and automation (no code changed), anything with Cesium (no re
 UE 5.9; compile test is the first step of 006.6), overlay in the real editor viewport,
 with streaming proxies and Nanite. The owner's manual import of 005.10 is **not passed**
 and stays open. Proposed: GO WITH CONDITIONS for 006.2.
+
+Owner decisions 2026-12-24: layout, module split, order, geometry asset, track actor, DOP20
+through Cesium ion (subject to the licence check), cesium-native test after 006.2 and a
+separate import fix are approved in principle. New binding decisions on no-code routes and
+PhysikGraph (Build 011/012) are documented in ARCHITECTURE, not implemented.

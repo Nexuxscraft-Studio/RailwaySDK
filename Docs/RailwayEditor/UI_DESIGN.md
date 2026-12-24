@@ -1,6 +1,6 @@
 # RailwayEditor — UI design
 
-Status: wireframes for owner approval (ED-O01). The final look is decided in 006.2 with a real screenshot. Labels are shown in English like the rest of the SDK; all texts use `LOCTEXT`, so German can follow.
+Status: layout approved in principle (ED-O01). The final look is decided in 006.2 with a real screenshot. Labels are shown in English like the rest of the SDK; all texts use `LOCTEXT`, so German can follow.
 
 ## 1. Principles
 

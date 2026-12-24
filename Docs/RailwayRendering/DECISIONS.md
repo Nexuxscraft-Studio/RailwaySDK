@@ -268,7 +268,7 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 | RR-O01 | Licensed source for real rail profiles, sleepers and fasteners for the HSB reference (1,000 mm) | synthetic assets only | owner / data | before HSB content, not Build 004 |
 | RR-O05 | Nanite boundary preservation of separately baked chunks | baked mode uses classic LODs | spike | 004.9 |
 | RR-O06 | Walkable trackbed collision required in Build 004? | off by default, implemented as option in 004.8 | owner | 004.8 |
-| RR-O07 | Track geometry asset (RailwayTrack O-01) for baked chunks | deferred to Build 006 (ED-O03, before 006.7) | owner | Build 006 |
+| RR-O07 | Track geometry asset (RailwayTrack O-01) for baked chunks | own asset approved in principle (ED-O03), built in 006.7; baked chunks stay deferred | owner | Build 006 |
 | RR-O08 | Optional RailwayTrack read-only gauge/pivot accessor | not needed (RR-D13); mesh rails infer the pivot from public data (CUSTOM_RAIL_MESH_DEFORMATION §5.2), an accessor would simplify it. RailwayPhysics/Vehicle must not use the RailwayRendering helpers; they need host data or this accessor | owner / RailwayTrack | before Build 011 |
 | RR-O09 | `FMeshDescription` population off the game thread safe in UE 5.9 | game thread | spike | 004.4 |
 | RR-O10 | Tram/street track with groove rails and road surfaces in Build 004? | excluded; format leaves room | owner | after Build 004 |

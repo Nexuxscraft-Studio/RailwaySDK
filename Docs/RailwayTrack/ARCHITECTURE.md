@@ -248,7 +248,7 @@ No lookup tables, SIMD or caches beyond the clothoid knots are planned until a m
 | ID | Question | Recommendation |
 |---|---|---|
 | O-01 | Container for serialized geometry: new `URailwayTrackGeometryDefinition` asset type (needs a DefaultGame.ini entry) vs extending `URailwayTrackNetworkDefinition` | New asset type in RailwayTrack |
-| | O-01 update 2026-12-24: proposal with comparison in [TRACK_PERSISTENCE](../RailwayEditor/TRACK_PERSISTENCE.md), owner decision ED-O03 | pending |
+| | O-01 update 2026-12-24: proposal with comparison in [TRACK_PERSISTENCE](../RailwayEditor/TRACK_PERSISTENCE.md), ED-O03 | approved in principle; schema in 006.7 |
 | O-02 | Adopt D-01 (core frame = existing route-local frame) | Adopt |
 | O-03 | Add vector math to RailwayCore later or keep it in RailwayTrack | Keep in RailwayTrack until a second module needs it |
 | O-04 | Which cant pivot applies to the first test content and later to real routes | `Centerline` for synthetic tests; real routes need sourced data |

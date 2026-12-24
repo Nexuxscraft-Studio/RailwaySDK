@@ -1,6 +1,6 @@
 # RailwayEditor — implementation roadmap
 
-Status: proposal (ED-O15). Each sub-build: own branch, draft PR, tests, review, owner approval.
+Status: order approved in principle (ED-O15, 2026-12-24). Each sub-build: own branch, draft PR, tests, review, owner approval.
 
 ## 1. Sub-builds
 
@@ -44,8 +44,8 @@ RailwayMap, network and rules, turnouts, stations, markers, physics, vehicles, B
 |---|---|
 | 006.2 | input of Railway Mode conflicts with Landscape Mode or selection in a way that cannot be solved |
 | 006.4 | the official DGM1 files cannot be imported by choosing the folder |
-| 006.6 | spike variants A and C fail, or overlay gate 1 or 3 fails |
+| 006.6 | spike variants A and C fail, or overlay gate 1, 3 or 4 fails; then the owner decides |
 | 006.7 | saved data are not bitwise equal after reload |
 | 006.9 | conformance changes track data or is not repeatable |
 
-**006.2: GO WITH CONDITIONS** — approval of layout, module split and order (ED-O01, O05, O15) and an answer on the import fix (ED-O16). The open points of 006.6 do not block it.
+**006.2: the conditions are met** (ED-O01, O05, O15, O16 answered on 2026-12-24). It starts after approval and merge of 006.1. The open points of 006.6 do not block it.

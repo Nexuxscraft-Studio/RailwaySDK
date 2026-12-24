@@ -1,6 +1,6 @@
 # RailwayEditor — architecture
 
-Status: Build 006.1 specification, waiting for owner approval. Nothing described here is implemented unless the text says "exists".
+Status: Build 006.1 specification. Layout, module split, order, geometry asset and track actor were approved in principle on 2026-12-24; open questions are in [DECISIONS](DECISIONS.md). Nothing described here is implemented unless the text says "exists".
 
 RailwayEditor is the authoring application for routes inside Unreal Editor. It connects existing services into guided workflows. It does not own geometry, terrain, coordinates or rendering.
 
@@ -89,7 +89,8 @@ Four layers, each usable without the one above:
 3. Long work runs in steps that can be cancelled between units; finished units stay valid.
 4. UE splines may draw a preview, but are never read back.
 5. Nothing visual that belongs only to the editor (overlay, previews, helper lines) is saved or cooked.
-6. Every message names what is wrong, where, and what to do next.
+6. No step of route development needs C++ or Blueprints (ED-B15). An extension may be written in C++, but no workflow may require it.
+7. Every message names what is wrong, where, and what to do next.
 
 ## 6. Main risks
 
