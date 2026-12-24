@@ -60,5 +60,22 @@
 | 9 | M | no rule for ETRS89 / WGS 84 | fixed |
 | 10 | M | licence duties, missing sources | fixed: addresses added, source required |
 | 11, 12 | L | values and states differ from the code | fixed |
-| – | | round trips do not find a wrong heading sign | reference IMG-11 added; PROJ comparison in 006.6 |
+| – | | round trips do not find a wrong heading sign | reference IMG-12 added; PROJ comparison in 006.6 |
 
+## 5. QA (railway-qa), on commit 8da66b8
+
+Verdict: GO WITH CONDITIONS for 006.2 is justified.
+
+| # | | Finding | Disposition |
+|---|---|---|---|
+| 1 | H | new rule for relative paths could refuse files from the file dialog | fixed: dialog result becomes absolute; both readings are checked; test case added |
+| 2 | H | very wide data folders would make the check useless | fixed: refused, always confirmed |
+| 3 | M | basis of drawing without field and interface | fixed: field in the proposed asset, neutral interface |
+| 4 | M | old arrow in the diagram, no wizard page registration | fixed |
+| 5, 6 | M | conditions and owner decisions incomplete | fixed: ED-O18 to O20, roadmap aligned |
+| 7 | M | path work without clear sub-build | fixed |
+| 8 | M | largest change on the cube not reported | fixed |
+| 9 | M | probe evidence incomplete | mode source and log lines added |
+| 10–12 | L | double check number, old map number, different messages | fixed |
+
+The fixes after this review were checked by the lead only.

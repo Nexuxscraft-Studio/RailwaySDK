@@ -33,7 +33,7 @@
 | ED-P06 | Railway Mode (`UEdMode`) plus dockable tabs, one saved layout | native behaviour | [EDITOR_WORKSPACE](EDITOR_WORKSPACE.md) |
 | ED-P07 | Edit operations are pure functions without UObjects | testable, usable for undo and preview | [API](API_SPECIFICATION.md) |
 | ED-P08 | Wizard writes a draft and a journal; creation can resume | long steps cannot be one transaction | [WIZARD](ROUTE_CREATION_WIZARD.md) |
-| ED-P09 | Data roots are created automatically when a folder is chosen; relative entries are read against the root; every refusal names its cause | owner test 005.10 | [GEODATA](GEODATA_WORKFLOW.md) |
+| ED-P09 | Choosing a folder creates the data root after one confirmation, too wide folders are refused; relative entries are read against the root first; every refusal names its cause | owner test 005.10 | [GEODATA](GEODATA_WORKFLOW.md) |
 | ED-P10 | One transaction per finished user action; generation is outside Undo | existing rule of RailwayGeoEditor | [UNDO](UNDO_REDO_AND_TRANSACTIONS.md) |
 | ED-P11 | Token is encrypted per Windows user and stored outside the project | not commit-able, not in assets | [CESIUM_INTEGRATION](CESIUM_INTEGRATION.md) |
 
@@ -43,7 +43,7 @@
 |---|---|---|---|---|
 | ED-O01 | Workspace design | wireframes in UI_DESIGN as shown / changes | approve the layout, review the look in 006.2 with a real screenshot | 006.2 |
 | ED-O02 | How track is placed | A chain of elements with mouse and numbers; B only connect two tangents; C trace a line and fit | A as main tool, B as "Connect" tool, C later | 006.7 |
-| ED-O03 | Owner of saved geometry | A new asset `URailwayTrackGeometryDefinition` in RailwayTrack; B inside the network definition; C in level actors | **A**, several alignments per asset, several assets per route | before 006.7 |
+| ED-O03 | Owner of saved geometry | A new asset `URailwayTrackGeometryDefinition` in RailwayTrack; B inside the network definition; C in level actors | **A**, several alignments per asset, several assets per route, with a field for the basis of the drawing (source, licence, attribution) | before 006.7 |
 | ED-O04 | Runtime host that shows an alignment asset | new `ARailwayTrackActor` in RailwayRendering / extend the preview actor | new actor, preview actor stays a test tool | before 006.7 |
 | ED-O05 | Module split | ED-P01 | approve | 006.2 |
 | ED-O06 | Cesium split and name | plugin `RailwayCesium` / `RailwayGeoCesium` / module in RailwaySDK | separate plugin `RailwayCesium` | 006.6 |
@@ -57,6 +57,9 @@
 | ED-O14 | Embankment form | in the Landscape layer / as mesh of the trackbed | Landscape layer, limited by the 1 m grid; mesh only for walls and later builds | 006.9 |
 | ED-O15 | Scope and order 006.2–006.10 | brief order / changes in IMPLEMENTATION_ROADMAP | brief order with two early spikes and the path fix first | 006.2 |
 | ED-O16 | Fix the confusing import messages now | small separate fix / wait for 006.3 | separate fix, the manual 005.10 check depends on it | now |
+| ED-O18 | Download and local build of cesium-native for the spike (open source, Apache-2.0, with vcpkg packages) | approve / no spike before 006.6 | approve after 006.2; size is stated before the download | after 006.2 |
+| ED-O19 | Imagery uses ETRS89 coordinates as WGS 84, about 1 m uncertainty | accept for display / ask for each source | accept once per source, shown in the panel; never for track or terrain | 006.6 |
+| ED-O20 | Is a track drawn from an image an adaptation of the image data? | legal advice of the owner | clarify before a route is published; attribution is stored in any case | before publishing |
 | ED-O17 | Gauge of a visual definition | new field in the asset (schema change) / no check | new optional field | 006.9 |
 
 ## 4. Effects on earlier decisions

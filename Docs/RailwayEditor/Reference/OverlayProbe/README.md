@@ -6,13 +6,15 @@ Throwaway editor module. It is **not** part of the SDK and is not compiled by it
 |---|---|
 | `RenderProbe.cpp`, `Overlay.usf` | Landscape in code, overlay pass, mask, decal comparison, CPU reference by line trace |
 | `PathProbe.cpp` | copy of the path check of `FGeoVectorImportService::MakeRelative` with 15 inputs; DPAPI round trip |
+| `ProbeMode.h`, `ProbeMode.cpp`, `OverlayProbe.cpp` | `UEdMode` and interactive tool (compile check), module start |
+| `results.txt` | all log lines of the last runs, local folders replaced |
 | `0_base.png` | original, also the image with the overlay switched off (file identical) |
 | `1_overlay_50.png` | overlay 50 %, coded test pattern, 8 m cells |
 | `3_decal_materialA.png` | decal for comparison: also colours the cube |
 
 ## Repeat
 
-1. New C++ project with one editor module `OverlayProbe`, loading phase `PostConfigInit`. Copy the two `.cpp` files, put `Overlay.usf` into `<Project>/Shaders`, and map that folder to `/Probe` in `StartupModule` with `AddShaderSourceDirectoryMapping`.
+1. New C++ project with one editor module `OverlayProbe`, loading phase `PostConfigInit`. Copy the `.cpp` and `.h` files, put `Overlay.usf` into `<Project>/Shaders`, and map that folder to `/Probe` in `StartupModule` with `AddShaderSourceDirectoryMapping`.
 2. Modules: Core, CoreUObject, Engine, UnrealEd, RenderCore, RHI, Renderer, Projects, Landscape, LandscapeEditor, InputCore, ImageCore, EditorSubsystem; library `crypt32.lib`.
 3. `DefaultEngine.ini`: Substrate on, `r.CustomDepth=3`, D3D12 with SM6.
 4. `UnrealEditor-Cmd <Project> -ExecCmds="Automation RunTests Probe; Quit" -unattended -RenderOffscreen -log`
@@ -45,6 +47,6 @@ RENDER decal on material A, landscape: mean 99.564 max(sum rgb) 457 /255
 RENDER decal on the box above ground: mean 42.868 max(sum rgb) 379 /255
 ```
 
-Four of twelve plate lines are shown; with 1e-06 all twelve give 0.00 % and 100.00 %. The script file is the second version, with the tight depth comparison (review finding).
+Four of twelve plate lines are shown here, all are in `results.txt`; with 1e-06 all twelve give 0.00 % and 100.00 %. The script file is the second version, with the tight depth comparison (review finding).
 
 The position code repeats every 8 m, so errors above 4 m would appear smaller. The second code (coarse cell) repeats every 64 m along each axis and agrees on 99.995 % of the pixels.

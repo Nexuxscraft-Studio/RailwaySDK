@@ -336,3 +336,5 @@ have uncommitted changes in the owner's checkout, so they were left alone.
 
 Both are accepted by the owner and do not block Build 006 (RailwayMap), which can
 be developed independently.
+
+> Note 2026-12-24: the owner has since set Build 006 to RailwayEditor and Build 007 to RailwayMap.

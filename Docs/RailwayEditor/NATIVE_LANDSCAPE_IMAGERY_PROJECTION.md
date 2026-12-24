@@ -63,7 +63,7 @@ Conditions: image from a **scene capture**, no anti-aliasing, no global illumina
 | opacity 0 against original; mask removed and pass off against original | **0 of 255 on every Landscape pixel**, both |
 | flat plate 0.05, 0.15 and 0.30 m above the ground, camera 100 to 2000 m above | tolerance 0.1 %: plate **fully painted from 1000 m**, partly from 300 m. Tolerance 1e-6: plate never painted, ground 100 % painted |
 | opacity 50 % | mean of both images, at most 1 of 255 difference |
-| cube in front of the ground | mean 0.018 of 255 |
+| cube in front of the ground | mean 0.018 of 255; single pixels change strongly (largest sum of the three channels 258). Cause not examined |
 | Landscape material reference | unchanged |
 
 Images and source: [Reference/OverlayProbe](Reference/OverlayProbe/README.md).

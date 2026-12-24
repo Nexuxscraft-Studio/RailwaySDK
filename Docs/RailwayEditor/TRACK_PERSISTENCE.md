@@ -26,6 +26,7 @@ UCLASS() class RAILWAYTRACK_API URailwayTrackGeometryDefinition : public URailwa
 {
     TSoftObjectPtr<URailwayRouteDefinition> Route;            // required
     TSoftObjectPtr<URailwayTrackNetworkDefinition> Network;   // optional until Build 008
+    TArray<FRailwayDrawingBasis> Basis;                       // source, licence, attribution, date; may be empty
     TArray<FRailwayStoredAlignment> Alignments;               // { FText DisplayName; FRailwayAlignmentData Data; }
 };
 ```

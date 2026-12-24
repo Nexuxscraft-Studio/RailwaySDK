@@ -79,7 +79,7 @@ def main():
         lat, lon = f.to_geo(*p, 0)[:2]
         north, east = math.radians(lat - 51.7) * M, math.radians(lon - 11.1) * Nn * math.cos(math.radians(51.7))
         worst = max(worst, math.hypot(north - 1000 * math.cos(math.radians(az)), east - 1000 * math.sin(math.radians(az))))
-    check("IMG-11 direction and side of the route axes", worst < 0.2, f"max {worst:.3f} m at 1 km (local radii, first order)")
+    check("IMG-12 direction and side of the route axes", worst < 0.2, f"max {worst:.3f} m at 1 km (local radii, first order)")
 
     # 2 full chain World cm -> route -> geographic -> mercator -> tile/uv and back
     worst = 0

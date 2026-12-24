@@ -27,7 +27,7 @@ Attribution for LVermGeo data: "© GeoBasis-DE / LVermGeo ST", licence name with
 
 1. Each source has `Tracing: allowed / forbidden / unknown`, with link and check date. Unknown is treated like forbidden for guidance.
 2. While a forbidden or unknown source is visible, the track tools show "Viewing only". The software does not claim to enforce the law, but it does not lead the user into a breach.
-3. When a track is saved, the asset stores the basis. If an image was visible while laying, source, licence and attribution are **required**, filled from the source and confirmed by the user, so that the attribution is not lost. Whether a drawn track is an adaptation of the image data is a legal question for the owner.
+3. When a track is saved, the asset stores the basis. If an image was visible while laying, source, licence and attribution are **required**, filled from the source and confirmed by the user, so that the attribution is not lost. Whether a drawn track is an adaptation of the image data is a legal question for the owner (ED-O20). Field: [TRACK_PERSISTENCE §3](TRACK_PERSISTENCE.md). The track tools learn about a visible image through the neutral interface `IRailwayReferenceSource` of RailwayEditor, not through the imagery module.
 4. Attribution and the Cesium ion logo are drawn in the viewport while the image is visible, including screenshots.
 5. No download button, no export, no bulk loading, no image in assets.
 6. Google tiles must not be shown together with a map of another provider. The overlay shows one source at a time.

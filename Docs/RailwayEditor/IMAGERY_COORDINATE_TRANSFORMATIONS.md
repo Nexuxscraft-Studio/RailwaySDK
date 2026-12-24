@@ -44,7 +44,7 @@ CPU: double. GPU: camera-relative or ring-relative float.
 
 German data use ETRS89, web imagery usually WGS 84. Both differ by the movement of the European plate, estimated at about 0.9 m in 2026 (2.5 cm per year since 1989; estimate, not measured). Providers rarely state the exact realisation. Rules:
 
-- In Build 006 no shift is applied: ETRS89 coordinates are used as WGS 84 coordinates (null transformation). This is for display only and accepts about 1 m. `ICrsTransformer` refuses this pair unless the accuracy is accepted explicitly; the overlay does that and names it in Details.
+- In Build 006 no shift is applied: ETRS89 coordinates are used as WGS 84 coordinates (null transformation). This is for display only and accepts about 1 m. `ICrsTransformer` refuses this pair unless the accuracy is accepted explicitly; the user accepts it once per source (ED-O19), never the overlay by itself.
 - A fictional route has no geographic position. Imagery is off with this reason.
 - The difference is shown as part of the position uncertainty.
 - An own orthophoto in ETRS89 that is uploaded to ion is converted by ion; whether a datum shift is applied is unknown and must be tested with control points.

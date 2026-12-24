@@ -81,12 +81,14 @@ class IRailwayEditorExtensions   // module interface of RailwayEditor
     FRailwayExtensionHandle RegisterArea(FName Owner, FName Id, FText Name, int32 Order);
     FRailwayExtensionHandle RegisterTool(FName Owner, const FRailwayToolDescriptor&);
     FRailwayExtensionHandle RegisterValidator(FName Owner, FName Id, TFunction<void(FRailwayRouteContext&, TArray<FRailwayEditorIssue>&)>);
+    FRailwayExtensionHandle RegisterWizardPage(FName Owner, const FRailwayWizardPage&);   // page F comes from the imagery module
+    FRailwayExtensionHandle RegisterReferenceSource(FName Owner, TSharedRef<IRailwayReferenceSource>);
     void Unregister(FRailwayExtensionHandle); void UnregisterOwner(FName Owner);
     FSimpleMulticastDelegate OnChanged;
 };
 ```
 
-RailwayMarkers, Turnouts and later modules add their editor parts here. An area without tools is hidden. A disabled tool shows its `WhyNot` text. Registration works at any time; an open mode rebuilds its toolbar. A module calls `UnregisterOwner` in `ShutdownModule`; a running tool of this owner is cancelled first, so no function of an unloaded module stays.
+RailwayMarkers, Turnouts and later modules add their editor parts here. `IRailwayReferenceSource` states name, visible or not, tracing use, licence and attribution of a picture or line that the user can draw from. An area without tools is hidden. A disabled tool shows its `WhyNot` text. Registration works at any time; an open mode rebuilds its toolbar. A module calls `UnregisterOwner` in `ShutdownModule`; a running tool of this owner is cancelled first, so no function of an unloaded module stays.
 
 ## 5. Services used
 

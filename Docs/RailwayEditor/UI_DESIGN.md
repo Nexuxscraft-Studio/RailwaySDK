@@ -89,7 +89,7 @@ A source where tracing is forbidden shows: "Viewing only. The provider does not 
 | Bad (today) | New |
 |---|---|
 | `Data root 'None' is not mapped on this machine.` | "No data folder is selected. Choose the folder that contains your elevation files." [Choose folder] |
-| `The file is not inside data root 'DGM1'.` | "File 2 is empty. Remove the row or choose a file." or "'x.tif' is in folder 'zip', but the data folder is 'unpacked'. Add this folder as well?" |
+| `The file is not inside data root 'DGM1'.` | "Row 2 is empty." [Remove] or "'x.tif' is outside data folder 'DGM1'." [Add its folder] [Remove] |
 
 Form: what, where, what next. One message per problem. Full texts of the path cases: [GEODATA_WORKFLOW §3](GEODATA_WORKFLOW.md).
 

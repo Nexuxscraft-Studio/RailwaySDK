@@ -26,7 +26,7 @@ Real tokens and paid services are never part of a test; a local fake server is u
 | V6 | overlay on a native Landscape, two materials, opacity, off, mask without saved change, thin plate up to 2 km (second run after the review) | PASS, [PROJECTION §5](NATIVE_LANDSCAPE_IMAGERY_PROJECTION.md) |
 | V7 | decals on the same scene | not usable, same table |
 
-V4–V7 ran in a throwaway project outside the repository. Its core files are in [Reference/OverlayProbe](Reference/OverlayProbe/README.md).
+V4–V7 ran in a throwaway project outside the repository. Its source files and log lines are in [Reference/OverlayProbe](Reference/OverlayProbe/README.md).
 
 ## 3. NOT RUN in Build 006.1
 
@@ -37,7 +37,7 @@ V4–V7 ran in a throwaway project outside the repository. Its core files are in
 | any request to Cesium ion | no token, no account action allowed |
 | overlay in the real editor viewport, temporal upscaling, streaming proxies, Nanite, several viewports, GPU time | gates of 006.6 |
 | real imagery position with control points | no approved imagery |
-| junction, symbolic link, `subst`, network path | part of 006.4 |
+| junction, symbolic link, `subst`, network path | part of 006.3 |
 | the owner's manual import | open since 005.10; the exact input that caused the second message is unknown |
 
 ## 4. Acceptance of Build 006 (006.10)

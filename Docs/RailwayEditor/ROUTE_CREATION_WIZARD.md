@@ -1,6 +1,6 @@
 # RailwayEditor — route creation wizard
 
-Status: specification for 006.3 (pages A–C, G, H) and 006.4–006.6 (pages D–F).
+Status: specification for 006.3 (pages A–C, simple E, G, H), 006.4 (D), 006.5 (E in full) and 006.6 (F).
 
 ## 1. Pages
 

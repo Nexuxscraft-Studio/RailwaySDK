@@ -70,7 +70,7 @@ flowchart TD
     A --> G[RailwayGeoEditor services]
     A --> D[Assets and level]
     M --> R[RailwayRendering preview]
-    C --> I[Imagery overlay]
+    I[Imagery overlay, own module] -->|registers itself| C
     I --> P[Provider interface]
     P -. optional plugin .-> CE[Cesium adapter]
 ```

@@ -1,6 +1,6 @@
 # RailwayEditor — geodata workflow
 
-Status: specification for 006.4. The analysis of the owner's test is based on source code and a probe with the real `FPaths` functions of UE 5.9.
+Status: specification. Path rules 1–5 and the messages: small fix before 006.2 (ED-O16), otherwise 006.3. Rule 6 (links) and data roots: 006.3. Folder index and assignment: 006.4. The analysis of the owner's test is based on source code and a probe with the real `FPaths` functions of UE 5.9.
 
 ## 1. Owner test of Build 005.10
 
@@ -41,7 +41,7 @@ So slashes, case and subfolders are not the cause. A relative entry is resolved 
 The check stays and becomes stricter in one point (6).
 
 1. Trim spaces and one pair of quotation marks. An empty row is reported as "row N is empty".
-2. A relative entry is read **relative to the data folder**.
+2. The file dialog can return a path relative to the engine folder. Such a result is made absolute **when it is chosen**. A typed or old relative entry is read relative to the data folder first; if no file is there, relative to the engine folder as today. Both results go through the same check.
 3. Absolute, normalised, `..` collapsed, compared by whole path parts, without case on Windows. A name such as `DGM1_other` never matches `DGM1`.
 4. The stored value is the relative path; it must pass `IsSafeRelative` as today.
 5. The file is opened by the **checked** path. Today the raster window and the vector import check one string and open the original one.
@@ -63,6 +63,7 @@ Messages show the key and the relative part. The full path appears only in the d
 
 - The user chooses a folder. If it lies in a known root, that root and the relative path are used. Otherwise a new key is made from the folder name after one confirmation.
 - The logic exists as `RootFor` in the corridor window. It moves into a service (`FRailwayDataRoots`), uses the same comparison as §3, and handles files from several folders. Today only the folder of the first chosen file is considered.
+- The dialog always shows the full folder and asks for confirmation. A whole drive, a network share root, the user profile and the Windows or program folders are refused as data folder, otherwise the check would protect nothing. The same holds for [Add its folder], which adds a **second** root and never widens the first.
 - The mapping stays per user in the editor settings. A second computer only needs [Choose folder].
 
 ## 5. Index
@@ -108,6 +109,6 @@ The UI shows "tiles" for data tiles only. No track tiles are introduced (ED-B07)
 ## 8. Acceptance
 
 1. The four official DGM1 files of the 005.10 test are imported by choosing one folder, without typing a key or path.
-2. All 15 path cases plus junction, symbolic link, `subst` and network path have an automated test with the expected text.
+2. All 15 path cases, a file picked with the "…" button, too wide data folders, plus junction, symbolic link, `subst` and network path have an automated test with the expected text.
 3. A second check on unchanged files decodes no file.
 4. **The owner repeats the manual 005.10 check successfully.**
