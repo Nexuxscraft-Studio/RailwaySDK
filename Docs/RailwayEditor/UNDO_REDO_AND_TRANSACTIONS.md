@@ -1,0 +1,39 @@
+# RailwayEditor — undo, redo and transactions
+
+Status: proposal (ED-P10).
+
+## 1. Classes of actions
+
+| Action | Undo | How |
+|---|---|---|
+| edit of track, profile, cant, visual | yes | one `FScopedTransaction` when accepted, `Modify()` on the geometry asset |
+| mouse move, hover, preview, camera, selection | no | not a change. Selection may use the engine's own selection undo only for actors |
+| place or move the track actor | yes | normal actor transaction |
+| split into two tracks | yes | one transaction, same or two assets |
+| create assets | no | atomic writer with rollback (exists); journal of the wizard |
+| Landscape generation, conformance | no | batch, saves packages, resets the undo buffer (exists); "remove" or "update" is the way back |
+| import settings in the manifest | yes | `Modify()` on the manifest |
+| imagery on, opacity, source | no | user setting |
+| token | no | — |
+
+## 2. Rules
+
+1. Exactly one transaction per finished action; its text names the action and the track.
+2. No transaction is open while the mouse moves or while a worker runs. An aborted action leaves no entry.
+3. Only authored data are transacted. Meshes, previews and render components are transient and non-transactional (exists in RailwayRendering).
+4. After undo or redo the subsystem compares the alignment hash, rebuilds the changed range and checks the selection. IDs that no longer exist leave the selection.
+5. Before a step that resets the undo buffer, the user is asked. After it, the menu says why Undo is empty.
+6. Undo of a change while a generation is running is refused with a message.
+7. PIE: no editing.
+
+## 3. Hook
+
+Data assets get `PostEditUndo`; the subsystem also listens to `FEditorDelegates` / `GEditor->RegisterForUndo` (`FEditorUndoClient`). One place reacts, not every tab.
+
+## 4. Several assets in one action
+
+All assets are checked for write access and source control first, then changed in one transaction. If one cannot be changed, nothing changes.
+
+## 5. Tests
+
+Random sequence of 100 edits with undo and redo by hash; undo after save; undo after a map change (must be empty or harmless); cancel at every state of every tool; split over two assets; undo with a closed tab; undo while the preview is active cancels the preview first.

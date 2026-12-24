@@ -6,7 +6,7 @@ Status: Build 004.4 authoring contract. See [BUILDLOG](../../BUILDLOG.md) for im
 
 Owner decision for Build 004.4: rails come either from a **procedural 2D profile** (existing, unchanged) or from an **imported 3D static mesh segment** that is deformed along the track. Principle: *data-driven, no-code content authoring*. An artist imports an FBX/glTF rail segment, creates one data asset (or uses the static mesh context menu), presses **Convert**, assigns the asset in a track visual definition and sees the result on a preview actor. No C++, no Blueprint graph and no project restart is involved. C++ remains the implementation language and stays available to SDK consumers (AGENTS.md).
 
-**Visual only (normative).** An imported rail mesh is visual content. It has no collision, is approximated by chord tolerance and LODs, and is never exposed to RailwayPhysics or RailwayVehicle. A provenance record on a rail mesh describes the visual source, not contact accuracy. The wheel–rail contact profile of Build 009 (RR-O14) is separate data that is never derived from or validated against rail meshes or profiles.
+**Visual only (normative).** An imported rail mesh is visual content. It has no collision, is approximated by chord tolerance and LODs, and is never exposed to RailwayPhysics or RailwayVehicle. A provenance record on a rail mesh describes the visual source, not contact accuracy. The wheel–rail contact profile of Build 011 (RR-O14) is separate data that is never derived from or validated against rail meshes or profiles.
 
 ## 2. Data asset structure
 
@@ -214,7 +214,7 @@ Debug toggles (additive to `bDrawDebugGeometry`). The UPROPERTYs exist in all co
 
 Existing presets apply unchanged. Two preview actors with the same preset and two visuals compare procedural and mesh rails.
 
-### 5.3 RailwayEditor (Build 005) interface notes
+### 5.3 RailwayEditor (Build 006) interface notes
 
 RailwayEditor switches visuals and rail geometry modes only through visual definition assets and the render component API (API_SPECIFICATION §6). It uses `URailwayRailMeshConversionLibrary` (`ConvertRailMesh`, `DetectReferencePoint`, `GetConversionState`) for its UI and never writes the compiled data directly. No editor-mode work is part of Build 004.4.
 

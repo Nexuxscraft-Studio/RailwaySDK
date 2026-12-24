@@ -13,7 +13,7 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 | ID | Topic | Status | Decision | Needed by |
 |---|---|---|---|---|
 | RR-D01 | Rendering backend | Proposed binding | core buffers → `FMeshDescription` → transient `UStaticMesh` (fast build) for rails/trackbed; ISM for sleepers/fasteners | 004.2 |
-| RR-D02 | Runtime generation vs baking | Proposed binding | runtime-procedural first; baking is an editor export of the same buffers (Build 005+) | 004.2 (interface 004.8) |
+| RR-D02 | Runtime generation vs baking | Proposed binding | runtime-procedural first; baking is an editor export of the same buffers (later build) | 004.2 (interface 004.8) |
 | RR-D03 | Nanite | Proposed binding | no Nanite for runtime meshes; Nanite for baked assets and source instance meshes after verification | 004.5 / 004.9 |
 | RR-D04 | Rail profile format | Proposed binding | 2D closed CCW outline, right-rail convention, origin at running-surface point, per-vertex hard/soft + region, LOD outlines, CSV/JSON import | 004.3 |
 | RR-D05 | Track geometry asset for the preview | Proposed binding | inline existing `FRailwayAlignmentData` + C++ presets; no new geometry asset in Build 004 | 004.2 |
@@ -57,7 +57,7 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 - **Pros/cons.** (a) simple, no LOD, plugin, no ISM/HLOD path. (b) great for editing, heavy memory, single LOD. (c) LOD chain, same component type and code path as baking, Shipping-capable (UE-F1), no Nanite (UE-F2), rebuild per chunk. (d) best runtime quality, no runtime generation, needs editor bake for every change. (e) not deterministic by contract, plugin.
 - **Recommendation.** (c) for rails/trackbed, ISM for discrete objects, (b) reserved for RailwayEditor live editing, (d) as an export later.
 - **Rationale.** One intermediate (`FMeshDescription`) feeds runtime and bake; LOD is required for thin rails over distance.
-- **Impact.** RailwayEditor (Build 005) can add a DMC live preview without changing core; baking (Build 005+) reuses converters.
+- **Impact.** RailwayEditor (Build 006) can add a DMC live preview without changing core; baking (later build) reuses converters.
 - **Timing.** Before 004.2 implementation.
 
 ### RR-D02 Runtime generation versus baking
@@ -65,7 +65,7 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 - **Problem.** Long routes need HLOD/World Partition/Nanite (editor-built); development needs immediate results.
 - **Alternatives.** runtime only; bake only; both with one data path.
 - **Recommendation.** Both, runtime first. Chunks are deterministic and keyed, so a baked chunk equals a runtime chunk.
-- **Impact.** Bake tooling and chunk actors are Build 005+ and require RailwayTrack O-01 (geometry asset). Build 004 ships no bake tool.
+- **Impact.** Bake tooling and chunk actors come in a later build and require RailwayTrack O-01 (geometry asset). Build 004 ships no bake tool.
 - **Timing.** Interfaces in 004.8.
 
 ### RR-D03 Nanite strategy
@@ -90,8 +90,8 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 - **Problem.** The preview needs editable alignments; RailwayTrack O-01 (geometry asset) is still open.
 - **Alternatives.** new `URailwayTrackGeometryDefinition` now; inline `FRailwayAlignmentData` on the actor; presets only.
 - **Recommendation.** Inline existing schema-1 struct plus C++ synthetic presets with "copy preset to inline". No new asset type, no DefaultGame.ini change for geometry.
-- **Rationale.** 003.9 reflected data already serializes and converts (`ToDesc`); avoids pre-empting the Build 005 editor's asset design.
-- **Impact.** O-01 is decided with RailwayEditor in Build 005 (baked chunks need it).
+- **Rationale.** 003.9 reflected data already serializes and converts (`ToDesc`); avoids pre-empting the asset design of the editor (Build 006).
+- **Impact.** O-01 is decided with RailwayEditor in Build 006 (ED-O03) (baked chunks need it).
 - **Timing.** 004.2.
 
 ### RR-D06 Sleeper stationing
@@ -184,8 +184,8 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 
 ### RR-D20 Extension interface for turnouts and custom geometry
 
-- **Recommendation.** `IFrameSource` (batch evaluation with explicit `ETrackSide`) and `IRailwayTrackRenderContributor` with claims keyed by alignment id (API_SPECIFICATION §7); claim boundaries are mandatory stations and chunk cuts; caps, sleeper anchor and UV phase are explicit extrusion inputs. Build 004 implements only the alignment frame source internally; the public contributor interface may be revised in Build 007 before it is exposed.
-- **Impact.** Build 007 turnouts add contributors (blades, frogs, check rails, long sleepers, moving parts as separate components) without changing sampling/extrusion/chunking.
+- **Recommendation.** `IFrameSource` (batch evaluation with explicit `ETrackSide`) and `IRailwayTrackRenderContributor` with claims keyed by alignment id (API_SPECIFICATION §7); claim boundaries are mandatory stations and chunk cuts; caps, sleeper anchor and UV phase are explicit extrusion inputs. Build 004 implements only the alignment frame source internally; the public contributor interface may be revised in Build 009 before it is exposed.
+- **Impact.** Build 009 turnouts add contributors (blades, frogs, check rails, long sleepers, moving parts as separate components) without changing sampling/extrusion/chunking.
 
 ### RR-D21 Rail mesh data asset structure
 
@@ -202,7 +202,7 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 ### RR-D23 Mesh definition contents
 
 - **Decision.** CUSTOM_RAIL_MESH_AUTHORING §2.3. The source mesh reference is an editor-only property; runtime reads only compiled data (bulk-serialized, `CompiledFormatVersion`). Conversion is explicit, never implicit (load, cook, validation). Fields are split into Conversion (hashed, need Convert) and Deformation (live). The mesh origin follows the profile crown convention.
-- **Owner approval.** The class is a new versioned data contract at `SchemaVersion = 1` (RR-O24). Visual-only rule and separation from the Build 009 contact profile: RR-O14.
+- **Owner approval.** The class is a new versioned data contract at `SchemaVersion = 1` (RR-O24). Visual-only rule and separation from the Build 011 contact profile: RR-O14.
 
 ### RR-D24 Repetition parameter
 
@@ -268,15 +268,15 @@ No decision is approved yet. Owner approval of the Build 004.1 PR approves the "
 | RR-O01 | Licensed source for real rail profiles, sleepers and fasteners for the HSB reference (1,000 mm) | synthetic assets only | owner / data | before HSB content, not Build 004 |
 | RR-O05 | Nanite boundary preservation of separately baked chunks | baked mode uses classic LODs | spike | 004.9 |
 | RR-O06 | Walkable trackbed collision required in Build 004? | off by default, implemented as option in 004.8 | owner | 004.8 |
-| RR-O07 | Track geometry asset (RailwayTrack O-01) for baked chunks | deferred to Build 005 | owner | Build 005 |
-| RR-O08 | Optional RailwayTrack read-only gauge/pivot accessor | not needed (RR-D13); mesh rails infer the pivot from public data (CUSTOM_RAIL_MESH_DEFORMATION §5.2), an accessor would simplify it. RailwayPhysics/Vehicle must not use the RailwayRendering helpers; they need host data or this accessor | owner / RailwayTrack | before Build 009 |
+| RR-O07 | Track geometry asset (RailwayTrack O-01) for baked chunks | deferred to Build 006 (ED-O03, before 006.7) | owner | Build 006 |
+| RR-O08 | Optional RailwayTrack read-only gauge/pivot accessor | not needed (RR-D13); mesh rails infer the pivot from public data (CUSTOM_RAIL_MESH_DEFORMATION §5.2), an accessor would simplify it. RailwayPhysics/Vehicle must not use the RailwayRendering helpers; they need host data or this accessor | owner / RailwayTrack | before Build 011 |
 | RR-O09 | `FMeshDescription` population off the game thread safe in UE 5.9 | game thread | spike | 004.4 |
 | RR-O10 | Tram/street track with groove rails and road surfaces in Build 004? | excluded; format leaves room | owner | after Build 004 |
-| RR-O11 | Rail joints and welds: authored as RailwayTrack markers/definitions on d (rendering consumes only). Each marker needs a rail side (Left/Right/Both) and RailwayTrack documents the mapping from d to per-rail arc length, shared by rendering, audio and physics. Mesh segment boundaries are never joints (CUSTOM_RAIL_MESH_DEFORMATION §3.1) | no joints rendered | owner / RailwayTrack / RailwayPhysics | 004.7 (visual), Build 009 (physics) |
+| RR-O11 | Rail joints and welds: authored as RailwayTrack markers/definitions on d (rendering consumes only). Each marker needs a rail side (Left/Right/Both) and RailwayTrack documents the mapping from d to per-rail arc length, shared by rendering, audio and physics. Mesh segment boundaries are never joints (CUSTOM_RAIL_MESH_DEFORMATION §3.1) | no joints rendered | owner / RailwayTrack / RailwayPhysics | 004.7 (visual), Build 011 (physics) |
 | RR-O12 | **Approved (004.4)** Amend RailwayTrack COORDINATE_SYSTEM §7.4 ("rail-head centre line for rendering") to point to gauge-anchored placement (MATHEMATICS §2.4) | RailwayRendering documents the deviation; physics uses `L_rs`/`R_rs`. Mesh rails use the same crown reference point as profiles (no third convention). Resolved by owner approval for 004.4 | owner / RailwayTrack | before 004.4 implementation |
 | RR-O13 | RailwayTrack regression test pinning breakpoint-only `SampleStations(Sa,Sb,1e300,1e300)` behaviour | RailwayRendering mirrors it in RR-S-CHUNK-04 | owner / RailwayTrack | 004.2 |
-| RR-O14 | Separate physical wheel–rail contact profile for Build 009 | visual profile is visual-only | owner / RailwayPhysics | Build 009 |
-| RR-O15 | Turnout insertion: split alignments or claim a range of one alignment | contributor claims keyed by alignment id support both | owner / RailwayTrack | Build 006/007 |
+| RR-O14 | Separate physical wheel–rail contact profile for Build 011 | visual profile is visual-only | owner / RailwayPhysics | Build 011 |
+| RR-O15 | Turnout insertion: split alignments or claim a range of one alignment | contributor claims keyed by alignment id support both | owner / RailwayTrack | Build 008/009 |
 | RR-O16 | Closed during 004.2 preparation. Owner confirmed acceptance of 003.10 | Build 004.1 is specification only; 004.2 starts after acceptance | owner | 004.2 |
 | RR-O17 | **Approved (004.4)** Register `RailwayRailMeshDefinition` as a primary asset type in `Config/DefaultGame.ini` under `/Game/Railway` (project format) | not registered; tests use transient objects | owner | 004.4 |
 | RR-O18 | **Approved (004.4)** Approve the additive `URailwayTrackVisualDefinition` fields of RR-D22 (data contract) | procedural only | owner | 004.4 |

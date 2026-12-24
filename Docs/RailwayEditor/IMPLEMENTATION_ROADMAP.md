@@ -1,0 +1,51 @@
+# RailwayEditor — implementation roadmap
+
+Status: proposal (ED-O15). Each sub-build: own branch, draft PR, tests, review, owner approval.
+
+## 1. Sub-builds
+
+| Build | Content | Needs | Decision before start | Result |
+|---|---|---|---|---|
+| 006.1 | this specification, probes | — | — | owner decisions |
+| 006.2 | module, mode, tabs, context, extension registry, validation list, settings | 006.1 | ED-O01, O05 | empty but complete workspace with screenshot |
+| 006.3 | wizard A–C, G, H; CRS search and presets; level and anchor; draft and journal | 006.2 | — | route without terrain in one go |
+| 006.4 | path rules, automatic data roots, folder index, page D, structured messages | 006.3 | — | **owner's manual import passes** |
+| 006.5 | terrain panel, page E in full, generation from the wizard, memory growth | 006.4 | — | terrain from the wizard |
+| 006.6 | spike for ion access, overlay gates, provider, streaming, page F | 006.2, terrain for tests | ED-O06 to O12 | imagery on the Landscape |
+| 006.7 | geometry asset, track actor, place, extend, split, connect, undo | 006.2 | ED-O02, O03, O04 | laid track is saved |
+| 006.8 | numeric editing of all values, height profile, cant | 006.7 | — | complete geometry |
+| 006.9 | visual selection, terrain fitting with cut and fill | 006.5, 006.8 | ED-O13, O14 | finished section |
+| 006.10 | full run, performance, long corridor, documentation | all | — | acceptance |
+
+## 2. Dependencies
+
+```mermaid
+flowchart LR
+    1[006.1] --> 2[006.2] --> 3[006.3] --> 4[006.4] --> 5[006.5] --> 9[006.9] --> 10[006.10]
+    2 --> 6[006.6] --> 10
+    2 --> 7[006.7] --> 8[006.8] --> 9
+```
+
+## 3. Changes to the proposed order
+
+The order of the brief works. Three changes are proposed:
+
+1. **Path messages first.** Rules 1, 2 and 6 of [GEODATA_WORKFLOW §3](GEODATA_WORKFLOW.md) and the new texts are a small fix in RailwayGeoEditor. It should come before 006.2, because the owner's 005.10 check is blocked by it (ED-O16).
+2. **Spike for ion access early.** The largest risk is outside our control. A limited test (two sessions) directly after 006.2 shows whether 006.6 can start as planned. It needs approval for downloads.
+3. **006.7 does not wait for 006.6.** Track can be laid on terrain and reference line without imagery. If Cesium is blocked, the rest continues.
+
+## 4. Not in Build 006
+
+RailwayMap, network and rules, turnouts, stations, markers, physics, vehicles, Blueprint interfaces, LiDAR, Cesium terrain, HLOD, real complete route.
+
+## 5. Go / no-go
+
+| Build | Stop when |
+|---|---|
+| 006.2 | input of Railway Mode conflicts with Landscape Mode or selection in a way that cannot be solved |
+| 006.4 | the official DGM1 files cannot be imported by choosing the folder |
+| 006.6 | spike variants A and C fail, or overlay gate 1 or 3 fails |
+| 006.7 | saved data are not bitwise equal after reload |
+| 006.9 | conformance changes track data or is not repeatable |
+
+**006.2: GO WITH CONDITIONS** — approval of the module split and layout (ED-O01, O05). The open points of 006.6 do not block it.

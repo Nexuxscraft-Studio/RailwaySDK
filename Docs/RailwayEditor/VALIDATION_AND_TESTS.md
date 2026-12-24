@@ -1,0 +1,57 @@
+# RailwayEditor — validation and tests
+
+## 1. Levels
+
+| Level | What | Where |
+|---|---|---|
+| Math | Python reference, then C++ against the same numbers | `Reference/`, automation |
+| Edit operations | without editor UI | automation, NullRHI |
+| Services | import, plan, journal, error injection | automation, temporary folders |
+| UI | open tabs, run commands, cancel | automation with a window |
+| Rendering | overlay against CPU reference | automation, D3D12 |
+| Manual | owner with a checklist | per sub-build |
+| Shipping | host builds and runs, no editor or Cesium code | per sub-build |
+
+Real tokens and paid services are never part of a test; a local fake server is used.
+
+## 2. Checks that ran in Build 006.1
+
+| ID | Check | Result |
+|---|---|---|
+| V1 | `imagery_reference.py`: 10 checks (IMG-01 against an EPSG example; others are round trips, identities and limits) | PASS |
+| V2 | `track_editing_reference.py`: 8 checks | PASS |
+| V3 | probe project compiles and links on UE 5.9 (`UEdMode`, interactive tool, scene view extension, global shader, DPAPI) | PASS |
+| V4 | path logic of `MakeRelative` with 15 inputs, copied unchanged into the probe | refusals explained, [GEODATA_WORKFLOW §2](GEODATA_WORKFLOW.md) |
+| V5 | DPAPI encrypt and decrypt of a dummy value | PASS |
+| V6 | overlay on a native Landscape, two materials, opacity, off, mask without saved change | PASS, [PROJECTION §5](NATIVE_LANDSCAPE_IMAGERY_PROJECTION.md) |
+| V7 | decals on the same scene | not usable, same table |
+
+V4–V7 ran in a throwaway project outside the repository. Its core files are in [Reference/OverlayProbe](Reference/OverlayProbe/README.md).
+
+## 3. NOT RUN in Build 006.1
+
+| Check | Reason |
+|---|---|
+| RailwaySDK build, automation, packaging | no code of the SDK was changed |
+| Cesium for Unreal or cesium-native on UE 5.9 | needs downloads; first step of 006.6 |
+| any request to Cesium ion | no token, no account action allowed |
+| overlay in the real editor viewport, temporal upscaling, streaming proxies, Nanite, several viewports, GPU time | gates of 006.6 |
+| real imagery position with control points | no approved imagery |
+| junction, symbolic link, `subst`, network path | part of 006.4 |
+| the owner's manual import | open since 005.10; the exact input that caused the second message is unknown |
+
+## 4. Acceptance of Build 006 (006.10)
+
+1. A person without knowledge of the internals creates a route with DGM1 terrain in the wizard: at most 20 inputs, no typed key, path or EPSG code.
+2. The same person lays 2 km of track with three curves, sets heights, chooses a visual and fits the terrain.
+3. Save, restart, reload: data equal, terrain hashes equal.
+4. All test groups of 001–005 stay green; new groups `Railway.Editor.*` are green.
+5. Error injection at each wizard step passes.
+6. Win64 Shipping builds and runs without editor and Cesium code.
+7. The performance table is filled with measured values.
+8. No token, absolute path or licensed file in the repository (scan).
+9. Owner's manual check passed.
+
+## 5. Error scenarios to test
+
+Disk full, folder removed, file locked, read-only asset, editor closed during generation, map changed during a task, two anchors, wrong CRS, height system missing, damaged TIFF, network lost, wrong token, two users on one asset, undo during generation, plugin missing, level without World Partition.

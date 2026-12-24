@@ -35,7 +35,9 @@ Root RailwaySDK.uproject is a development/test host. Reusable implementation bel
 | RailwayGeo | CRS/vertical datum, transformations, DEM/LiDAR/KML imports, optional Cesium |
 | RailwayAudio | State-driven MetaSounds, RPM/load, rail joints, squeal and brake audio |
 | RailwayEditor | UE editor tools, route wizard, track laying, network editing, validation/debuggers |
-| RailwayMarkers / RailwayMap | Secondary: track ranges and 2D route map; initially may live in Track/Editor |
+| RailwayTurnouts | Turnout geometry and paths on top of the network (Build 009) |
+| RailwayMap | Interactive schematic map for the simulator (Build 007). Not an editor, not an aerial map, never a geometry source |
+| RailwayMarkers | Track ranges, stations, platforms and stops (Build 010) |
 | RailwayInput / RailwayControls | Later: Enhanced Input integration, switches, levers, interlocks and state mapping |
 
 ## Track and routes
@@ -102,3 +104,7 @@ Build 004.4 architecture extension (proposed, pending owner approval): rails may
 ### Build 005 RailwayGeo (proposed)
 
 The RailwayGeo architecture is specified in `Docs/RailwayGeo/` (start with [ARCHITECTURE](Docs/RailwayGeo/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayGeo/DECISIONS.md)). Build 005.2 implements the foundation under GEO-O01/O02/O17. The target architecture includes a runtime module `RailwayGeo` (engine-free `GeoCore/` plus `GeoUnreal/`), an UncookedOnly `RailwayGeoImport` for parsers, PROJ-based CRS/datum work and terrain processing, an editor module `RailwayGeoEditor` for Landscape generation, and Cesium only as a separate optional plugin. RailwayTrack, RailwayRendering and RailwayPhysics never depend on RailwayGeo. The route frame keeps its contract and is defined from geography as a local Transverse Mercator projection at the geographic origin (grid north = true north there), rotated by the heading, with Z = physical height minus origin height in one explicit vertical CRS; ENU, UTM and Unreal coordinates are never equated with it. Horizontal and vertical CRS are separate and never guessed. Shipping uses only own, validated geodesy code; PROJ and file parsers stay out of cooked builds. Terrain is a corridor of route-frame tiles with shared borders feeding editor-generated Landscape blocks and runtime streaming; geodata never override track geometry or gradients. `URailwayGeoDefinition` moves to schema 2 with migration; two new definitions (`URailwayGeoSourceDefinition`, `URailwayTerrainDefinition`) carry provenance, licences and terrain settings. No world origin rebasing; LWC plus the single RailwayTrack `RouteToWorld` placement shared by track and terrain (GEO-D21; no separate offset).
+
+### Build 006 RailwayEditor (proposed)
+
+The RailwayEditor architecture is specified in `Docs/RailwayEditor/` (start with [ARCHITECTURE](Docs/RailwayEditor/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayEditor/DECISIONS.md)). Key points, pending owner approval: editor modules `RailwayEditor` and `RailwayEditorImagery` that use the existing services and are never part of a game target; aerial imagery as an independent overlay on the native Landscape, without any change of materials, geometry or collision; Cesium ion as the standard imagery source, only in the optional plugin `RailwayCesium`; a new asset `URailwayTrackGeometryDefinition` in RailwayTrack as saved owner of track geometry. RailwayEditor does not depend on RailwayMap. Build numbers are in [ROADMAP](ROADMAP.md).

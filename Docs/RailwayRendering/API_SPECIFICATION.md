@@ -24,7 +24,7 @@ Dependency graph (acyclic):
 ```
 RailwayCore ← RailwayDefinitions ← RailwayTrack ← RailwayRendering ← RailwayRenderingEditor
      ↑______________________________________________|   (RailwayRendering also uses RailwayCore, RailwayDefinitions)
-RailwayEditor (Build 005) → RailwayRendering public API;  RailwayPhysics → RailwayTrack only (never RailwayRendering)
+RailwayEditor (Build 006) → RailwayRendering public API;  RailwayPhysics → RailwayTrack only (never RailwayRendering)
 ```
 
 The `RenderGeometry/` boundary is enforced like TrackCore: a standalone MSVC compile of all `RenderGeometry` sources and tests without UE headers, plus a token scan (`Scripts/Test-RenderCore.ps1`, 004.2).
@@ -135,7 +135,7 @@ struct FRailMeshRepeatPlan { double Anchor = 0, EffectiveLength = 0, Lambda = 1;
 ERenderStatus PlanRailMeshRepeat(const FCompiledRailMesh&, double D0, double D1, FRailMeshRepeatPlan& Out, FRenderReport&);
 ```
 
-The extruder dispatch in `BuildChunkMesh` calls an internal `DeformRailMeshChunk(alignment, compiled, plan, chunk, stations, side, buffers, report)` for each rail side. The mesh path needs, beyond frames, `EvaluateFrameRates` (ω) and `DistanceToStation`/`StationToDistance`. `IFrameSource` (§7) has neither, so in Build 004 the mesh path uses `FTrackAlignment` directly and bypasses `IFrameSource`; Build 007 extends `IFrameSource` with rates and the distance inverse before mesh rails can run on turnout curves. `CompileRailMesh` validates the descriptor again (the editor conversion is not trusted blindly: counts, finiteness, index range, seam loops, segment extent). The RailwayDefinitions asset ↔ descriptor conversion lives in the adapter (`RailwayVisualCompiler`), as for profiles.
+The extruder dispatch in `BuildChunkMesh` calls an internal `DeformRailMeshChunk(alignment, compiled, plan, chunk, stations, side, buffers, report)` for each rail side. The mesh path needs, beyond frames, `EvaluateFrameRates` (ω) and `DistanceToStation`/`StationToDistance`. `IFrameSource` (§7) has neither, so in Build 004 the mesh path uses `FTrackAlignment` directly and bypasses `IFrameSource`; Build 009 extends `IFrameSource` with rates and the distance inverse before mesh rails can run on turnout curves. `CompileRailMesh` validates the descriptor again (the editor conversion is not trusted blindly: counts, finiteness, index range, seam loops, segment extent). The RailwayDefinitions asset ↔ descriptor conversion lives in the adapter (`RailwayVisualCompiler`), as for profiles.
 
 ### 3.2 Compiled visual snapshot
 
@@ -425,9 +425,9 @@ Until asynchronous generation (004.8), Interactive rebuilds are limited to dirty
 
 **Other rules.** `URailwayTrackRenderComponent::ForceActorNonSpatiallyLoaded()` is overridden under `WITH_EDITOR` to return true, because `bIsSpatiallyLoaded` is editor-only, user-editable data that a constructor default cannot guarantee. The actor overrides `ShouldTickIfViewportsOnly()` to return true for debug drawing. Scale gizmo changes are warned about and reset to unit scale. `PostDuplicate` and `BeginPlay` requests are deduplicated by generation id. An editor billboard is shown when no geometry exists. Packed Level Actors and Merge Actors are unsupported for preview actors (generated geometry is transient). Units in the Details panel use `meta=(Units="Meters")`/`"Degrees"`; a details customization is optional (004.9). All editor-only code is under `WITH_EDITOR`.
 
-The preview actor is not partitioned for World Partition streaming (`bIsSpatiallyLoaded = false` by default) and is intended for tracks up to ~10 km. Long routes use chunk actors (Build 005+).
+The preview actor is not partitioned for World Partition streaming (`bIsSpatiallyLoaded = false` by default) and is intended for tracks up to ~10 km. Long routes use chunk actors (later build).
 
-## 6. Interfaces for RailwayEditor (Build 005+, contract only)
+## 6. Interfaces for RailwayEditor (Build 006, contract only)
 
 | Need | Provided by |
 |---|---|
@@ -439,7 +439,7 @@ The preview actor is not partitioned for World Partition streaming (`bIsSpatiall
 | Highlight rendering | chunk-local distance in UV2 plus per-chunk base distance in custom primitive data; per-instance custom data for sleepers (004.8) |
 | Asset validation | `UEditorValidatorBase` validators run by `UEditorValidatorSubsystem`; requires the DataValidation plugin as a RailwaySDK plugin dependency (editor module only) |
 | Asset assignment, visual type switch | `SetVisual`, later per-range visual list (DATA_DEFINITIONS §8) |
-| Edit ranges / Network Edit Mode | station ranges map to chunks through `FindChunks`; network topology lives in RailwayTrack (Build 006) |
+| Edit ranges / Network Edit Mode | station ranges map to chunks through `FindChunks`; network topology lives in RailwayTrack (Build 008) |
 | Turnout preview | `IRailwayTrackRenderContributor` (§7) |
 
 ## 7. Extension points for turnouts and custom geometry (contract only)
@@ -470,7 +470,7 @@ struct FExtrusionRequest { double P0, P1; bool bCapStart = true, bCapEnd = true;
 }
 ```
 
-Contract rules: claims are keyed by `AlignmentId`; claim boundaries become mandatory stations **and** chunk cuts, so default and contributed geometry never share a chunk interval; default generation emits caps at claim boundaries only if `bCapStart`/`bCapEnd` request them. Whether turnout insertion splits an alignment into separate alignments or claims a range of one is a RailwayTrack network decision for Build 006/007 (DECISIONS RR-O15).
+Contract rules: claims are keyed by `AlignmentId`; claim boundaries become mandatory stations **and** chunk cuts, so default and contributed geometry never share a chunk interval; default generation emits caps at claim boundaries only if `bCapStart`/`bCapEnd` request them. Whether turnout insertion splits an alignment into separate alignments or claims a range of one is a RailwayTrack network decision for Build 008/009 (DECISIONS RR-O15).
 Build 004 implements `IFrameSource` only through an internal `FAlignmentFrameSource` wrapping `FTrackAlignment`, and keeps `BuildChunkMesh` expressed in terms of it. No turnout contributor is implemented. This keeps blades, frogs, check rails, longer turnout sleepers and moving parts possible without redesigning sampling, extrusion or chunking.
 
 ## 8. Logging

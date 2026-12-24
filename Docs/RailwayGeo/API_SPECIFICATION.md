@@ -186,7 +186,7 @@ Parser and processing kernels are engine-free in `ImportCore/` (GEO_DATA_IMPORT 
 | KML reference line | `ImportReferenceLine(file)` → route-frame polyline + accuracy class |
 | Result | `CreateGeoDefinition`, `CreateTerrainDefinition` (transactional, undoable) |
 
-## 8. Services for RailwayMap (Build 006)
+## 8. Services for RailwayMap (Build 007)
 
 | Need | API |
 |---|---|

@@ -2,16 +2,16 @@
 
 Reusable C++ railway simulation SDK and Unreal Engine 5 development/test host. The separate HSB Simulator (Selketalbahn, historic T1 / 187 001) is the first planned consumer, not a dependency of the SDK.
 
-**Status:** Build 001 documentation and agent setup; no Unreal project, SDK code or validated simulation is present yet. Target: UE 5.9 as agreed, with exact installed version and compatible compiler to be verified locally.
+**Status:** Builds 001–005 (Core, Definitions, Track, Rendering, Geo) are functionally complete, with [open points](ROADMAP.md#open-points-of-001005). Build 006 RailwayEditor is in specification ([Docs/RailwayEditor](Docs/RailwayEditor/ARCHITECTURE.md)). Target: Unreal Engine 5.9, Win64. There is no vehicle or physics simulation yet.
 
 ## Getting started
 
 1. Clone this repository and install Git LFS (`git lfs install`).
 2. Read [AGENTS.md](AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md) and [BUILDLOG.md](BUILDLOG.md).
-3. Create/import a blank C++ desktop project named RailwaySDK at the repository root, not in a nested duplicate folder. Keep existing Git history. Do not copy generated IDE/build/cache files.
+3. Open `RailwaySDK.uproject` with UE 5.9 and build the `RailwaySDKEditor` target (Visual Studio 2022, C++20). Do not commit generated IDE, build or cache files.
 4. Work on a feature branch, report real build/test evidence, and submit a PR for owner review.
 
-The planned reusable plugin lives at `Plugins/RailwaySDK/`; the root Unreal project is only a development and test host. HSB content will live in its own project.
+The reusable plugin lives at `Plugins/RailwaySDK/`; the root Unreal project is only a development and test host. HSB content will live in its own project.
 
 ## Coding agents
 

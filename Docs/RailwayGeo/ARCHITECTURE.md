@@ -8,7 +8,7 @@ Document map: [MATHEMATICS](MATHEMATICS.md) · [COORDINATE_SYSTEMS](COORDINATE_S
 
 RailwayGeo is the geographic foundation of the SDK: coordinate reference systems, vertical datums, the transform between geographic data and the authoritative route frame, geodata import, terrain preparation and Unreal terrain integration. It must serve narrow, standard and broad gauge lines, tramways, metros, mountain railways, international routes and fictional routes without any geographic reference. The Selketalbahn (HSB) is the first consumer and test case; nothing in reusable modules may be specific to Germany, the HSB or metre gauge.
 
-Non-goals for RailwayGeo: authoritative track geometry (RailwayTrack), meshes for track (RailwayRendering), the map UI (Build 006 RailwayMap), the route wizard UI (RailwayEditor), recognition of railway infrastructure from point clouds.
+Non-goals for RailwayGeo: authoritative track geometry (RailwayTrack), meshes for track (RailwayRendering), the map UI (Build 007 RailwayMap), the route wizard UI (Build 006 RailwayEditor), recognition of railway infrastructure from point clouds.
 
 ## 2. Existing state (verified on master 1fb7e67)
 

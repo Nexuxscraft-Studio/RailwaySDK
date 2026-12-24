@@ -19,9 +19,9 @@ Status legend (same as RailwayRendering): **Proposed binding** — implemented a
 | GEO-D11 | Geodata authority | Proposed binding | KML/DGM/LiDAR are references; never auto-converted into or overriding RailwayTrack geometry/gradient | all |
 | GEO-D12 | Asset set | Approved (GEO-O01/O02) | GeoDefinition schema 2 (custom version, Legacy* text, exact-EPSG-only migration) + editor-only `URailwayGeoSourceDefinition` + cooked `URailwayTerrainDefinition` (→ Geo, one-way); CRS, tiles, point clouds, import settings as structs | 005.2 |
 | GEO-D13 | Provenance | Proposed binding | mandatory provenance/licence per source; data files outside Content with hash manifest; no geodata committed | 005.4 |
-| GEO-D14 | Cesium | Proposed binding | optional separate plugin; never required; background only | 005.9 |
+| GEO-D14 | Cesium | Proposed binding | optional separate plugin; never required; terrain as background only. Imagery on the native Landscape is decided separately (RailwayEditor ED-B08/B09) | 005.9 |
 | GEO-D15 | Epic GeoReferencing | Recommendation | optional interop and possible PROJ supplier for uncooked code; never authority | 005.3 |
-| GEO-D16 | Web Mercator | Proposed binding | display/map tiles only; never metric authority | 006 |
+| GEO-D16 | Web Mercator | Proposed binding | display/map tiles only; never metric authority | 006.6 (imagery), 007 (map) |
 | GEO-D17 | Terrain tiling | Proposed binding | route-frame grids, integer sample indices, half-open ownership + shared border, nested levels ×4, content hashes; data tiles separate from ≤ 129² render sections whose quad count divides the tile edge (102 quads for 1020-quad tiles) | 005.5 |
 | GEO-D18 | Landscape | Recommendation | 4081² blocks (8161² only after GEO-PB-07), Location = centre, one Location.Z/Scale.Z per seam group, LOD0-identical borders (normals/LOD not shared), NoData refused by default, generated + conformance edit layers; editor-only creation | 005.7 |
 | GEO-D19 | Sample convention | Proposed binding | explicit PixelIsArea/PixelIsPoint handling, logged; misread is a test failure | 005.5 |
@@ -54,7 +54,7 @@ Details (specifying sections): D01/D02 → [COORDINATE_SYSTEMS §4](COORDINATE_S
 | GEO-O11 | Licence review of third-party notices for editor distribution of the SDK | before first integration | blocks 005.3 integration |
 | GEO-O12 | Start 005.9 Cesium when Cesium supports UE 5.9? | defer | no |
 | GEO-O13 | Clarify LVermGeo point-cloud licence/fee before use | do not use | blocks real data in 005.6/005.10 |
-| GEO-O14 | Confirm renumbering: Build 005 = RailwayGeo, 006 = RailwayMap; track editor moves later | as assigned in the 005.1 brief | no |
+| GEO-O14 | **Decided by the owner (Build 006.1 brief, 2026-12-24).** 005 RailwayGeo, 006 RailwayEditor, 007 RailwayMap, 008 Network & TrackRules, 009 Turnouts; complete list in ROADMAP | decided | no |
 | GEO-O15 | Confirm terrain band defaults (TERRAIN_STREAMING §1) for the HSB project | defaults | no |
 | GEO-O16 | When do RailwayRendering's baked World Partition track chunks (RR-O07) land relative to 005.8? Long routes need both. | before 005.8 | no |
 | GEO-O17 | **Approved by owner for 005.2.**  Approve the route placement contract GEO-D21 (no independent moving/rotating of a georeferenced track host) with `ARailwayRouteAnchor` as the owner of `RouteToWorld` ([EDITOR_INTEGRATION §1](EDITOR_INTEGRATION.md)); the association of track hosts with an anchor is a later, separate change request to RailwayTrack/RailwayRendering | approved | no (host integration separate) |
@@ -167,4 +167,4 @@ Owner decisions of 2026-12-23:
   default corridor of 3000 m per side stays.
 - The owner does the manual editor validation later with the
   [quickstart](REAL_ROUTE_QUICKSTART.md). Until then it is pending.
-- Build 006 RailwayMap can be developed independently of these postponed points.
+- Build 006 RailwayMap can be developed independently of these postponed points. Superseded on 2026-12-24: RailwayEditor is Build 006, RailwayMap is Build 007.

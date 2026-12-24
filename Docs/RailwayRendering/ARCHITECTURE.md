@@ -25,8 +25,8 @@ Principles (binding through AGENTS.md and the top-level ARCHITECTURE):
 | RailwayTrack | alignments, frames, rail reference points, stations/distances, breakpoints, debug drawing |
 | **RailwayRendering** (new, runtime) | profile compilation, sampling, extrusion, placement, chunking, UE mesh/instance output, preview actor |
 | RailwayRenderingEditor (new, editor, from 004.3) | geometric data validation in the editor, import actions, rail mesh conversion (004.4), later bake tooling |
-| RailwayEditor (Build 005) | interactive track laying/editing; drives RailwayRendering through its public API |
-| RailwayPhysics (Build 009) | vehicle dynamics on RailwayTrack geometry only |
+| RailwayEditor (Build 006) | interactive track laying/editing; drives RailwayRendering through its public API |
+| RailwayPhysics (Build 011) | vehicle dynamics on RailwayTrack geometry only |
 
 ```mermaid
 flowchart LR
@@ -37,8 +37,8 @@ flowchart LR
     Defs --> Render
     Core --> Render
     Render --> RenderEd[RailwayRenderingEditor]
-    Render -. public API .-> Editor[RailwayEditor, Build 005]
-    Track --> Physics[RailwayPhysics, Build 009]
+    Render -. public API .-> Editor[RailwayEditor, Build 006]
+    Track --> Physics[RailwayPhysics, Build 011]
 ```
 
 ## 3. Rendering pipeline
@@ -97,7 +97,7 @@ Rules:
 2. Imported meshes are converted in the editor into serialized arrays (RR-D26). The runtime never reads `UStaticMesh` render data or source models.
 3. Deformed meshes are runtime meshes: never Nanite (RR-D03), no collision (RR-D10), never used by physics.
 4. There is one chunk system. Mesh segments that cross a chunk seam are cut there (RR-D31).
-5. Turnouts (Build 007) can use the procedural source through `IFrameSource`. Mesh rails additionally need frame rates (ω) and the distance inverse, which `IFrameSource` does not offer yet; in Build 004 the mesh path uses `FTrackAlignment` directly, and Build 007 extends `IFrameSource` before mesh rails run on turnout curves.
+5. Turnouts (Build 009) can use the procedural source through `IFrameSource`. Mesh rails additionally need frame rates (ω) and the distance inverse, which `IFrameSource` does not offer yet; in Build 004 the mesh path uses `FTrackAlignment` directly, and Build 009 extends `IFrameSource` before mesh rails run on turnout curves.
 6. Imported rail meshes are visual only: no collision, no physics or vehicle API exposure, never a wheel–rail contact profile (RR-O14). Their origin follows the profile crown convention, so the rendered head meets RailwayTrack's running-surface points (CUSTOM_RAIL_MESH_DEFORMATION §4.3).
 
 ## 4. Caching and update mechanisms
@@ -123,7 +123,7 @@ Status codes and reports, no exceptions (RailwayTrack D-11 style). Errors stop t
 | Saved data | authored properties only | same |
 | Generated meshes | transient, non-transactional, not exported on copy/paste, rebuilt on load | transient, built at BeginPlay/streaming |
 | Commandlets (cook, resave, WP builders) | no generation | — |
-| Baked assets | Build 005+ tooling | loaded like any static mesh |
+| Baked assets | later build tooling | loaded like any static mesh |
 
 ## 8. Collision and physics separation
 
@@ -131,7 +131,7 @@ Visual meshes have no collision by default. An optional simplified walkable trac
 
 ## 9. Preparation for RailwayEditor and turnouts
 
-RailwayEditor drives `URailwayTrackRenderComponent` (live preview overrides, partial invalidation, highlights, visual switching; API_SPECIFICATION §6). Turnouts (Build 007) plug in through `IFrameSource` (any curve with frames can be extruded and instanced) and render contributors that claim station ranges (API_SPECIFICATION §7). Per-range visual definitions (wooden vs concrete sleepers, slab transitions) use the reserved `FTrackVisualRange` list (DATA_DEFINITIONS §8). None of this is implemented in Build 004, but nothing in the core assumes a single unbranched alignment beyond the frame-source abstraction.
+RailwayEditor drives `URailwayTrackRenderComponent` (live preview overrides, partial invalidation, highlights, visual switching; API_SPECIFICATION §6). Turnouts (Build 009) plug in through `IFrameSource` (any curve with frames can be extruded and instanced) and render contributors that claim station ranges (API_SPECIFICATION §7). Per-range visual definitions (wooden vs concrete sleepers, slab transitions) use the reserved `FTrackVisualRange` list (DATA_DEFINITIONS §8). None of this is implemented in Build 004, but nothing in the core assumes a single unbranched alignment beyond the frame-source abstraction.
 
 ## 10. Dependency on Build 003.10
 

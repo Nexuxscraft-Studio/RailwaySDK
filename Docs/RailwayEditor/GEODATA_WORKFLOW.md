@@ -1,0 +1,113 @@
+# RailwayEditor — geodata workflow
+
+Status: specification for 006.4. The analysis of the owner's test is based on source code and a probe with the real `FPaths` functions of UE 5.9.
+
+## 1. Owner test of Build 005.10
+
+The manual check is **not passed**. It stays open until the real import has worked in the UI.
+
+| # | Problem | Cause in the code | Solution |
+|---|---|---|---|
+| 1 | many assets by hand | each window expects existing assets | wizard creates and links them |
+| 2 | Geo, Terrain, TerrainData unclear | internal classes in the UI | one "Terrain" entry, classes in Details |
+| 3 | CRS field by field | raw structs in the details view | presets, embedded CRS of the file |
+| 4 | data root key | must be typed in the raster window | created from the chosen folder |
+| 5 | raster importer does not take files from the data root | field `Files` is a plain list without connection to the root | folder scan |
+| 6 | list filled row by row | same | multi-select dialog and folder scan |
+| 7 | import and Landscape in separate dialogs | two windows | one terrain page |
+| 8, 9 | too many internals, too complex | windows mirror the service structs | workspace |
+
+The corridor window already has "Add folder" and "Add files" with an automatic data root. The raster window, which the owner used, does not.
+
+## 2. The two messages
+
+**`Data root 'None' is not mapped on this machine.`** The field Data Root in the raster window was empty. `ResolveDataRoot(NAME_None)` returns nothing and the message prints the empty key. Confirmed in the code.
+
+**`The file is not inside data root 'DGM1'.`** `FGeoVectorImportService::MakeRelative` makes the path absolute, normalises it, and compares it with the root. The same logic was run with 15 inputs:
+
+| Input | Result |
+|---|---|
+| absolute with `/` or `\`, other upper/lower case, subfolder, `sub/../`, relative path from the file dialog | accepted |
+| **empty row in the list** | refused |
+| **file name only**, path relative to the data folder | refused |
+| path in quotation marks (Explorer "Copy as path"), leading space | refused |
+| the data folder itself | refused |
+| neighbour folder (also `DGM1_other`), parent folder, other drive | refused, correct |
+
+So slashes, case and subfolders are not the cause. A relative entry is resolved against the engine's `Binaries/Win64` folder, not against the data folder, and every case gives the same text. Which of these inputs the owner used is not known. The check itself works correctly; the reading of the input and the message do not.
+
+## 3. New path rules (ED-P09)
+
+The check stays and becomes stricter in one point (5).
+
+1. Trim spaces and one pair of quotation marks. An empty row is reported as "row N is empty".
+2. A relative entry is read **relative to the data folder**.
+3. Absolute, normalised, `..` collapsed, compared by whole path parts, without case on Windows. A name such as `DGM1_other` never matches `DGM1`.
+4. The stored value is the relative path; it must pass `IsSafeRelative` as today.
+5. New: links. If the final path of the opened file (after junctions and symbolic links) is outside the final path of the root, it is refused. Drives made with `subst` and network paths are compared by final path as well.
+6. The file is opened by the **checked** path. Today the raster window checks one string and opens the original one.
+
+| Case | Message |
+|---|---|
+| no folder | "No data folder is selected." [Choose folder] |
+| key unknown on this PC | "Data folder 'DGM1' is not set on this computer." [Choose folder] |
+| folder missing | "The folder of 'DGM1' does not exist any more." [Choose folder] |
+| empty row | "Row 2 is empty." [Remove] |
+| file missing | "'x.tif' was not found in data folder 'DGM1'." |
+| outside | "'x.tif' is outside data folder 'DGM1'." [Add its folder] [Remove] |
+| link leaves the folder | "'x.tif' is a link to a place outside data folder 'DGM1'." |
+
+Messages show the key and the relative part. The full path appears only in the dialog, never in logs, reports or assets.
+
+## 4. Automatic data roots
+
+- The user chooses a folder. If it lies in a known root, that root and the relative path are used. Otherwise a new key is made from the folder name after one confirmation.
+- The logic exists as `RootFor` in the corridor window. It moves into a service (`FRailwayDataRoots`), uses the same comparison as §3, and handles files from several folders. Today only the folder of the first chosen file is considered.
+- The mapping stays per user in the editor settings. A second computer only needs [Choose folder].
+
+## 5. Index
+
+| Step | Content |
+|---|---|
+| Find | `.tif`, `.tiff`, `.asc`, `.xyz` for heights; `.kml`, `.kmz`, `.geojson`, `.gpx`, `.csv` for lines; subfolders included |
+| Read | size, date, SHA-256, format, CRS, bounds, spacing, NoData share, height range |
+| Reuse | unchanged size and date: no new hash; "Check again" hashes all |
+| Duplicates | same SHA-256: used once, second named |
+| Overlap | first valid sample in list order wins (rule from 005.8); the order can be changed; a difference above 0.1 m in the overlap is a warning |
+| Changed or missing | affected tiles become "out of date" |
+
+Existing readers only; no new format in Build 006. Archives (`.zip`) are not opened: "Please unpack the archive first." Limits stay as they are: 256 MiB per file, 32 million samples per import.
+
+Missing CRS or height system: asked once per folder and stored as assigned by the user. Provider, licence and attribution are mandatory before anything is created (GEO-D13). An `.xml` or `.meta` file beside the data is offered as text, never taken over by itself.
+
+## 6. Assignment
+
+Reuses 005.8 and 005.10: corridor from the reference line, 1020 m data tiles on the lattice at the route origin, files assigned by coordinates.
+
+1. Reference line and width give the tiles.
+2. Files are indexed.
+3. Tile bounds are transformed to the CRS of each file.
+4. Files are assigned; file names play no role.
+5. Coverage per tile: complete, partial, missing.
+6. Missing areas are listed with coordinates and, for 2 km official tiles, with a suggested tile name when the naming rule of the provider is configured.
+7. The plan goes to [LANDSCAPE_WORKFLOW](LANDSCAPE_WORKFLOW.md).
+
+## 7. Six different things
+
+| Term | Size | Owner |
+|---|---|---|
+| Source tile | file of the provider, for example 2 km | provider |
+| Data tile | 1020 m | RailwayGeo |
+| Landscape block | 4 x 4 components by default, one per data tile | RailwayGeoEditor |
+| Streaming proxy | 2 x 2 components | Unreal Landscape |
+| World Partition cell | runtime grid | Unreal |
+| Rendering chunk | about 200 m of track | RailwayRendering |
+
+The UI shows "tiles" for data tiles only. No track tiles are introduced (ED-B07).
+
+## 8. Acceptance
+
+1. The four official DGM1 files of the 005.10 test are imported by choosing one folder, without typing a key or path.
+2. All 15 path cases plus junction, symbolic link, `subst` and network path have an automated test with the expected text.
+3. A second run on unchanged files decodes no file.
+4. **The owner repeats the manual 005.10 check successfully.**

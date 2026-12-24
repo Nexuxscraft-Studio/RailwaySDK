@@ -2,7 +2,7 @@
 
 Status: Build 005.1 proposal. Codex implements from 005.2 after owner approval. Each sub-build: feature branch, draft PR, evidence in BUILDLOG, tests of the sub-build plus regression of all earlier GEO suites. No separate "QA build" — validation is part of every step.
 
-Numbering note: before 005.1 the root ROADMAP listed "005 Track editor" and "008 Geo and route wizard". It now lists 005 Geo, 006 Map and 008 Route wizard; the track editor and network entries await new numbers (GEO-O14).
+Numbering note: before 005.1 the root ROADMAP listed "005 Track editor" and "008 Geo and route wizard". It now lists 005 Geo, 006 Map and 008 Route wizard; the track editor and network entries await new numbers (GEO-O14). Update 2026-12-24: the owner set 006 RailwayEditor (with route wizard and track editor), 007 RailwayMap, 008 Network; see ROADMAP.
 
 | Build | Scope | Depends on | Key deliverables | Exit evidence |
 |---|---|---|---|---|
@@ -19,7 +19,7 @@ Numbering note: before 005.1 the root ROADMAP listed "005 Track editor" and "008
 
 Order rationale: vector import (005.4) is independent of rasters and gives early value for the editor; point clouds (005.6) after rasters because they reuse tiles; Landscape (005.7) before streaming (005.8) because L0 uses landscapes; Cesium last and optional. 005.4 and 005.5 can run in parallel worktrees after 005.3 (disjoint files).
 
-Out of scope for all 005.x: full RailwayEditor and route wizard UI, RailwayMap UI (Build 006), automatic alignment fitting beyond research prototypes, infrastructure recognition, full Selketalbahn import, changes to RailwayTrack mathematics, Blueprint interfaces (unless approved).
+Out of scope for all 005.x: full RailwayEditor and route wizard UI, RailwayMap UI (now Build 007), automatic alignment fitting beyond research prototypes, infrastructure recognition, full Selketalbahn import, changes to RailwayTrack mathematics, Blueprint interfaces (unless approved).
 
 ## 005.2 start checklist
 

@@ -1,0 +1,70 @@
+# RailwayEditor — decision register
+
+**B** = binding owner decision. **P** = proposal, implemented as written after approval of Build 006.1. **O** = open, needs an owner answer.
+
+## 1. Binding
+
+| ID | Decision | Source |
+|---|---|---|
+| ED-B01 | RailwayEditor (006) comes before RailwayMap (007); numbers 001–015 as in ROADMAP | 006.1 brief §2 |
+| ED-B02 | Native Unreal integration; no reinvention of engine functions | §3 |
+| ED-B03 | Track is laid by hand by the user | §23 |
+| ED-B04 | RailwayTrack is the only geometry authority; no UE spline as source | §5, §11 |
+| ED-B05 | KML/KMZ is a reference only | §7 C |
+| ED-B06 | Corridor 3000 m on each side by default, adjustable | §7 D, GEO-D26 |
+| ED-B07 | No separate track-tile system; native World Partition | §9, GEO-D28 |
+| ED-B08 | Cesium/ion is the standard source for aerial imagery | §10 |
+| ED-B09 | Imagery is shown directly on the native Landscape surface | §10 |
+| ED-B10 | No visible Cesium terrain, no second surface, no floating planes | §10 |
+| ED-B11 | Official DGM1 stays the elevation source; imagery never changes heights | §10 |
+| ED-B12 | No mandatory Cesium dependency; Shipping works without it | §10.14 |
+| ED-B13 | Imagery is an **independent overlay**: no material function, no material exchange, no change of custom materials, no extra geometry, no collision change, opacity 0–100 %, on/off at any time; off shows the original unchanged | owner correction, replaces earlier material proposals |
+| ED-B14 | The data root safety check stays | §8 |
+
+## 2. Proposals
+
+| ID | Proposal | Reason | Document |
+|---|---|---|---|
+| ED-P01 | Two editor modules `RailwayEditor` and `RailwayEditorImagery` | shader loading phase, clear cut | [MODULE_DEPENDENCIES](MODULE_DEPENDENCIES.md) |
+| ED-P02 | Cesium code only in the optional plugin `RailwayCesium` behind a provider interface | ED-B12, other sources later | [CESIUM_INTEGRATION](CESIUM_INTEGRATION.md) |
+| ED-P03 | Overlay = scene view extension after tonemapping plus a stencil mask of the Landscape | the only tested way that is independent of the material; measured | [PROJECTION](NATIVE_LANDSCAPE_IMAGERY_PROJECTION.md) |
+| ED-P04 | Imagery is reprojected into the route frame (rings around the camera) | one affine map is 0.9 m wrong at 3 km; exact and cheap per pixel | [TRANSFORMATIONS](IMAGERY_COORDINATE_TRANSFORMATIONS.md) |
+| ED-P05 | Overlay is unlit | readable at night and in shadow, colours like the source | [PROJECTION](NATIVE_LANDSCAPE_IMAGERY_PROJECTION.md) |
+| ED-P06 | Railway Mode (`UEdMode`) plus dockable tabs, one saved layout | native behaviour | [EDITOR_WORKSPACE](EDITOR_WORKSPACE.md) |
+| ED-P07 | Edit operations are pure functions without UObjects | testable, usable for undo and preview | [API](API_SPECIFICATION.md) |
+| ED-P08 | Wizard writes a draft and a journal; creation can resume | long steps cannot be one transaction | [WIZARD](ROUTE_CREATION_WIZARD.md) |
+| ED-P09 | Data roots are created automatically when a folder is chosen; relative entries are read against the root; every refusal names its cause | owner test 005.10 | [GEODATA](GEODATA_WORKFLOW.md) |
+| ED-P10 | One transaction per finished user action; generation is outside Undo | existing rule of RailwayGeoEditor | [UNDO](UNDO_REDO_AND_TRANSACTIONS.md) |
+| ED-P11 | Token is encrypted per Windows user and stored outside the project | not commit-able, not in assets | [CESIUM_INTEGRATION](CESIUM_INTEGRATION.md) |
+
+## 3. Owner decisions needed
+
+| ID | Question | Options | Recommendation | Needed by |
+|---|---|---|---|---|
+| ED-O01 | Workspace design | wireframes in UI_DESIGN as shown / changes | approve the layout, review the look in 006.2 with a real screenshot | 006.2 |
+| ED-O02 | How track is placed | A chain of elements with mouse and numbers; B only connect two tangents; C trace a line and fit | A as main tool, B as "Connect" tool, C later | 006.7 |
+| ED-O03 | Owner of saved geometry | A new asset `URailwayTrackGeometryDefinition` in RailwayTrack; B inside the network definition; C in level actors | **A**, several alignments per asset, several assets per route | before 006.7 |
+| ED-O04 | Runtime host that shows an alignment asset | new `ARailwayTrackActor` in RailwayRendering / extend the preview actor | new actor, preview actor stays a test tool | before 006.7 |
+| ED-O05 | Module split | ED-P01 | approve | 006.2 |
+| ED-O06 | Cesium split and name | plugin `RailwayCesium` / `RailwayGeoCesium` / module in RailwaySDK | separate plugin `RailwayCesium` | 006.6 |
+| ED-O07 | Adapter technique | A own pinned cesium-native build; B link through Cesium for Unreal; C own small ion REST client | spike A first; C if A fails, after reading the official API documentation; B only with an official 5.9 release | start of 006.6 |
+| ED-O08 | Overlay technique | ED-P03 | approve, with the gates in PROJECTION §7 | 006.6 |
+| ED-O09 | Imagery for laying track | A own/official orthophoto uploaded to the owner's ion account; B commercial global imagery for viewing only; C written permission of a provider | **A**, with B only for viewing | before 006.6 |
+| ED-O10 | Project setting `r.CustomDepth=3` for the overlay | session change while the overlay is on / permanent project setting | session change, restored when off | 006.6 |
+| ED-O11 | Imagery memory | 512 MiB total, 6 rings of 2048 px from 0.25 m | approve as start values, measure | 006.6 |
+| ED-O12 | Imagery cache | memory only / disk cache where the licence allows | memory only | 006.6 |
+| ED-O13 | Terrain conformance | lower only (today) / lower and fill / full cut and fill with slopes | cut and fill with slopes, lower-only stays available | 006.9 |
+| ED-O14 | Embankment form | in the Landscape layer / as mesh of the trackbed | Landscape layer, limited by the 1 m grid; mesh only for walls and later builds | 006.9 |
+| ED-O15 | Scope and order 006.2–006.10 | brief order / changes in IMPLEMENTATION_ROADMAP | brief order with two early spikes and the path fix first | 006.2 |
+| ED-O16 | Fix the confusing import messages now | small separate fix / wait for 006.4 | separate fix, the manual 005.10 check depends on it | now |
+
+## 4. Effects on earlier decisions
+
+| Earlier | Effect |
+|---|---|
+| GEO-D14 "Cesium: background only" | stays for terrain. For imagery replaced by ED-B08/B09 |
+| GEO-D16 Web Mercator for display only | unchanged and respected: the overlay never feeds geometry |
+| GEO-O12 start of 005.9 | 005.9 stays deferred; imagery moves to 006.6 |
+| GEO-O14 numbering | decided by the owner (ED-B01) |
+| RailwayTrack O-01 container | answered by ED-O03 when approved |
+| RR-O07, RR-O16 baked track chunks | open, not touched |
