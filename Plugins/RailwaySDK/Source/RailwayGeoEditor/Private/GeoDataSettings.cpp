@@ -51,6 +51,11 @@ FString URailwayGeoDataSettings::ResolveDataRoot(FName Key)
 	return IFileManager::Get().DirectoryExists(*Full) ? Full : FString();
 }
 
+bool URailwayGeoDataSettings::IsValidDataRootKey(FName Key)
+{
+	return IsValidKey(Key);
+}
+
 bool URailwayGeoDataSettings::IsMapped(FName Key)
 {
 	return !FindFolder(Key).IsEmpty();

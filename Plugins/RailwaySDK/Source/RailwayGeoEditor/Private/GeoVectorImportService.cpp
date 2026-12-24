@@ -116,11 +116,16 @@ bool FGeoVectorImportService::ResolveInputFile(FName DataRoot, const FString& En
 	if (DataRoot.IsNone())
 		return Refuse(TEXT("No data root is selected. Enter the key of the folder that contains your files in 'Data Root'. "
 			"Keys are set in Editor Preferences > Plugins > Railway Geo Data."));
+	// The key is not repeated here: it may be a folder typed into the wrong field.
+	if (!URailwayGeoDataSettings::IsValidDataRootKey(DataRoot))
+		return Refuse(TEXT("'Data Root' needs a key, not a folder. A key has only letters, digits, '_' and '-'. "
+			"Keys are set in Editor Preferences > Plugins > Railway Geo Data."));
 	const FString Root = URailwayGeoDataSettings::ResolveDataRoot(DataRoot);
 	if (Root.IsEmpty())
 	{
 		if (URailwayGeoDataSettings::IsMapped(DataRoot))
-			return Refuse(FString::Printf(TEXT("The folder of data root '%s' does not exist. Choose it again in Editor Preferences > Plugins > Railway Geo Data."), *Key));
+			return Refuse(FString::Printf(TEXT("The folder of data root '%s' does not exist. Choose it again in Editor Preferences > Plugins > Railway Geo Data "
+				"(-RailwayGeoDataRoot on the command line has priority)."), *Key));
 		return Refuse(FString::Printf(TEXT("Data root '%s' is not mapped on this machine (Editor Preferences > Plugins > Railway Geo Data "
 			"or -RailwayGeoDataRoot=%s=<folder>)."), *Key, *Key));
 	}

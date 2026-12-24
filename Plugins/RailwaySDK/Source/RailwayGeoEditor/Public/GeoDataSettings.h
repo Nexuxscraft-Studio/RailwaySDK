@@ -22,6 +22,8 @@ public:
 
 	/** Absolute existing folder with a trailing slash, or empty when unmapped or missing. */
 	static FString ResolveDataRoot(FName Key);
+	/** Letters, digits, '_' and '-' only. */
+	static bool IsValidDataRootKey(FName Key);
 	/** A folder is configured for the key, whether it exists or not. */
 	static bool IsMapped(FName Key);
 	/** Stores the mapping; persists it in the per-user config unless bSave is false (tests, CI). */

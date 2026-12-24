@@ -183,7 +183,9 @@ struct FRasterWindow
             if (!FGeoVectorImportService::ResolveInputFile(R.DataRoot,R.Files[Row].FilePath,Path,Relative,Reason))
                 return Show(FString::Printf(TEXT("Files [%d]: %s"),Row,*Reason.ToString()));
             int64 Size=IFileManager::Get().FileSize(*Path);
-            if (Size<=0 || Size>MaxFileBytes || Task.ShouldCancel()) return Show(TEXT("Cancelled, missing file or >256 MiB"));
+            if (Task.ShouldCancel()) return Show(TEXT("Cancelled"));
+            if (Size<=0 || Size>MaxFileBytes)
+                return Show(FString::Printf(TEXT("Files [%d]: '%s' %s"),Row,*Relative,Size<=0 ? TEXT("is empty or cannot be read.") : TEXT("is larger than 256 MiB.")));
             TArray<uint8> Bytes;
             if (!FFileHelper::LoadFileToArray(Bytes,*Path) || Bytes.Num()!=Size) return Show(TEXT("Read error"));
             auto Hash=Sha256OfBytes(Bytes);

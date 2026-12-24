@@ -103,7 +103,7 @@ void RunImport(const TArray<FString>& Args)
 	const FString Root = URailwayGeoDataSettings::ResolveDataRoot(Request.DataRoot);
 	if (Root.IsEmpty())
 	{
-		Print(TEXT("Data root is not mapped: ") + Args[1], true);
+		Print(TEXT("Data root is not mapped or its folder does not exist."), true);
 		return;
 	}
 	Request.File.FilePath = Root / Args[2];

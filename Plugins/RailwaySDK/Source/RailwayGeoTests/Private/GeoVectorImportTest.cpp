@@ -477,8 +477,14 @@ bool FGeoInputFileTest::RunTest(const FString&)
 		if (!FFileHelper::SaveStringToFile(TEXT("x"), *File)) return false;
 	if (!TestTrue(TEXT("Data root"), URailwayGeoDataSettings::SetDataRoot(Key, Root, false))) return false;
 
-	FString Dialog = Root / TEXT("tile.tif");
-	if (!TestTrue(TEXT("Dialog result is relative"), FPaths::MakePathRelativeTo(Dialog, *(FString(FPlatformProcess::BaseDir()) / TEXT(""))) && FPaths::IsRelative(Dialog))) return false;
+	// The file dialog returns paths relative to the process folder when both are on one drive.
+	auto AsDialog = [](FString Path)
+	{
+		const FString Absolute = Path;
+		return FPaths::MakePathRelativeTo(Path, *(FString(FPlatformProcess::BaseDir()) / TEXT(""))) && FPaths::IsRelative(Path) ? Path : Absolute;
+	};
+	const FString Dialog = AsDialog(Root / TEXT("tile.tif"));
+	if (!FPaths::IsRelative(Dialog)) AddInfo(TEXT("Project and engine are on different drives: relative dialog results are not tested."));
 	struct FAccepted { const TCHAR* What; FString Entry; const TCHAR* Relative; };
 	for (const FAccepted& C : TArray<FAccepted>{
 		{TEXT("absolute"), Root / TEXT("tile.tif"), TEXT("tile.tif")},
@@ -519,6 +525,9 @@ bool FGeoInputFileTest::RunTest(const FString&)
 		{TEXT("parent folder"), Key, Base / TEXT("parent.tif"), TEXT("'parent.tif' is outside")},
 		{TEXT("relative way out"), Key, TEXT("../parent.tif"), TEXT("'parent.tif' is outside")},
 		{TEXT("absolute way out"), Key, Root / TEXT("../DGM1_other/tile.tif"), TEXT("'tile.tif' is outside")},
+		{TEXT("dialog result in the sibling folder"), Key, AsDialog(Outside), TEXT("'tile.tif' is outside")},
+		{TEXT("dialog result in the parent folder"), Key, AsDialog(Base / TEXT("parent.tif")), TEXT("'parent.tif' is outside")},
+		{TEXT("folder typed as key"), FName(*Root), Root / TEXT("tile.tif"), TEXT("needs a key, not a folder")},
 		{TEXT("quoted way out"), Key, TEXT("\"..\\parent.tif\""), TEXT("'parent.tif' is outside")},
 		{TEXT("alternate data stream"), Key, TEXT("tile.tif:stream"), TEXT("is outside")}})
 	{

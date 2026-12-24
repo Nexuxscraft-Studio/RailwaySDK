@@ -1,6 +1,7 @@
 // Minimal vector import window (Build 005.4): a details view of FRailwayVectorImportRequest plus
 // Probe, Import, Reimport and Draw actions. No new Blueprint API; not a full RailwayEditor.
 #include "GeoVectorCommands.h"
+#include "HAL/FileManager.h"
 #include "GeoDataSettings.h"
 #include "GeoVectorImportService.h"
 #include "RailwayDefinitions.h"
@@ -46,10 +47,12 @@ struct FWindowState
 
 	FReply MapRoot()
 	{
-		const FString Folder = FPaths::GetPath(FGeoVectorImportService::CleanEntry(Request.File.FilePath));
+		// Only an existing file may set the root, so a mistyped relative entry never maps the engine folder.
+		const FString File = FPaths::ConvertRelativePathToFull(FGeoVectorImportService::CleanEntry(Request.File.FilePath));
+		const FString Folder = IFileManager::Get().FileExists(*File) ? FPaths::GetPath(File) : FString();
 		Show(URailwayGeoDataSettings::SetDataRoot(Request.DataRoot, Folder) ?
 			FString::Printf(TEXT("Data root '%s' mapped to the file's folder for this user."), *Request.DataRoot.ToString()) :
-			FString(TEXT("Choose a file and a data root key (letters, digits, '_' or '-').")));
+			FString(TEXT("Choose an existing file with the \"...\" button and enter a data root key (letters, digits, '_' or '-').")));
 		return FReply::Handled();
 	}
 
