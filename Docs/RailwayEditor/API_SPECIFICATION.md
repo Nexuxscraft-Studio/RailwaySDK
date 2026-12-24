@@ -1,0 +1,137 @@
+# RailwayEditor — API specification
+
+Status: proposed contracts. Names can change in the sub-build that implements them; the responsibilities should not. Existing functions are marked **exists**.
+
+## 1. Results
+
+```cpp
+enum class ERailwayIssueSeverity : uint8 { Info, Warning, Error };
+
+struct FRailwayEditorIssue
+{
+    ERailwayIssueSeverity Severity;
+    FName Code;                 // stable, for tests and documentation
+    FText What;                 // what is wrong
+    FText Fix;                  // what the user can do
+    FSoftObjectPath Asset;      // optional target
+    TOptional<FVector> World;   // optional place, cm
+    TOptional<double> Station;  // optional, m
+};
+
+template <class T> struct TRailwayEditorResult { TOptional<T> Value; TArray<FRailwayEditorIssue> Issues; };
+```
+
+Existing services return report strings. RailwayEditor wraps them; structured issues are added to the corridor service in 006.4. Tokens and absolute paths never enter an issue.
+
+## 2. Route context
+
+```cpp
+UCLASS() class URailwayEditorSubsystem : public UEditorSubsystem
+{
+    bool OpenRoute(URailwayRouteDefinition&, FText& Error);
+    const FRailwayRouteContext* Context() const;   // route, geo, terrain, anchor, geometry assets, frame
+    FRailwaySelection& Selection();                 // alignment id, element ids, station range, terrain tiles
+    FRailwayTaskQueue& Tasks();                     // one writer at a time, progress, cancel
+    FOnRailwayContextChanged OnChanged;
+};
+```
+
+The frame comes from `URailwayGeoSubsystem::GetRouteFrame` and `GetRouteToWorld` (**exists**). Map change, PIE start and editor shutdown cancel tasks and clear previews.
+
+## 3. Edit operations (`EditCore`, engine-free)
+
+```cpp
+struct FStationMap { std::string FromSegment, ToSegment; double From0, From1, To0, To1; };  // To1 < To0: reversed
+struct FEditedAlignment { Track::FTrackAlignmentDesc Desc; Track::FTrackBuildReport Report;
+                          std::shared_ptr<const Track::FTrackAlignment> Built; };
+struct FAlignmentEdit { std::vector<FEditedAlignment> Results; std::vector<std::string> RemovedSegments;
+                        std::vector<FStationMap> Map; std::string Refusal; };   // 0, 1 or 2 results
+using FNewId = std::function<Track::FTrackElementId()>;                       // injected, fixed in tests
+
+FAlignmentEdit AppendElement (const Desc&, EEnd, const FHorizontalElementDesc&);
+FAlignmentEdit SplitElement  (const Desc&, FStation, const FNewId&);
+FAlignmentEdit SplitAlignment(const Desc&, FStation, const FNewId&);
+FAlignmentEdit Join          (const Desc& A, EEnd, const Desc& B, EEnd);
+FAlignmentEdit Reverse       (const Desc&);
+FAlignmentEdit SetGauge      (const Desc&, const FTrackGaugeDesc&);
+FAlignmentEdit RemoveElements(const Desc&, span<const FTrackElementId>);
+FAlignmentEdit SetElementValues(const Desc&, FTrackElementId, const FElementValues&);
+std::vector<FConnection> Connect(const FEndPose& A, const FEndPose& B, const FConnectOptions&, std::vector<FConnectRefusal>&);
+```
+
+- `Built` is set only when `FTrackAlignmentBuilder::Build` (**exists**) reports no error.
+- `FStationMap` lists old and new station intervals with segment and direction, so that later markers can be moved (risk K-05 of RailwayTrack).
+- `RailwayTrackConversion.h` has `ToDesc` (**exists**); the reverse `FromDesc` is missing and is added in 006.7.
+- Element IDs stay when an element only changes its values. An element split keeps the ID on the first part and creates a new ID for the second. A track split keeps the segment ID on the first track; Join keeps the ID of the first track and reports the other as removed. Element IDs are unique in the whole route: copying an asset or joining a copy creates new ones, because the builder only checks one alignment.
+
+## 4. Tools
+
+```cpp
+struct FRailwayToolDescriptor
+{
+    FName Id; FText Name; FText Tooltip; FSlateIcon Icon; FName Area; int32 Order;
+    TFunction<UInteractiveToolBuilder*(UObject* Outer)> Builder;     // or
+    TFunction<TSharedRef<SWidget>(FRailwayRouteContext&)> Panel;
+    TFunction<bool(const FRailwayRouteContext&, FText& WhyNot)> CanRun;
+    TSharedPtr<FUICommandInfo> Command;      // needed for UEdMode::RegisterTool and own shortcuts
+};
+struct FRailwayExtensionHandle { FName Owner; uint32 Id; };
+class IRailwayEditorExtensions   // module interface of RailwayEditor
+{
+    FRailwayExtensionHandle RegisterArea(FName Owner, FName Id, FText Name, int32 Order);
+    FRailwayExtensionHandle RegisterTool(FName Owner, const FRailwayToolDescriptor&);
+    FRailwayExtensionHandle RegisterValidator(FName Owner, FName Id, TFunction<void(FRailwayRouteContext&, TArray<FRailwayEditorIssue>&)>);
+    FRailwayExtensionHandle RegisterWizardPage(FName Owner, const FRailwayWizardPage&);   // page F comes from the imagery module
+    FRailwayExtensionHandle RegisterReferenceSource(FName Owner, TSharedRef<IRailwayReferenceSource>);
+    void Unregister(FRailwayExtensionHandle); void UnregisterOwner(FName Owner);
+    FSimpleMulticastDelegate OnChanged;
+};
+```
+
+RailwayMarkers, Turnouts and later modules add their editor parts here. `IRailwayReferenceSource` states name, visible or not, tracing use, licence and attribution of a picture or line that the user can draw from. An area without tools is hidden. A disabled tool shows its `WhyNot` text. Registration works at any time; an open mode rebuilds its toolbar. A module calls `UnregisterOwner` in `ShutdownModule`; a running tool of this owner is cancelled first, so no function of an unloaded module stays.
+
+## 5. Services used
+
+| Need | Service |
+|---|---|
+| Create route assets | `IGeoAssetWriter::CreateRouteSet` (**exists**) |
+| Import a reference line | `FGeoVectorImportService::Probe/Import` (**exists**) |
+| Tiles, coverage, estimate, generation | `FRailwayTerrainCorridorService` (**exists**) |
+| CRS search and origin check | `SuggestCrs`, `ListCrs`, `ValidateOrigin` (new in RailwayGeoImport, 006.3) |
+| Index a folder without a manifest | `ProbeElevationFolder` (new in RailwayGeoEditor, 006.4) |
+| Plan, coverage and estimate without assets and level | `FRailwayTerrainPreflight` (new in RailwayGeoEditor, 006.4) |
+| Height at one point from source files | `SampleSourceHeight` (new, 006.4) |
+| Data root for a folder | `FRailwayDataRoots::FindOrAdd(Folder, Consent)` (moved out of the corridor window, 006.3) |
+| Level and anchor | `FRailwayLevelService::CreateOrOpen`, `PlaceAnchor` (new in RailwayEditor, 006.3) |
+
+## 6. Imagery
+
+```cpp
+struct FRailwayImageryTileKey { int32 Z, X, Y; };          // XYZ, row 0 = north
+struct FRailwayImageryTile { FRailwayImageryTileKey Key; int32 Width, Height; TArray64<FColor> Pixels; FString Attribution; };
+enum class ERailwayTracingUse : uint8 { Unknown, Allowed, Forbidden };
+
+class IRailwayImageryProvider
+{
+public:
+    virtual FRailwayImageryInfo Info() const = 0;           // name, projection, levels, tile size, attribution, logo, tracing use
+    virtual void Connect(TFunction<void(ERailwayImageryState, FText)>) = 0;
+    virtual FRailwayImageryRequest Request(const FRailwayImageryTileKey&, float Priority,
+        TFunction<void(TSharedPtr<FRailwayImageryTile>, ERailwayImageryError)>) = 0;
+    virtual void Cancel(FRailwayImageryRequest) = 0;
+};
+
+class IRailwayImageryOverlay
+{
+    void SetProvider(TSharedPtr<IRailwayImageryProvider>);
+    void SetVisible(bool); void SetOpacity(float);          // 0..1
+    void SetBudget(const FRailwayImageryBudget&);
+    FRailwayImageryStatus Status() const;                   // loading, tiles, memory, last error, attribution
+};
+```
+
+Providers register by name with `RailwayEditorImagery`. Callbacks arrive on the game thread. `Unknown` and `Forbidden` tracing use blocks the track tools' "trace" hint and shows a warning, see [IMAGERY_LICENSING](IMAGERY_LICENSING.md). No interface carries a token; the plugin reads it from its own store.
+
+## 7. Compatibility
+
+These are editor interfaces: no promise of binary stability before 006.10. No Blueprint interface is planned in Build 006 (brief §22).

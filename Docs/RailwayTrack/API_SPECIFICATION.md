@@ -369,7 +369,7 @@ All variables use the Railway.Track.Debug. prefix.
 | `GetLength` | `GetHorizontalLength` + `GetLength3D` | Two different lengths (COORDINATE_SYSTEM §5); an unqualified name invites misuse |
 | `EvaluatePosition` | kept; returns track centre C(s). `EvaluateReferencePosition` added | Pivot offset (LowRail) |
 | `ProjectPositionToTrack` | `ProjectPoint` / `ProjectPointNear` | Multiple candidates; hinted variant for vehicles |
-| `FindSegmentAtDistance` | `FindElementAtStation` (+ `DistanceToStation`) | "Segment" is reserved for network edges (Build 006); lookup is by station |
+| `FindSegmentAtDistance` | `FindElementAtStation` (+ `DistanceToStation`) | "Segment" is reserved for network edges (Build 008); lookup is by station |
 | — | `EvaluateHeading`, `EvaluateElevation`, `StationToDistance`, `DistanceToStation`, `EvaluateTrackFrames`, `SampleStations`, `OrientFrame` | Required by physics, rendering and tests |
 
 ## Build 003.6 implementation notes

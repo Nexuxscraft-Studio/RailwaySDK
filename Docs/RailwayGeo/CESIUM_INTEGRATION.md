@@ -2,6 +2,8 @@
 
 Status: Build 005.1 research (proposed). Cesium is **optional** and never a mandatory dependency (GEO-D14). RailwayGeo works without Cesium, without any user account and offline.
 
+> Update 2026-12-24: this document covers Cesium **terrain** as distant background only (005.9, deferred). Aerial imagery on the native Landscape is specified in [RailwayEditor CESIUM_INTEGRATION](../RailwayEditor/CESIUM_INTEGRATION.md) (Build 006.6) and has newer compatibility findings.
+
 ## 1. Findings (2026-12-20)
 
 | Topic | Finding | Source |

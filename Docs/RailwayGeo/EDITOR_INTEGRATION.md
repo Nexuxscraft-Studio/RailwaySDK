@@ -73,6 +73,8 @@ Rules:
 
 ## 10. Wizard service contract — EDT-REV-2/17/21
 
+> State 2026-12-24: of this sketch `CreateRouteSet`, `HeadingFromGridBearing`, `ComputeGroundScaleFactor` and `MakeGeoFrame` (here called `MakeRouteFrame`) exist. The others are not implemented; RailwayEditor plans them in 006.3 and 006.4 ([ROUTE_CREATION_WIZARD](../RailwayEditor/ROUTE_CREATION_WIZARD.md)).
+
 All services are synchronous on the game thread unless marked async (async ones take an `FGeoCancelToken` and report progress). Results are `FGeoImportResult<T>` with an issue list.
 
 | Step | Service (module) | Signature (sketch) |

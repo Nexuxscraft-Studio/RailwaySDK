@@ -69,7 +69,7 @@ One `ARailwayTrackPreviewActor` with one `URailwayTrackRenderComponent`, which o
 
 The render component (or a later `URailwayTrackRenderSubsystem` holding several alignments) activates chunks whose AABB is within the load radius of any streaming source (player camera / `UWorld` streaming sources) and releases chunks beyond the unload radius. Generation runs on workers; game-thread finalization is budgeted per frame (PERFORMANCE_STRATEGY §4). Chunks stay deterministic, so a re-generated chunk is identical to its previous version. LWC: positions are double until the chunk origin; components carry double world transforms.
 
-### 4.3 Baked, World Partition-streamed (Build 005+; interfaces fixed now)
+### 4.3 Baked, World Partition-streamed (later build; interfaces fixed now)
 
 An editor bake converts each chunk to persistent assets (rail/bed `UStaticMesh` with Nanite after RR-O05, ISM data) inside one `ARailwayTrackChunkActor` per chunk, placed at `RouteToWorld(100·O_c)`, spatially loaded by World Partition and eligible for HLOD. The bake records `FChunkKey`; a re-bake regenerates only chunks whose geometry or visual hash changed. Requires the track geometry asset decision (RailwayTrack O-01) because baked chunks must reference persistent alignment data.
 
@@ -96,7 +96,7 @@ Mesh data reuse across chunks (identical straight chunks) is not attempted in Bu
 | Geometry memory | RailwayTrack alignments < 2 MB per 200 km (measured 1,888,902 bytes, 10,000 elements, 003.10). Never streamed. |
 | Mesh memory | LOD0 ~2.4 MB/km (estimate, MESH_GENERATION §8) → only loaded chunks resident; 100 km fully resident would be ~240 MB LOD0 and is not a supported mode |
 | Coordinates | double route-local, chunk-local float32, LWC world transforms |
-| Several alignments | one render component per alignment in Build 004; network-level management with Build 006 topology |
+| Several alignments | one render component per alignment in Build 004; network-level management with Build 008 topology |
 
 ## 004.8 implementation
 

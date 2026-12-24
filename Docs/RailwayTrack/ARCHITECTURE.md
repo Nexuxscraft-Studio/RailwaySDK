@@ -12,7 +12,7 @@ In scope for Build 003:
 - Chaining of elements, continuity validation, station/distance queries, frame and rail evaluation, and point projection.
 - Unreal serialization structs, conversion to Unreal space and debug visualization.
 
-Out of scope (later builds; interfaces only keep room for them): network topology and directed traversal (later build, number pending GEO-O14), turnouts and crossings (007), track editor (later build, GEO-O14), rail/sleeper rendering (004), georeferenced imports (005 RailwayGeo), vehicle physics (009). No HSB-specific values and no real-railway parameter defaults.
+Out of scope (later builds; interfaces only keep room for them): network topology and directed traversal (008), turnouts and crossings (009), track editor (006), rail/sleeper rendering (004), georeferenced imports (005 RailwayGeo), vehicle physics (011). No HSB-specific values and no real-railway parameter defaults.
 
 ## 2. Decision register
 
@@ -70,9 +70,9 @@ classDiagram
     FTrackAlignment "1" *-- "1..*" FCantInterval
 ```
 
-- An **alignment** is a continuous, unbranched piece of track from one future network node to another. In Build 006 one alignment becomes the geometry of one network segment (edge). Turnout geometry (Build 007) will consist of alignments for each path through the turnout, joined at nodes.
+- An **alignment** is a continuous, unbranched piece of track from one future network node to another. In Build 008 one alignment becomes the geometry of one network segment (edge). Turnout geometry (Build 009) will consist of alignments for each path through the turnout, joined at nodes.
 - The three layers (horizontal, profile, cant) are **independent station-indexed functions** with their own breakpoints. Their element boundaries need not coincide. A query looks up each layer separately.
-- Gauge parameters (`GaugeM`, `CantReferenceWidthM`, `GaugeMeasurementDepthM`) and `CantPivot` are per alignment. A gauge change inside one alignment is not supported; gauge changes happen at network nodes (Build 006+). This supports narrow, standard and broad gauge equally. The engine contains no gauge constants.
+- Gauge parameters (`GaugeM`, `CantReferenceWidthM`, `GaugeMeasurementDepthM`) and `CantPivot` are per alignment. A gauge change inside one alignment is not supported; gauge changes happen at network nodes (Build 008+). This supports narrow, standard and broad gauge equally. The engine contains no gauge constants.
 
 ## 4. Module structure (D-13)
 
@@ -134,7 +134,7 @@ flowchart LR
 - Element i covers `[S_i, S_i + L_i)`. The last element covers `[S_n, L]`. Lookup is binary search over `S_i`, O(log n), or O(1) with a valid cursor hint (check the hinted element, then its neighbours).
 - `ETrackSide::After` (default) selects the element starting at a boundary. `ETrackSide::Before` selects the element ending there. Use `Before` for one-sided limits of discontinuous quantities (curvature at an arc–straight joint, cant gradient at ramp ends, z'' at vertical curve ends) when moving in reverse.
 - Continuous quantities (position, heading, elevation, grade where C1, cant) give the same value on both sides within the continuity tolerances.
-- Station tolerance: `ε_s = 1e-9 m + 16·DBL_EPSILON·L`. Stations in `[−ε_s, 0)` or `(L, L + ε_s]` are clamped and return status `Ok`. Beyond that the out-of-range policy applies (D-11). Frames carry informational flags `bAtStart`/`bAtEnd` (station within ε_s of 0 or L), so vehicles know when to hand over to the next alignment (Build 006).
+- Station tolerance: `ε_s = 1e-9 m + 16·DBL_EPSILON·L`. Stations in `[−ε_s, 0)` or `(L, L + ε_s]` are clamped and return status `Ok`. Beyond that the out-of-range policy applies (D-11). Frames carry informational flags `bAtStart`/`bAtEnd` (station within ε_s of 0 or L), so vehicles know when to hand over to the next alignment (Build 008).
 
 ## 7. Continuity policy (D-09)
 
@@ -158,7 +158,7 @@ Sanity bounds (always errors, guard against data corruption): finite values ever
 
 - `FTrackElementId` is 128-bit (`uint64 Hi, Lo`). It maps 1:1 to `FGuid` in Unreal. For words A, B, C, D in display order, Hi = (uint64(A) << 32) | B and Lo = (uint64(C) << 32) | D, independent of host byte order. It is created once when an element is created, preserved through edits of its parameters, and never reused. Splitting an element keeps the ID on the first part and creates a new ID for the second. Merging keeps the first ID.
 - The alignment ID is the `FName` from `URailwayTrackNetworkDefinition::SegmentIds` (Build 002). Core stores it as an opaque `std::string` for diagnostics only. Runtime lookups use indices assigned at load.
-- Profile PVIs and cant points have no IDs in Build 003. Markers that need stable references to them (ranges, stops) refer to **stations on an alignment ID**. Remapping on edits is a Build 005/006 concern, recorded as risk K-05.
+- Profile PVIs and cant points have no IDs in Build 003. Markers that need stable references to them (ranges, stops) refer to **stations on an alignment ID**. Remapping on edits is a concern of Build 006 (station map) and 010 (markers), recorded as risk K-05.
 
 ## 9. Concurrency, determinism, memory
 
@@ -237,7 +237,7 @@ No lookup tables, SIMD or caches beyond the clothoid knots are planned until a m
 | K-02 | Left-handed axis layout misread as right-handed, giving wrong curve or cant signs | Component-defined cross product; sign table; reference tests with left/right mirror pairs |
 | K-03 | Unreal roll sign or FRotator conventions misapplied | Basis-vector → FQuat only; axis-rotation test |
 | K-04 | Quadrature accuracy insufficient for future transition types | Each new type is measured against a 50-digit reference before acceptance |
-| K-05 | Station-based markers become invalid after geometry edits | Remap policy in Build 005/006; stable element IDs give anchors |
+| K-05 | Station-based markers become invalid after geometry edits | Station map of the edit operations in Build 006; stable element IDs give anchors |
 | K-06 | Pivot/cant reference width differ per real railway and are set wrongly | Explicit fields without defaults in data; owner/data-source decision (O-04, O-05) |
 | K-07 | Projection picks the wrong local minimum (bridges, hairpins) | All candidates returned; hinted mode; tests with stacked/hairpin geometry |
 | K-08 | `TrackCore/` boundary erodes (UE types creep in) | Standalone compile check in 003.1 and per sub-build |
@@ -248,6 +248,7 @@ No lookup tables, SIMD or caches beyond the clothoid knots are planned until a m
 | ID | Question | Recommendation |
 |---|---|---|
 | O-01 | Container for serialized geometry: new `URailwayTrackGeometryDefinition` asset type (needs a DefaultGame.ini entry) vs extending `URailwayTrackNetworkDefinition` | New asset type in RailwayTrack |
+| | O-01 update 2026-12-24: proposal with comparison in [TRACK_PERSISTENCE](../RailwayEditor/TRACK_PERSISTENCE.md), ED-O03 | approved in principle; schema in 006.7 |
 | O-02 | Adopt D-01 (core frame = existing route-local frame) | Adopt |
 | O-03 | Add vector math to RailwayCore later or keep it in RailwayTrack | Keep in RailwayTrack until a second module needs it |
 | O-04 | Which cant pivot applies to the first test content and later to real routes | `Centerline` for synthetic tests; real routes need sourced data |
@@ -255,7 +256,7 @@ No lookup tables, SIMD or caches beyond the clothoid knots are planned until a m
 | O-06 | Need for circular vertical curves | Defer until a data source requires them |
 | O-07 | Bloss/sinusoidal transitions priority and primary-source verification | After Build 003, on demand |
 | O-08 | Verify Unreal `FRotator` roll sign for display only | Verified in 003.9 on F1. Positive cant gives positive display roll. Never used for geometry |
-| O-09 | Should Build 006 allow gauge change inside an alignment? | No; gauge changes at nodes only |
+| O-09 | Should Build 008 allow gauge change inside an alignment? | No; gauge changes at nodes only |
 | O-10 | Mapping to Build 002 fields: `MaxCantMeters` ("rail height difference") is compared with h (measured along U0, this spec) or h·cos θ (vertical)? Platform `HeightMeters` ("above rail level") is measured from which rail point under cant/LowRail? | Compare MaxCantMeters with h (differs < 0.2 % for \|g\| ≤ 0.063). Platform height: decide in the platform build, relative to the running-surface point of the platform-side rail, measured along Z |
 
 ## Build 003.10 implementation review

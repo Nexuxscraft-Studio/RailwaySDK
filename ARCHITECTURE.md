@@ -35,7 +35,9 @@ Root RailwaySDK.uproject is a development/test host. Reusable implementation bel
 | RailwayGeo | CRS/vertical datum, transformations, DEM/LiDAR/KML imports, optional Cesium |
 | RailwayAudio | State-driven MetaSounds, RPM/load, rail joints, squeal and brake audio |
 | RailwayEditor | UE editor tools, route wizard, track laying, network editing, validation/debuggers |
-| RailwayMarkers / RailwayMap | Secondary: track ranges and 2D route map; initially may live in Track/Editor |
+| RailwayTurnouts | Turnout geometry and paths on top of the network (Build 009) |
+| RailwayMap | Interactive schematic map for the simulator (Build 007). Not an editor, not an aerial map, never a geometry source |
+| RailwayMarkers | Track ranges, stations, platforms and stops (Build 010) |
 | RailwayInput / RailwayControls | Later: Enhanced Input integration, switches, levers, interlocks and state mapping |
 
 ## Track and routes
@@ -58,7 +60,7 @@ Use typed UE Primary Data Assets for major reusable definitions, and stable refe
 - GeoDefinition, TrackDefinition, TrackRuleDefinition, TrackNetworkDefinition, TurnoutDefinition.
 - StationDefinition: stable station ID, localized name, type/operational roles, route/location, optional bounds and platform references.
 - PlatformDefinition: reusable 3D assets, start/middle/end components, dimensions, snap anchor, default top height over rail and lateral offset, placement policy. PlatformMarker: track range, side, station and optional asset reference. StopMarker: position/direction and stopping constraints.
-- VehicleDefinition: stable ID, models, physical properties, system/physics graph references, cabs and audio. EngineDefinition, TransmissionDefinition, BrakeDefinition, wheelset/bogie, suspension and coupling definitions as required.
+- VehicleDefinition: stable ID, models, physical properties, PhysikGraph and system graph references, cabs and audio. EngineDefinition, TransmissionDefinition, BrakeDefinition, wheelset/bogie, suspension and coupling definitions as required.
 - Later: CabDefinition, ControlDefinition, InputDefinition, InstrumentDefinition, InteractionDefinition, ElectricalDefinition, AudioDefinition, AnimationDefinition; passenger/scenario/timetable/signalling definitions only when those systems enter scope.
 
 Editor design inspired by TSW's workflow, not copied proprietary code/assets. Route Map generated from the shared track network, dark schematic view, layers and selection/camera navigation, later live trains. Network Edit Mode / Edit Ranges selects start/end along one or multiple connected segments. Mark platforms, sidings, destinations, stops and other zones independently of 3D meshes. Reuse TrackRule as the authoritative source for speed restrictions rather than duplicate speed data.
@@ -67,7 +69,7 @@ Platform placement: select a PlatformDefinition from a range; auto-align with tr
 
 ## Physics and vehicle systems
 
-Own C++ railway physics; UE is the host, not the authority for traction/braking. Start with a simple longitudinal test vehicle before adding complex powertrains. Fixed timestep independent of rendering, explicit state, numerical/energy checks and tests. Physics Graph describes physical topology; a validator/compiler constructs a runtime representation resolved by coupled solvers, not a one-direction Blueprint execution graph. Physical ports should model conjugate quantities and feedback (torque/angular velocity, force/velocity, pressure/flow, voltage/current, thermal quantities). Control and telemetry ports are distinct. Solver design and time step remain open until validated. C++ custom nodes must remain possible. Visual editor and live debugging follow the runtime/API.
+Own C++ railway physics; UE is the host, not the authority for traction/braking. Start with a simple longitudinal test vehicle before adding complex powertrains. Fixed timestep independent of rendering, explicit state, numerical/energy checks and tests. PhysikGraph (official name since 2026-12-24) describes physical topology; a validator/compiler constructs a runtime representation resolved by coupled solvers, not a one-direction Blueprint execution graph. Physical ports should model conjugate quantities and feedback (torque/angular velocity, force/velocity, pressure/flow, voltage/current, thermal quantities). Control and telemetry ports are distinct. Solver design and time step remain open until validated. C++ custom nodes must remain possible. Visual editor and live debugging follow the runtime/API.
 
 Controls: Enhanced Input and interactive cab objects map to typed commands; stateful buttons, switches, detented/continuous levers and interlocks drive system state, not direct arbitrary force/velocity changes. Instruments, animations and MetaSounds consume typed telemetry. Keep custom C++ extensions and optional Blueprints. Separate system/control graph from physical solver as appropriate; avoid duplicating native UE animation/audio graphs.
 
@@ -102,3 +104,24 @@ Build 004.4 architecture extension (proposed, pending owner approval): rails may
 ### Build 005 RailwayGeo (proposed)
 
 The RailwayGeo architecture is specified in `Docs/RailwayGeo/` (start with [ARCHITECTURE](Docs/RailwayGeo/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayGeo/DECISIONS.md)). Build 005.2 implements the foundation under GEO-O01/O02/O17. The target architecture includes a runtime module `RailwayGeo` (engine-free `GeoCore/` plus `GeoUnreal/`), an UncookedOnly `RailwayGeoImport` for parsers, PROJ-based CRS/datum work and terrain processing, an editor module `RailwayGeoEditor` for Landscape generation, and Cesium only as a separate optional plugin. RailwayTrack, RailwayRendering and RailwayPhysics never depend on RailwayGeo. The route frame keeps its contract and is defined from geography as a local Transverse Mercator projection at the geographic origin (grid north = true north there), rotated by the heading, with Z = physical height minus origin height in one explicit vertical CRS; ENU, UTM and Unreal coordinates are never equated with it. Horizontal and vertical CRS are separate and never guessed. Shipping uses only own, validated geodesy code; PROJ and file parsers stay out of cooked builds. Terrain is a corridor of route-frame tiles with shared borders feeding editor-generated Landscape blocks and runtime streaming; geodata never override track geometry or gradients. `URailwayGeoDefinition` moves to schema 2 with migration; two new definitions (`URailwayGeoSourceDefinition`, `URailwayTerrainDefinition`) carry provenance, licences and terrain settings. No world origin rebasing; LWC plus the single RailwayTrack `RouteToWorld` placement shared by track and terrain (GEO-D21; no separate offset).
+
+### Build 006 RailwayEditor (proposed)
+
+The RailwayEditor architecture is specified in `Docs/RailwayEditor/` (start with [ARCHITECTURE](Docs/RailwayEditor/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayEditor/DECISIONS.md)). Approved in principle on 2026-12-24; key points: editor modules `RailwayEditor` and `RailwayEditorImagery` that use the existing services and are never part of a game target; aerial imagery as an independent overlay on the native Landscape, without any change of materials, geometry or collision; Cesium ion as the standard imagery source, only in the optional plugin `RailwayCesium`; a new asset `URailwayTrackGeometryDefinition` in RailwayTrack as saved owner of track geometry. RailwayEditor does not depend on RailwayMap. Build numbers are in [ROADMAP](ROADMAP.md).
+
+### Owner decisions on authoring (2026-12-24)
+
+Binding, documented now, **not implemented**.
+
+| ID | Decision |
+|---|---|
+| SDK-B01 | Route development is completely no-code |
+| SDK-B02 | Vehicle development uses Blueprints, data assets and a visual physics graph. Vehicle developers do not need to write C++ |
+| SDK-B03 | The native simulation core stays in C++ |
+| SDK-B04 | The visual vehicle physics system is officially named **PhysikGraph** |
+| SDK-B05 | PhysikGraph is specified and developed in Build 011 RailwayPhysics |
+| SDK-B06 | Vehicle integration and the Blueprint API follow in Build 012 RailwayVehicle |
+
+How this fits the rule that physical computation does not move into Blueprint graphs: PhysikGraph **describes** the model (parts, connections, parameters); the C++ core checks and calculates it with a fixed time step. It is not executed as a Blueprint. Blueprints read state and send typed commands. C++ stays possible for own extensions, but is not required.
+
+Open for the specification in 011.1: node set, units and checks of connections, stored format and versions, order of calculation and loops, how missing data are marked, interface for own C++ nodes (they must stay possible), performance per vehicle. Module and class names are not fixed.

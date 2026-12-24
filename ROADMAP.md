@@ -1,28 +1,55 @@
 # RailwaySDK roadmap
 
-The owner approves scope. This is the proposed build sequence; each build must have evidence before completion. Architecture V1.6 is a long-term target, not a request to implement all modules now.
+The owner approves scope. This is the build sequence; each build must have evidence before completion. Architecture V1.6 is a long-term target, not a request to implement all modules now.
 
-| Build | Scope | Acceptance gate |
-|---|---|---|
-| 001 Foundation | Repo, shared agent rules, blank C++ UE host, plugin skeleton, RailwayCore | Project opens; native/editor target builds; core SI/time/logging smoke tests; documentation and evidence |
-| 002 Definitions | Minimal typed definitions/registration/validation, stable IDs | Load a test definition, reject invalid data; tests |
-| 003 Geometry | Own straight/arc/clothoid, vertical profile, cant, track frame, chaining, projection and debug drawing (sub-builds 003.1–003.10, `Docs/RailwayTrack/IMPLEMENTATION_ROADMAP.md`) | Reference-value tests per sub-build, continuity and projection tests, UE debug view of a synthetic alignment, independent review |
-| 004 Rendering | Procedural rails and imported 3D rail meshes deformed along the track (004.4, proposed), instanced sleepers/fasteners, trackbed, chunking, LOD and an early preview actor (sub-builds 004.1–004.10, `Docs/RailwayRendering/IMPLEMENTATION_ROADMAP.md`) | Visible synthetic track in Editor and Shipping; geometry agreement with RailwayTrack; seam, determinism and placement tests; independent review |
-| 005 Geo | RailwayGeo: CRS and vertical datums, route-frame georeferencing, vector/raster/point-cloud import, Landscape generation, terrain streaming, optional Cesium (sub-builds 005.1–005.10, `Docs/RailwayGeo/IMPLEMENTATION_ROADMAP.md`; renumbering by owner brief, GEO-O14) | Reference transforms against published values and PROJ, round trips, import and tile seam tests, UE Editor/Shipping evidence per sub-build, independent review |
-| 006 Map | RailwayMap foundation on RailwayGeo interfaces (bounds, map projections, georeferenced imagery, KML layers) | Map/world coordinate round trips; no full UI before approval |
-| 007 Turnouts | First validated procedural turnout and traversal paths | Both paths traversable, switch state and mesh checks |
-| 008 Route wizard | Route origin, height, heading, map/definition creation using RailwayGeo services (geo foundations moved to Build 005) | Editor creates empty georeferenced route |
-| 009 Physics | Fixed-step longitudinal vehicle, resistance, grade, traction and braking | Analytic/reference tests, stable integration |
-| 010 Driving prototype | Basic test vehicle on synthetic meterspur track | Drive, brake, traverse and reproduce recorded tests |
+The order below was set by the owner in the Build 006.1 brief (2026-12-24) and is binding.
 
-Renumbered, pending owner confirmation (GEO-O14):
+| Build | Module | Status | Scope | Acceptance gate |
+|---|---|---|---|---|
+| 001 | RailwayCore | functionally complete | Repo, shared agent rules, blank C++ UE host, plugin skeleton, RailwayCore | Project opens; native/editor target builds; core SI/time/logging smoke tests; documentation and evidence |
+| 002 | RailwayDefinitions | functionally complete | Minimal typed definitions/registration/validation, stable IDs | Load a test definition, reject invalid data; tests |
+| 003 | RailwayTrack | functionally complete | Own straight/arc/clothoid, vertical profile, cant, track frame, chaining, projection and debug drawing (sub-builds 003.1–003.10, `Docs/RailwayTrack/IMPLEMENTATION_ROADMAP.md`) | Reference-value tests per sub-build, continuity and projection tests, UE debug view of a synthetic alignment, independent review |
+| 004 | RailwayRendering | functionally complete | Procedural rails and imported 3D rail meshes deformed along the track (004.4, proposed), instanced sleepers/fasteners, trackbed, chunking, LOD and an early preview actor (sub-builds 004.1–004.10, `Docs/RailwayRendering/IMPLEMENTATION_ROADMAP.md`) | Visible synthetic track in Editor and Shipping; geometry agreement with RailwayTrack; seam, determinism and placement tests; independent review |
+| 005 | RailwayGeo | functionally complete | RailwayGeo: CRS and vertical datums, route-frame georeferencing, vector/raster/point-cloud import, Landscape generation, terrain streaming, optional Cesium (sub-builds 005.1–005.10, `Docs/RailwayGeo/IMPLEMENTATION_ROADMAP.md`) | Reference transforms against published values and PROJ, round trips, import and tile seam tests, UE Editor/Shipping evidence per sub-build, independent review |
+| 006 | RailwayEditor | **current** (006.1 specification) | Workspace, route creation wizard, guided geodata and Landscape workflow, imagery overlay from Cesium ion on the native Landscape, track placement and editing, height profile, visuals, terrain fitting (sub-builds 006.1–006.10, `Docs/RailwayEditor/IMPLEMENTATION_ROADMAP.md`) | A user creates a route with official terrain and lays, saves and reloads track without internal knowledge; undo tests; Shipping without editor or Cesium code |
+| 007 | RailwayMap | planned | Interactive schematic map for the simulator, built on RailwayGeo and RailwayTrack. Never a geometry source and not used by RailwayEditor | Map/world coordinate round trips; no full UI before approval |
+| 008 | Network & TrackRules | planned | Topology, directed traversal, segment rules | Connectivity, rule interval and persistence tests |
+| 009 | RailwayTurnouts | planned | First validated procedural turnout and traversal paths (needs 008) | Both paths traversable, switch state and mesh checks |
+| 010 | RailwayMarkers | planned | Track ranges, stations, platforms, stops | To be defined in 010.1 |
+| 011 | RailwayPhysics | planned | Fixed-step longitudinal dynamics, resistance, grade, traction and braking in the native C++ core; **PhysikGraph**, the visual vehicle physics system (specification and implementation) | Analytic/reference tests, stable integration; a graph gives the same result as the same model built in C++ |
+| 012 | RailwayVehicle | planned | Vehicle composition with Blueprints, data assets and PhysikGraph; Blueprint API; basic test vehicle on synthetic metre-gauge track, built without C++ | Drive, brake, traverse and reproduce recorded tests |
+| 013 | RailwayControls | planned | Switches, levers, interlocks and state mapping | To be defined in 013.1 |
+| 014 | RailwayInput | planned | Enhanced Input integration | To be defined in 014.1 |
+| 015 | RailwayAudio | planned | State-driven MetaSounds, rail joints, squeal, brakes | To be defined in 015.1 |
 
-| Build | Scope | Acceptance gate |
-|---|---|---|
-| later Track editor | Basic own track placement and editing (previously Build 005) | Create/edit/save/reload test track |
-| later Network and rules | Topology, directed traversal, segment rules (previously Build 006) | Connectivity, rule interval and persistence tests |
+"Functionally complete" means that the agreed functions were merged. It does **not** close the open points below.
 
-007 Turnouts depends on network topology (Docs/RailwayTrack/ARCHITECTURE.md), which now has no number; the order of Network and Turnouts is part of GEO-O14.
+### Open points of 001–005
+
+| Point | State |
+|---|---|
+| Owner's manual editor check of 005.10 (DGM1 import) | **not passed**, open until the import works in the UI ([analysis](Docs/RailwayEditor/GEODATA_WORKFLOW.md)) |
+| 005.6 LiDAR and point clouds | deferred, not complete |
+| 005.9 Cesium terrain background | deferred, not complete. Imagery is a new scope in 006.6 |
+| Real route KML | postponed by the owner |
+| 50–170 ms hitches in the package near the open terrain edge (005.10) | open, cause unknown |
+| Editor memory growth of about 60 MiB per generated tile (005.8) | open, planned in 006.5 |
+| 50/100 km corridor with track; real overlaps and NoData | NOT RUN |
+| Baked World Partition track chunks (RR-O07), Nanite and HLOD | deferred |
+| Saved container for track geometry (RailwayTrack O-01) | approved in principle (ED-O03), built in 006.7 |
+
+### Next steps (owner, 2026-12-24)
+
+1. Build 006.1 is approved in principle; the draft pull request waits for the merge by the owner.
+2. The import messages and path reading of 005.10 are fixed in an own small pull request (ED-O16). Afterwards the owner repeats the manual import test.
+3. After the merge: Build 006.2.
+4. After 006.2: compile test of cesium-native (ED-O18).
+
+Routes are developed without code; vehicles with Blueprints, data assets and PhysikGraph ([owner decisions](ARCHITECTURE.md#owner-decisions-on-authoring-2026-12-24)).
+
+### Earlier numbering
+
+Older documents and BUILDLOG entries keep the numbers that were valid when they were written. Before 2026-12-24: 006 Map, 007 Turnouts, 008 Route wizard, 009 Physics, 010 Driving prototype, "later" Track editor and Network. Route wizard and track editor are now part of 006; the driving prototype is part of 011 and 012. This closes GEO-O14.
 
 Priorities beyond the first playable prototype: realistic vehicle models (T1), original/state-driven audio, terrain imports and small real route section; then secondary features such as track ranges/stations/platform snapping and route map, visual physics graphs and cab authoring. Physical node/runtime and control APIs evolve with real needs, not speculative graph UIs. AI, timetable, signalling, dispatcher, passenger and scenario systems are explicitly later.
 
@@ -30,6 +57,6 @@ Build order can change with owner approval if integration reveals dependencies. 
 
 Build 003.10 was accepted by the owner (RR-O16). Build 004.1 was merged in PR #18. Build 004.2 implements the [synthetic preview](Docs/RailwayRendering/EDITOR_QUICKSTART.md).
 
-Build 005 was reassigned to RailwayGeo and Build 006 to RailwayMap by the owner's Build 005.1 brief; the former 005 track editor and 006 network entries keep their scope and get new numbers on owner confirmation (GEO-O14).
+Build 005 was reassigned to RailwayGeo by the owner's Build 005.1 brief. The Build 006.1 brief set the final order above.
 
-RailwayGeo status: 005.2–005.5 merged. 005.6 (LiDAR) is deferred by the owner; 005.7 (Landscape generation) does not depend on it and has a provisional GO WITH CONDITIONS ([validation](Docs/RailwayGeo/BUILD005_07_VALIDATION.md)). 005.8 (terrain corridor tiling and native World Partition streaming) is merged ([validation](Docs/RailwayGeo/BUILD005_08_VALIDATION.md)). 005.10 (real route validation) awaits its merge with a proposed GO WITH CONDITIONS: four complete neighbouring official DGM1 tiles are tested; the manual editor check by the owner is pending and the real route KML is postponed to the later route construction ([validation](Docs/RailwayGeo/BUILD005_10_VALIDATION.md)). 005.6 (LiDAR) and 005.9 (Cesium) are deferred, not complete. Next: Build 006 RailwayMap, independent of the postponed points (owner decision).
+RailwayGeo status: 005.2–005.5 merged. 005.6 (LiDAR) is deferred by the owner; 005.7 (Landscape generation) does not depend on it and has a provisional GO WITH CONDITIONS ([validation](Docs/RailwayGeo/BUILD005_07_VALIDATION.md)). 005.8 (terrain corridor tiling and native World Partition streaming) is merged ([validation](Docs/RailwayGeo/BUILD005_08_VALIDATION.md)). 005.10 (real route validation) is merged with GO WITH CONDITIONS: four complete neighbouring official DGM1 tiles are tested; the manual editor check by the owner is pending and the real route KML is postponed to the later route construction ([validation](Docs/RailwayGeo/BUILD005_10_VALIDATION.md)). 005.6 (LiDAR) and 005.9 (Cesium) are deferred, not complete. Next: Build 006 RailwayEditor (owner decision of 2026-12-24).

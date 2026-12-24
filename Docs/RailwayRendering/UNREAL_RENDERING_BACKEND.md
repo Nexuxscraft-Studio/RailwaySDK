@@ -49,14 +49,14 @@ Output of deformed meshes uses the existing path (§4): `FRenderMeshBuffers` →
 | Technology | Role considered | Assessment |
 |---|---|---|
 | Procedural Mesh Component | rails/trackbed at runtime | Simple and Shipping-capable, but no LOD chain, no Nanite, own array formats, plugin dependency, cannot feed ISM/HLOD. **Not used.** |
-| Dynamic Mesh Component (GeometryFramework) | editor live editing of one segment | Rich editing and fast partial updates, collision support, Shipping-capable. Heavier memory (FDynamicMesh3 topology + render buffers), single LOD, not an ISM source, no Nanite at runtime. **Optional, RailwayEditor live-edit preview only (Build 005+).** |
+| Dynamic Mesh Component (GeometryFramework) | editor live editing of one segment | Rich editing and fast partial updates, collision support, Shipping-capable. Heavier memory (FDynamicMesh3 topology + render buffers), single LOD, not an ISM source, no Nanite at runtime. **Optional, RailwayEditor live-edit preview only (Build 006).** |
 | Geometry Script | editor bake utilities | Editor tooling over dynamic meshes and static-mesh conversion. **Optional for bake tooling later; never a runtime dependency.** |
 | Static Mesh, runtime fast build (`FMeshDescription` → transient `UStaticMesh`) | rails/trackbed chunks in preview and runtime-procedural mode | Same component type as baked assets, LOD chain, works in Shipping (UE-F1), shares the `FMeshDescription` path with baking. No Nanite (UE-F2). **Primary runtime backend.** |
-| Static Mesh, editor-built persistent asset | baked route chunks | Full feature set including Nanite, HLOD, distance fields, cooking. **Baked backend (production routes; Build 005+ tooling, interface defined in 004).** |
+| Static Mesh, editor-built persistent asset | baked route chunks | Full feature set including Nanite, HLOD, distance fields, cooking. **Baked backend (production routes; later build tooling, interface defined in 004).** |
 | Instanced Static Mesh | sleepers, fasteners | Batched draw per mesh/material, GPU-Scene instance culling, id-based updates, custom data for variation. Works with Nanite-enabled source meshes (**to verify on UE 5.9 in 004.5**). **Primary instancing backend.** |
 | Hierarchical ISM | sleepers/fasteners with classic LODs | Adds a CPU cluster tree and per-cluster LOD. Benefit over ISM must be measured. **Selectable component class; default ISM until RR-PERF shows otherwise (004.5).** |
 | Nanite | baked rails, trackbed, sleeper/fastener source assets | Only for editor-built assets (UE-F2). Boundary preservation of separately baked chunks under Nanite simplification is **to verify** (004.9 spike). |
-| World Partition | streaming of chunk actors | Actor is the streaming unit; one preview actor cannot stream partially. **Baked/partitioned chunk actors, Build 005+; preview actor not partitioned.** |
+| World Partition | streaming of chunk actors | Actor is the streaming unit; one preview actor cannot stream partially. **Baked/partitioned chunk actors, later build; preview actor not partitioned.** |
 | HLOD | far representation | Built in the editor from saved actors. Transient runtime meshes are excluded explicitly: chunk components set `bEnableAutoLODGeneration = false` and the render component reports itself HLOD-irrelevant. **Baked mode only.** |
 | PCG | scatter (vegetation, clutter) along the track | Not deterministic-by-contract for SDK placement, plugin dependency, version churn. **Not used for sleepers/fasteners. Optional later consumer of exported placement data.** |
 
@@ -83,7 +83,7 @@ Scores: ++ strong, + adequate, ○ limited, − unsuitable. "Rails" means contin
 1. **Backend abstraction.** The engine-independent core emits `FRenderMeshBuffers` (float32 chunk-local metres, normals, tangents, binormal signs, UVs, 32-bit indices, sections) and instance lists (double route-local transforms). The adapter converts buffers to `FMeshDescription` once. No core code knows which backend consumes the data.
 2. **Runtime/preview (Builds 004.2–004.9).** Transient `UStaticMesh` per chunk and LOD set, built with `bFastBuild = true`, `bMarkPackageDirty = false`, `bCommitMeshDescription = false`, `bBuildSimpleCollision = false`, `bAllowCpuAccess = false` (true only when collision is requested). For every LOD `bUseFullPrecisionUVs = true` (UE-F9, MATHEMATICS §6). After the build the adapter overrides the hard-coded LOD screen sizes (UE-F10) with the configured `LodScreenSizes` and accepts that the fast build keeps a CPU copy of render data (UE-F10; memory estimate in MESH_GENERATION §8). Rendered by one `UStaticMeshComponent` per chunk. Objects carry `RF_Transient | RF_TextExportTransient | RF_DuplicateTransient` and are never saved (API_SPECIFICATION §4.3).
 3. **Instancing.** One `UInstancedStaticMeshComponent` per (chunk, mesh asset); HISM selectable via render settings.
-4. **Baked mode (interface in 004.8, tooling Build 005+).** An editor-only bake converts the same `FMeshDescription`s to persistent `UStaticMesh` assets with Nanite enabled and places chunk actors for World Partition/HLOD. Runtime-procedural and baked chunks are interchangeable at the chunk-key level.
+4. **Baked mode (interface in 004.8, tooling later build).** An editor-only bake converts the same `FMeshDescription`s to persistent `UStaticMesh` assets with Nanite enabled and places chunk actors for World Partition/HLOD. Runtime-procedural and baked chunks are interchangeable at the chunk-key level.
 5. **Not used:** ProceduralMeshComponent, PCG for SDK placement, UE splines as geometry. DynamicMeshComponent is reserved for RailwayEditor live editing.
 
 ## 5. Nanite strategy (RR-D03)
@@ -92,7 +92,7 @@ Scores: ++ strong, + adequate, ○ limited, − unsuitable. "Rails" means contin
 - Sleeper and fastener **source assets** may be Nanite-enabled static meshes. ISM rendering of Nanite meshes is the expected UE path; confirm on UE 5.9 with a GPU capture in 004.5 (RR-GPU-03). Fall back to classic LODs per asset if a project disables Nanite.
 - Baked rails/trackbed use Nanite after the 004.9 spike confirms that chunk boundary vertices remain crack-free under Nanite simplification (RR-O05). Until then, baked mode keeps classic LODs.
 - Thin rails: Nanite's handling of long thin geometry at distance (aliasing, shadow) is a visual risk recorded for RR-VIS tests, not a blocker.
-- Custom rail meshes (004.4): the *source* static mesh may be Nanite-enabled for other uses; conversion reads its `FMeshDescription` (§1a). The deformed runtime rail is never Nanite. A baked export of deformed rails (Build 005+) could enable Nanite under the same RR-O05 conditions as procedural rails.
+- Custom rail meshes (004.4): the *source* static mesh may be Nanite-enabled for other uses; conversion reads its `FMeshDescription` (§1a). The deformed runtime rail is never Nanite. A baked export of deformed rails (later build) could enable Nanite under the same RR-O05 conditions as procedural rails.
 
 ## 6. Threading boundaries
 
@@ -112,7 +112,7 @@ Cancellation: each rebuild has a monotonically increasing generation id. Worker 
 
 | Layer | Geometry | Owner |
 |---|---|---|
-| Wheel–rail contact, guidance, grade resistance | RailwayTrack mathematics (stations, frames, rail reference points) | RailwayPhysics (Build 009) |
+| Wheel–rail contact, guidance, grade resistance | RailwayTrack mathematics (stations, frames, rail reference points) | RailwayPhysics (Build 011) |
 | Visual rails, sleepers, fasteners | none by default (`NoCollision`) | RailwayRendering |
 | Walkable trackbed for players/pedestrians | optional per chunk: simplified top-surface strip at coarse sampling (ε = 50 mm, Δ_max = 32 m), complex-as-simple on an invisible static mesh, or simple boxes per chunk. Collision profile `RailwayTrackbedWalkable`: blocks Pawn, ignores vehicle and physics-body channels. The strip stays at or below the ballast/sleeper top and outside the rail-head region (|lateral| ≤ w0 + head half-width + 0.05 m is excluded), so it can never support a wheel (RR-UE-COLL-01). | RailwayRendering (004.8 option) |
 | Sleepers as obstacles | none; walkable strip covers the trackbed | — |
@@ -123,7 +123,7 @@ Railway physics never queries render meshes or Unreal collision for track geomet
 Further rules agreed with RailwayPhysics:
 
 - Vehicle visuals (wheels, bogies) are placed from RailwayTrack frames and running-surface points, never by tracing track meshes.
-- The visual rail profile is visual-only. A physical wheel–rail contact profile, if Build 009 needs one, is a separate definition (RR-O14).
+- The visual rail profile is visual-only. A physical wheel–rail contact profile, if Build 011 needs one, is a separate definition (RR-O14).
 - Audio may use the core sleeper query (`PlaceSleepers` positions) for rhythmic effects; physics may not.
 - Rail mesh segment boundaries (Build 004.4) are neither joints nor an acoustic rhythm source; neither sleeper nor rail-segment positions may be used by physics. Joints come only from RR-O11 track data.
 - RailwayPhysics and RailwayVehicle must not call `DeriveGaugeParams` or the cant-pivot inference of RailwayRendering; they use RailwayTrack host data or a future RailwayTrack accessor (RR-O08).

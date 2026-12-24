@@ -186,7 +186,7 @@ Add five primary asset types to the development host's `Config/DefaultGame.ini` 
 ## 8. Determinism of variants and future visual ranges
 
 - Sleeper variant index = `SplitMix64(seed ⊕ k) mod VariantCount`, where k is the global sleeper grid index and seed is a per-alignment value stored with the visual range. Independent of chunking and generation order.
-- Future visual ranges (TrackRules era, Build 006+): an alignment carries an ordered, non-overlapping list `FTrackVisualRange { FStation S0, S1; TSoftObjectPtr<URailwayTrackVisualDefinition> Visual; uint64 Seed; bool bSuppressRails, bSuppressSleepers, bSuppressTrackbed; }`. Each range restarts the sleeper grid at its own start distance (+ offset). Range boundaries become mandatory sampling stations and chunk split points. Transitions follow MATHEMATICS §10. Build 004 uses exactly one implicit range covering the alignment.
+- Future visual ranges (TrackRules era, Build 008+): an alignment carries an ordered, non-overlapping list `FTrackVisualRange { FStation S0, S1; TSoftObjectPtr<URailwayTrackVisualDefinition> Visual; uint64 Seed; bool bSuppressRails, bSuppressSleepers, bSuppressTrackbed; }`. Each range restarts the sleeper grid at its own start distance (+ offset). Range boundaries become mandatory sampling stations and chunk split points. Transitions follow MATHEMATICS §10. Build 004 uses exactly one implicit range covering the alignment.
 
 ## 9. Engine-independent descriptors (compile input)
 
