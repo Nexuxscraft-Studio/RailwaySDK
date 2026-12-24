@@ -457,6 +457,91 @@ bool FGeoVectorAnchorsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeoInputFileTest, "Railway.Geo.Import.InputFile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FGeoInputFileTest::RunTest(const FString&)
+{
+	IFileManager& Files = IFileManager::Get();
+	const FString Id = FGuid::NewGuid().ToString();
+	const FString Base = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("InputFileTest") / Id);
+	const FString Root = Base / TEXT("DGM1");
+	const FName Key = *(TEXT("InputFileTest") + Id);
+	const FName Gone = *(TEXT("InputFileGone") + Id);
+	ON_SCOPE_EXIT
+	{
+		GetMutableDefault<URailwayGeoDataSettings>()->DataRoots.Remove(Key);
+		GetMutableDefault<URailwayGeoDataSettings>()->DataRoots.Remove(Gone);
+		Files.DeleteDirectory(*Base, false, true);
+	};
+	const FString Outside = Base / TEXT("DGM1_other/tile.tif");
+	for (const FString& File : {Root / TEXT("tile.tif"), Root / TEXT("sub/deep.tif"), Outside, Base / TEXT("parent.tif")})
+		if (!FFileHelper::SaveStringToFile(TEXT("x"), *File)) return false;
+	if (!TestTrue(TEXT("Data root"), URailwayGeoDataSettings::SetDataRoot(Key, Root, false))) return false;
+
+	// The file dialog returns paths relative to the process folder when both are on one drive.
+	auto AsDialog = [](FString Path)
+	{
+		const FString Absolute = Path;
+		return FPaths::MakePathRelativeTo(Path, *(FString(FPlatformProcess::BaseDir()) / TEXT(""))) && FPaths::IsRelative(Path) ? Path : Absolute;
+	};
+	const FString Dialog = AsDialog(Root / TEXT("tile.tif"));
+	if (!FPaths::IsRelative(Dialog)) AddInfo(TEXT("Project and engine are on different drives: relative dialog results are not tested."));
+	struct FAccepted { const TCHAR* What; FString Entry; const TCHAR* Relative; };
+	for (const FAccepted& C : TArray<FAccepted>{
+		{TEXT("absolute"), Root / TEXT("tile.tif"), TEXT("tile.tif")},
+		{TEXT("backslashes"), (Root / TEXT("sub/deep.tif")).Replace(TEXT("/"), TEXT("\\")), TEXT("sub/deep.tif")},
+		{TEXT("dot segments inside"), Root / TEXT("sub/../tile.tif"), TEXT("tile.tif")},
+		{TEXT("relative result of the file dialog"), Dialog, TEXT("tile.tif")},
+		{TEXT("file name"), TEXT("tile.tif"), TEXT("tile.tif")},
+		{TEXT("relative to the data root"), TEXT("sub\\deep.tif"), TEXT("sub/deep.tif")},
+		{TEXT("quoted"), TEXT("\"") + Root / TEXT("tile.tif") + TEXT("\""), TEXT("tile.tif")},
+		{TEXT("spaces"), TEXT("  ") + Root / TEXT("tile.tif") + TEXT(" "), TEXT("tile.tif")}})
+	{
+		FString Absolute, Relative;
+		FText Error;
+		TestTrue(FString::Printf(TEXT("Accepted: %s (%s)"), C.What, *Error.ToString()), FGeoVectorImportService::ResolveInputFile(Key, C.Entry, Absolute, Relative, Error));
+		TestEqual(FString(TEXT("Relative: ")) + C.What, Relative, FString(C.Relative));
+		TestEqual(FString(TEXT("Checked path: ")) + C.What, Absolute, Root / C.Relative);
+	}
+#if PLATFORM_WINDOWS
+	{
+		FString Absolute, Relative;
+		FText Error;
+		TestTrue(TEXT("Accepted: other case"), FGeoVectorImportService::ResolveInputFile(Key, (Root / TEXT("tile.tif")).ToUpper(), Absolute, Relative, Error));
+	}
+#endif
+
+	struct FRefused { const TCHAR* What; FName Key; FString Entry; const TCHAR* Cause; };
+	GetMutableDefault<URailwayGeoDataSettings>()->DataRoots.FindOrAdd(Gone).Path = Base / TEXT("Missing");
+	for (const FRefused& C : TArray<FRefused>{
+		{TEXT("no key"), NAME_None, Root / TEXT("tile.tif"), TEXT("No data root is selected")},
+		{TEXT("unknown key"), TEXT("NotMappedAnywhere"), Root / TEXT("tile.tif"), TEXT("is not mapped on this machine")},
+		{TEXT("folder of the key is gone"), Gone, Root / TEXT("tile.tif"), TEXT("does not exist")},
+		{TEXT("empty"), Key, FString(), TEXT("entry is empty")},
+		{TEXT("empty quotes"), Key, TEXT("\"\""), TEXT("entry is empty")},
+		{TEXT("missing file"), Key, TEXT("nothing.tif"), TEXT("'nothing.tif' was not found")},
+		{TEXT("the root itself"), Key, Root, TEXT("is a folder")},
+		{TEXT("sub folder"), Key, TEXT("sub"), TEXT("is a folder")},
+		{TEXT("sibling with the same prefix"), Key, Outside, TEXT("'tile.tif' is outside")},
+		{TEXT("parent folder"), Key, Base / TEXT("parent.tif"), TEXT("'parent.tif' is outside")},
+		{TEXT("relative way out"), Key, TEXT("../parent.tif"), TEXT("'parent.tif' is outside")},
+		{TEXT("absolute way out"), Key, Root / TEXT("../DGM1_other/tile.tif"), TEXT("'tile.tif' is outside")},
+		{TEXT("dialog result in the sibling folder"), Key, AsDialog(Outside), TEXT("'tile.tif' is outside")},
+		{TEXT("dialog result in the parent folder"), Key, AsDialog(Base / TEXT("parent.tif")), TEXT("'parent.tif' is outside")},
+		{TEXT("folder typed as key"), FName(*Root), Root / TEXT("tile.tif"), TEXT("needs a key, not a folder")},
+		{TEXT("quoted way out"), Key, TEXT("\"..\\parent.tif\""), TEXT("'parent.tif' is outside")},
+		{TEXT("alternate data stream"), Key, TEXT("tile.tif:stream"), TEXT("is outside")}})
+	{
+		FString Absolute, Relative;
+		FText Error;
+		TestFalse(FString(TEXT("Refused: ")) + C.What, FGeoVectorImportService::ResolveInputFile(C.Key, C.Entry, Absolute, Relative, Error));
+		TestTrue(FString::Printf(TEXT("Cause of %s: %s"), C.What, *Error.ToString()), Error.ToString().Contains(C.Cause));
+		TestFalse(FString(TEXT("No folder in the message: ")) + C.What, Error.ToString().Contains(Base) || Error.ToString().Contains(Id + TEXT("/")));
+		TestTrue(FString(TEXT("No path is returned: ")) + C.What, Absolute.IsEmpty() && Relative.IsEmpty());
+	}
+	TestFalse(TEXT("An empty folder is no data root"), URailwayGeoDataSettings::SetDataRoot(Key, FString(), false));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeoVectorPersistenceTest, "Railway.Geo.Vector.Persistence",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -518,12 +603,12 @@ bool FGeoVectorPersistenceTest::RunTest(const FString&)
 		TestFalse(TEXT("No package on disk"), FPackageName::DoesPackageExist(Folder / Id));
 	}
 	FText OutsideError;
-	FString Relative;
-	TestFalse(TEXT("File outside data root"), FGeoVectorImportService::MakeRelative(Key, FixtureDir() / TEXT("reference.kml"), Relative, OutsideError));
+	FString Absolute, Relative;
+	TestFalse(TEXT("File outside data root"), FGeoVectorImportService::ResolveInputFile(Key, FixtureDir() / TEXT("reference.kml"), Absolute, Relative, OutsideError));
 
 	// Import, persist, unload and reload.
 	Request.DefinitionId = TEXT("VectorRef504");
-	Request.File.FilePath = DataDir / TEXT("line_utm32.csv");
+	Request.File.FilePath = TEXT("\"") + DataDir / TEXT("line_utm32.csv") + TEXT("\""); // Explorer "Copy as path"
 	Request.Settings = UtmCsv();
 	URailwayGeoSourceDefinition* Source = FGeoVectorImportService::Import(Request, Diagnostics, Error);
 	if (!TestNotNull(TEXT("Imported: ") + Error.ToString(), Source)) return false;

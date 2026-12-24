@@ -272,9 +272,9 @@ struct FCorridorWindow
 		if (Root.IsNone()) return Show(TEXT("No data root was added."));
 		for (const FString& File : Chosen)
 		{
-			FString Relative;
+			FString Absolute, Relative;
 			FText Error;
-			if (!FGeoVectorImportService::MakeRelative(Root, File, Relative, Error)) return Show(Error.ToString());
+			if (!FGeoVectorImportService::ResolveInputFile(Root, File, Absolute, Relative, Error)) return Show(Error.ToString());
 			Files.Add(Relative);
 		}
 		return AddSet(Root, FString(), Files);

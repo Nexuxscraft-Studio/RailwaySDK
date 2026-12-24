@@ -21,9 +21,9 @@ FString Normalize(const FString& Directory)
 	FPaths::CollapseRelativeDirectories(Full);
 	return Full.IsEmpty() ? Full : Full + TEXT("/");
 }
-}
 
-FString URailwayGeoDataSettings::ResolveDataRoot(FName Key)
+// Configured folder as written, or empty. The command line takes precedence.
+FString FindFolder(FName Key)
 {
 	if (!IsValidKey(Key)) return {};
 	FString Found;
@@ -39,13 +39,32 @@ FString URailwayGeoDataSettings::ResolveDataRoot(FName Key)
 	{
 		if (const FDirectoryPath* Path = GetDefault<URailwayGeoDataSettings>()->DataRoots.Find(Key)) Found = Path->Path;
 	}
+	return Found;
+}
+}
+
+FString URailwayGeoDataSettings::ResolveDataRoot(FName Key)
+{
+	const FString Found = FindFolder(Key);
 	if (Found.IsEmpty()) return {};
 	const FString Full = Normalize(Found);
 	return IFileManager::Get().DirectoryExists(*Full) ? Full : FString();
 }
 
+bool URailwayGeoDataSettings::IsValidDataRootKey(FName Key)
+{
+	return IsValidKey(Key);
+}
+
+bool URailwayGeoDataSettings::IsMapped(FName Key)
+{
+	return !FindFolder(Key).IsEmpty();
+}
+
 bool URailwayGeoDataSettings::SetDataRoot(FName Key, const FString& AbsoluteDirectory, bool bSave)
 {
+	// An empty folder would become the folder of the editor executable.
+	if (AbsoluteDirectory.TrimStartAndEnd().IsEmpty()) return false;
 	const FString Full = Normalize(AbsoluteDirectory);
 	if (!IsValidKey(Key) || !IFileManager::Get().DirectoryExists(*Full)) return false;
 	auto* Settings = GetMutableDefault<URailwayGeoDataSettings>();
