@@ -12,7 +12,7 @@
 
 namespace
 {
-const FName Owner = TEXT("RailwayEditor");
+const FName BuiltInOwner = TEXT("RailwayEditor");
 
 FSlateIcon Icon(FName Name) { return FSlateIcon(FAppStyle::GetAppStyleSetName(), Name); }
 
@@ -20,8 +20,8 @@ FSlateIcon Icon(FName Name) { return FSlateIcon(FAppStyle::GetAppStyleSetName(),
 void RegisterBuiltIn()
 {
 	auto& Extensions = IRailwayEditorExtensions::Get();
-	Extensions.RegisterArea(Owner, TEXT("Route"), LOCTEXT("RouteArea", "Route"), 0);
-	Extensions.RegisterArea(Owner, TEXT("Validation"), LOCTEXT("ValidationArea", "Validation"), 1000);
+	Extensions.RegisterArea(BuiltInOwner, TEXT("Route"), LOCTEXT("RouteArea", "Route"), 0);
+	Extensions.RegisterArea(BuiltInOwner, TEXT("Validation"), LOCTEXT("ValidationArea", "Validation"), 1000);
 
 	const auto Always = [](const FRailwayRouteContext*, FText&) { return true; };
 	const auto WithRoute = [](const FRailwayRouteContext* Context, FText& WhyNot)
@@ -37,7 +37,7 @@ void RegisterBuiltIn()
 	Tool.Icon = Icon("Icons.FolderOpen");
 	Tool.CanRun = Always;
 	Tool.Execute = [] { RailwayWorkspace::ChooseRoute(); };
-	Extensions.RegisterTool(Owner, Tool);
+	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Id = TEXT("Railway.CloseRoute");
 	Tool.Name = LOCTEXT("Close", "Close route");
@@ -46,7 +46,7 @@ void RegisterBuiltIn()
 	Tool.CanRun = WithRoute;
 	Tool.Execute = [] { URailwayEditorSubsystem::Get()->CloseRoute(); };
 	Tool.Order = 1;
-	Extensions.RegisterTool(Owner, Tool);
+	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Id = TEXT("Railway.Panels");
 	Tool.Name = LOCTEXT("Panels", "Show panels");
@@ -55,7 +55,7 @@ void RegisterBuiltIn()
 	Tool.CanRun = Always;
 	Tool.Execute = [] { RailwayWorkspace::ShowPanels(); };
 	Tool.Order = 2;
-	Extensions.RegisterTool(Owner, Tool);
+	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Area = TEXT("Validation");
 	Tool.Id = TEXT("Railway.Check");
@@ -69,9 +69,9 @@ void RegisterBuiltIn()
 		RailwayWorkspace::ShowPanel(RailwayWorkspace::ValidationTab);
 	};
 	Tool.Order = 0;
-	Extensions.RegisterTool(Owner, Tool);
+	Extensions.RegisterTool(BuiltInOwner, Tool);
 
-	Extensions.RegisterValidator(Owner, TEXT("Railway.Route"), &RailwayRouteOutline::Validate);
+	Extensions.RegisterValidator(BuiltInOwner, TEXT("Railway.Route"), &RailwayRouteOutline::Validate);
 }
 }
 
@@ -95,7 +95,7 @@ class FRailwayEditorModule final : public IModuleInterface
 
 	virtual void ShutdownModule() override
 	{
-		IRailwayEditorExtensions::Get().UnregisterOwner(Owner);
+		IRailwayEditorExtensions::Get().UnregisterOwner(BuiltInOwner);
 		if (!LayoutHandle.IsValid()) return;
 		if (auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor")) LevelEditor->OnRegisterLayoutExtensions().Remove(LayoutHandle);
 		if (FSlateApplication::IsInitialized()) RailwayWorkspace::UnregisterTabs();
