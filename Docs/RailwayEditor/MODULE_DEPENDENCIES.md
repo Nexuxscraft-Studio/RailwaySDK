@@ -1,6 +1,6 @@
 # RailwayEditor — modules and dependencies
 
-Status: module split approved in principle (ED-O05); name of the Cesium plugin open (ED-O06). No module has been created in Build 006.1.
+Status: module split approved in principle (ED-O05); name of the Cesium plugin open (ED-O06). `RailwayEditor` exists since 006.2 and so far depends only on RailwayDefinitions and RailwayGeo; the other arrows of §2 are added when they are needed.
 
 ## 1. New modules
 

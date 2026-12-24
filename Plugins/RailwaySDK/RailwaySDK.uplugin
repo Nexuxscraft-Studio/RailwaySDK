@@ -14,7 +14,8 @@
 		{ "Name": "RailwayGeoImport", "Type": "UncookedOnly", "LoadingPhase": "Default" },
 		{ "Name": "RailwayGeoEditor", "Type": "Editor", "LoadingPhase": "Default" },
 		{ "Name": "RailwayGeoTests", "Type": "Editor", "LoadingPhase": "Default" },
-		{ "Name": "RailwayRenderingEditor", "Type": "Editor", "LoadingPhase": "Default" }
+		{ "Name": "RailwayRenderingEditor", "Type": "Editor", "LoadingPhase": "Default" },
+		{ "Name": "RailwayEditor", "Type": "Editor", "LoadingPhase": "Default" }
 	],
 	"Plugins": [
 		{ "Name": "DataValidation", "Enabled": true, "TargetAllowList": ["Editor"] }

@@ -48,4 +48,4 @@ RailwayMap, network and rules, turnouts, stations, markers, physics, vehicles, B
 | 006.7 | saved data are not bitwise equal after reload |
 | 006.9 | conformance changes track data or is not repeatable |
 
-**006.2: the conditions are met** (ED-O01, O05, O15, O16 answered on 2026-12-24). It starts after approval and merge of 006.1. The open points of 006.6 do not block it.
+**006.2: implemented, waiting for review and merge** (evidence in [VALIDATION_AND_TESTS §2a](VALIDATION_AND_TESTS.md)). The stop rule did not apply: Railway Mode and Landscape Mode replace each other cleanly, and actors stay selectable in Railway Mode. Key conflicts are listed in [EDITOR_WORKSPACE §5](EDITOR_WORKSPACE.md).

@@ -1,0 +1,114 @@
+#include "Framework/Docking/LayoutExtender.h"
+#include "IRailwayEditorExtensions.h"
+#include "LevelEditor.h"
+#include "Modules/ModuleManager.h"
+#include "RailwayEditorSubsystem.h"
+#include "RailwayRouteOutline.h"
+#include "RailwayWorkspace.h"
+#include "Styling/AppStyle.h"
+#include "ToolMenus.h"
+
+#define LOCTEXT_NAMESPACE "RailwayEditor"
+
+namespace
+{
+const FName Owner = TEXT("RailwayEditor");
+
+FSlateIcon Icon(FName Name) { return FSlateIcon(FAppStyle::GetAppStyleSetName(), Name); }
+
+/** The workspace uses its own extension points for everything it offers itself. */
+void RegisterBuiltIn()
+{
+	auto& Extensions = IRailwayEditorExtensions::Get();
+	Extensions.RegisterArea(Owner, TEXT("Route"), LOCTEXT("RouteArea", "Route"), 0);
+	Extensions.RegisterArea(Owner, TEXT("Validation"), LOCTEXT("ValidationArea", "Validation"), 1000);
+
+	const auto Always = [](const FRailwayRouteContext*, FText&) { return true; };
+	const auto WithRoute = [](const FRailwayRouteContext* Context, FText& WhyNot)
+	{
+		if (!Context) WhyNot = LOCTEXT("NeedsRoute", "Open a route first.");
+		return Context != nullptr;
+	};
+	FRailwayToolDescriptor Tool;
+	Tool.Area = TEXT("Route");
+	Tool.Id = TEXT("Railway.OpenRoute");
+	Tool.Name = LOCTEXT("Open", "Open route");
+	Tool.Tooltip = LOCTEXT("OpenTip", "Choose the route to work on.");
+	Tool.Icon = Icon("Icons.FolderOpen");
+	Tool.CanRun = Always;
+	Tool.Execute = [] { RailwayWorkspace::ChooseRoute(); };
+	Extensions.RegisterTool(Owner, Tool);
+
+	Tool.Id = TEXT("Railway.CloseRoute");
+	Tool.Name = LOCTEXT("Close", "Close route");
+	Tool.Tooltip = LOCTEXT("CloseTip", "Close the route. Assets and level stay as they are.");
+	Tool.Icon = Icon("Icons.X");
+	Tool.CanRun = WithRoute;
+	Tool.Execute = [] { URailwayEditorSubsystem::Get()->CloseRoute(); };
+	Tool.Order = 1;
+	Extensions.RegisterTool(Owner, Tool);
+
+	Tool.Id = TEXT("Railway.Panels");
+	Tool.Name = LOCTEXT("Panels", "Show panels");
+	Tool.Tooltip = LOCTEXT("PanelsTip", "Show Route Outliner, Properties, Height Profile and Validation.");
+	Tool.Icon = Icon("Icons.Layout");
+	Tool.CanRun = Always;
+	Tool.Execute = [] { RailwayWorkspace::ShowPanels(); };
+	Tool.Order = 2;
+	Extensions.RegisterTool(Owner, Tool);
+
+	Tool.Area = TEXT("Validation");
+	Tool.Id = TEXT("Railway.Check");
+	Tool.Name = LOCTEXT("Check", "Check route");
+	Tool.Tooltip = LOCTEXT("CheckTip", "Check the route and show the results.");
+	Tool.Icon = Icon("Icons.Validate");
+	Tool.CanRun = WithRoute;
+	Tool.Execute = []
+	{
+		URailwayEditorSubsystem::Get()->Refresh();
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::ValidationTab);
+	};
+	Tool.Order = 0;
+	Extensions.RegisterTool(Owner, Tool);
+
+	Extensions.RegisterValidator(Owner, TEXT("Railway.Route"), &RailwayRouteOutline::Validate);
+}
+}
+
+class FRailwayEditorModule final : public IModuleInterface
+{
+	virtual void StartupModule() override
+	{
+		RegisterBuiltIn();
+		if (IsRunningCommandlet()) return;
+		RailwayWorkspace::RegisterTabs();
+		LayoutHandle = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").OnRegisterLayoutExtensions().AddStatic(&RailwayWorkspace::ExtendLayout);
+		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([this]
+		{
+			FToolMenuOwnerScoped MenuOwner(this);
+			FToolMenuSection& Section = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Tools")->FindOrAddSection("Railway", LOCTEXT("MenuSection", "Railway"));
+			Section.AddMenuEntry("RailwayWorkspace", LOCTEXT("OpenWorkspace", "Open Railway Workspace"),
+				LOCTEXT("OpenWorkspaceTip", "Activate Railway Mode and show the railway panels."), Icon("Icons.Layout"),
+				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::Open))).InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::First);
+		}));
+	}
+
+	virtual void ShutdownModule() override
+	{
+		IRailwayEditorExtensions::Get().UnregisterOwner(Owner);
+		if (!LayoutHandle.IsValid()) return;
+		if (auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor")) LevelEditor->OnRegisterLayoutExtensions().Remove(LayoutHandle);
+		if (FSlateApplication::IsInitialized()) RailwayWorkspace::UnregisterTabs();
+		if (UObjectInitialized() && UToolMenus::TryGet())
+		{
+			UToolMenus::UnRegisterStartupCallback(this);
+			UToolMenus::UnregisterOwner(this);
+		}
+	}
+
+	FDelegateHandle LayoutHandle;
+};
+
+IMPLEMENT_MODULE(FRailwayEditorModule, RailwayEditor)
+
+#undef LOCTEXT_NAMESPACE

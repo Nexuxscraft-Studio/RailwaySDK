@@ -1,6 +1,6 @@
 # RailwayEditor — architecture
 
-Status: Build 006.1 specification. Layout, module split, order, geometry asset and track actor were approved in principle on 2026-12-24; open questions are in [DECISIONS](DECISIONS.md). Nothing described here is implemented unless the text says "exists".
+Status: Build 006.1 specification. Layout, module split, order, geometry asset and track actor were approved in principle on 2026-12-24; open questions are in [DECISIONS](DECISIONS.md). Implemented since 006.2: module `RailwayEditor` with workspace, Railway Mode, route context, extension points and validation list ([VALIDATION_AND_TESTS §2a](VALIDATION_AND_TESTS.md)). Nothing else described here is implemented unless the text says "exists".
 
 RailwayEditor is the authoring application for routes inside Unreal Editor. It connects existing services into guided workflows. It does not own geometry, terrain, coordinates or rendering.
 
@@ -18,7 +18,7 @@ RailwayEditor is the authoring application for routes inside Unreal Editor. It c
 | Track | [TRACK_EDITING](TRACK_EDITING.md), [TRACK_EDITING_MATHEMATICS](TRACK_EDITING_MATHEMATICS.md), [TRACK_PERSISTENCE](TRACK_PERSISTENCE.md), [TRACK_PROFILE_EDITOR](TRACK_PROFILE_EDITOR.md), [TRACK_VISUAL_SELECTION](TRACK_VISUAL_SELECTION.md) |
 | Cross-cutting | [UNDO_REDO_AND_TRANSACTIONS](UNDO_REDO_AND_TRANSACTIONS.md), [PERFORMANCE_STRATEGY](PERFORMANCE_STRATEGY.md), [VALIDATION_AND_TESTS](VALIDATION_AND_TESTS.md) |
 | Sub-builds | [IMPLEMENTATION_ROADMAP](IMPLEMENTATION_ROADMAP.md) |
-| Review record | [REVIEWS/BUILD006_01_REVIEW](REVIEWS/BUILD006_01_REVIEW.md) |
+| Review record | [REVIEWS/BUILD006_01_REVIEW](REVIEWS/BUILD006_01_REVIEW.md), [REVIEWS/BUILD006_02_REVIEW](REVIEWS/BUILD006_02_REVIEW.md) |
 
 Labels: **B** binding owner decision, **P** proposal, **O** open owner decision (all in [DECISIONS](DECISIONS.md)). "Measured" means that a check ran in Build 006.1 ([VALIDATION_AND_TESTS §2](VALIDATION_AND_TESTS.md)); "source" means that it was read in the code or engine source only.
 

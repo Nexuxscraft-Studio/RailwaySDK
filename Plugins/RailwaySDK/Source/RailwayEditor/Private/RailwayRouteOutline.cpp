@@ -1,0 +1,220 @@
+#include "RailwayRouteOutline.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Engine/World.h"
+#include "GeoUnreal/RailwayGeoSubsystem.h"
+#include "GeoUnreal/RailwayRouteAnchor.h"
+#include "RailwayDefinitions.h"
+
+#define LOCTEXT_NAMESPACE "RailwayEditor"
+
+namespace
+{
+FText NameOf(const URailwayDefinition& Definition)
+{
+	return Definition.DisplayName.IsEmptyOrWhitespace() ? FText::FromString(Definition.GetName()) : Definition.DisplayName;
+}
+
+FRailwayOutlineNodePtr Add(FRailwayOutlineNode& Parent, FName Kind, const FString& Id, const FText& Label, const FText& Status, FName Icon, UObject* Object = nullptr)
+{
+	auto Node = MakeShared<FRailwayOutlineNode>();
+	Node->Item = {Kind, Id};
+	Node->Label = Label;
+	Node->Status = Status;
+	Node->Icon = Icon;
+	Node->Object = Object;
+	Parent.Children.Add(Node);
+	return Node;
+}
+
+FText Degrees(double Value, const TCHAR* Positive, const TCHAR* Negative)
+{
+	return FText::FromString(FString::Printf(TEXT("%.6f %s"), FMath::Abs(Value), Value < 0 ? Negative : Positive));
+}
+
+URailwayGeoSourceDefinition* FindSource(FName DefinitionId)
+{
+	FARFilter Filter;
+	Filter.ClassPaths.Add(URailwayGeoSourceDefinition::StaticClass()->GetClassPathName());
+	Filter.TagsAndValues.Add(GET_MEMBER_NAME_CHECKED(URailwayDefinition, DefinitionId), DefinitionId.ToString());
+	TArray<FAssetData> Assets;
+	IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+	return Assets.IsEmpty() ? nullptr : Cast<URailwayGeoSourceDefinition>(Assets[0].GetAsset());
+}
+}
+
+FRailwayOutlineNodePtr RailwayRouteOutline::Build(const FRailwayRouteContext& Context)
+{
+	const auto* Route = Context.Route.Get();
+	if (!Route) return nullptr;
+	auto Root = MakeShared<FRailwayOutlineNode>();
+	Root->Item = {RailwaySelection::Route, Route->GetPathName()};
+	Root->Label = NameOf(*Route);
+	Root->Icon = TEXT("LevelEditor.Tabs.Outliner");
+	Root->Object = Context.Route.Get();
+
+	const int32 Anchors = Context.Anchors.Num();
+	Add(*Root, RailwaySelection::Anchor, TEXT("Anchor"), LOCTEXT("AnchorRow", "Place in level"),
+		Anchors == 0 ? LOCTEXT("AnchorMissing", "not in this level") : Anchors == 1 ? LOCTEXT("AnchorOk", "placed")
+			: FText::Format(LOCTEXT("AnchorMany", "{0} anchors"), Anchors),
+		TEXT("Icons.Transform"), Context.Anchor());
+
+	if (auto* Geo = Context.Geo.Get())
+	{
+		const FText Status = Geo->bHasGeographicReference
+			? FText::Format(LOCTEXT("GeoStatus", "{0}  {1}"), Degrees(Geo->LatitudeDegrees, TEXT("N"), TEXT("S")), Degrees(Geo->LongitudeDegrees, TEXT("E"), TEXT("W")))
+			: LOCTEXT("GeoLocal", "local, without geographic position");
+		const auto Node = Add(*Root, RailwaySelection::Geo, Geo->GetPathName(), LOCTEXT("GeoRow", "Geo reference"), Status, TEXT("Icons.World"), Geo);
+		if (const auto* Terrain = Context.Terrain.Get(); Terrain && !Terrain->Corridor.CentrelineSource.IsNone())
+		{
+			auto* Line = FindSource(Terrain->Corridor.CentrelineSource);
+			Add(*Node, RailwaySelection::Reference, Terrain->Corridor.CentrelineSource.ToString(),
+				Line ? NameOf(*Line) : FText::FromName(Terrain->Corridor.CentrelineSource),
+				Line ? LOCTEXT("ReferenceOk", "reference line") : LOCTEXT("ReferenceMissing", "reference line, asset not found"),
+				TEXT("Icons.Layout"), Line);
+		}
+	}
+	if (auto* Terrain = Context.Terrain.Get())
+	{
+		const auto* Data = Terrain->RuntimeData.LoadSynchronous();
+		const FText Status = !Data && !Terrain->RuntimeData.IsNull() ? LOCTEXT("TerrainMissing", "terrain data, asset not found") : !Data ? LOCTEXT("TerrainEmpty", "no terrain data yet")
+			: FText::Format(LOCTEXT("TerrainTiles", "{0} {0}|plural(one=tile,other=tiles)"), Data->Records.Num());
+		const auto Node = Add(*Root, RailwaySelection::Terrain, Terrain->GetPathName(), LOCTEXT("TerrainRow", "Terrain"), Status, TEXT("LevelEditor.LandscapeMode"), Terrain);
+		for (const auto& Use : Terrain->Sources)
+		{
+			auto* Source = Use.Source.LoadSynchronous();
+			Add(*Node, RailwaySelection::Source, Use.Source.ToString(),
+				Source ? NameOf(*Source) : FText::FromString(Use.Source.GetAssetName()),
+				Source ? LOCTEXT("SourceOk", "elevation source") : LOCTEXT("SourceMissing", "elevation source, asset not found"),
+				TEXT("Icons.Import"), Source);
+		}
+	}
+	Add(*Root, RailwaySelection::Tracks, TEXT("Tracks"), LOCTEXT("TracksRow", "Tracks"), LOCTEXT("NoTracks", "no track yet"), TEXT("Icons.Layout"));
+	return Root;
+}
+
+FRailwayOutlineNodePtr RailwayRouteOutline::Find(const FRailwayOutlineNodePtr& Root, const FRailwaySelectionItem& Item)
+{
+	if (!Root || Root->Item == Item) return Root;
+	for (const auto& Child : Root->Children)
+		if (const auto Found = Find(Child, Item)) return Found;
+	return nullptr;
+}
+
+TArray<FRailwaySelectionItem> RailwayRouteOutline::Items(const FRailwayOutlineNodePtr& Root)
+{
+	TArray<FRailwaySelectionItem> Result;
+	if (!Root) return Result;
+	Result.Add(Root->Item);
+	for (const auto& Child : Root->Children) Result.Append(Items(Child));
+	return Result;
+}
+
+FRailwayOutlineNodePtr RailwayRouteOutline::Filter(const FRailwayOutlineNodePtr& Root, const FString& Text)
+{
+	if (!Root || Text.TrimStartAndEnd().IsEmpty()) return Root;
+	auto Copy = MakeShared<FRailwayOutlineNode>(*Root);
+	Copy->Children.Reset();
+	for (const auto& Child : Root->Children)
+		if (const auto Kept = Filter(Child, Text)) Copy->Children.Add(Kept);
+	const bool bMatches = Root->Label.ToString().Contains(Text.TrimStartAndEnd());
+	return bMatches || !Copy->Children.IsEmpty() ? FRailwayOutlineNodePtr(Copy) : nullptr;
+}
+
+FText RailwayRouteOutline::DescribePosition(const FRailwayRouteContext& Context, const FVector& WorldCm)
+{
+	const auto* Anchor = Context.Anchor();
+	const auto* Route = Context.Route.Get();
+	const auto* Geo = Anchor ? UWorld::GetSubsystem<URailwayGeoSubsystem>(Anchor->GetWorld()) : nullptr;
+	if (!Geo || !Route) return {};
+	const auto Place = Geo->WorldToGeographic(Route->DefinitionId, WorldCm);
+	if (!Place) return {};
+	return FText::Format(LOCTEXT("Position", "{0}  {1}  H {2} m"),
+		Degrees(FMath::RadiansToDegrees(Place->Geographic.LatRad), TEXT("N"), TEXT("S")),
+		Degrees(FMath::RadiansToDegrees(Place->Geographic.LonRad), TEXT("E"), TEXT("W")),
+		FText::FromString(FString::Printf(TEXT("%.2f"), Place->Geographic.HeightM)));
+}
+
+void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<FRailwayEditorIssue>& Issues)
+{
+	const auto* Route = Context.Route.Get();
+	if (!Route) return;
+	auto Report = [&Issues](ERailwayIssueSeverity Severity, FName Code, const FText& What, const FText& Fix, const UObject* Asset, TOptional<FVector> World = {})
+	{
+		Issues.Add({Severity, Code, What, Fix, FSoftObjectPath(Asset), World});
+	};
+	using enum ERailwayIssueSeverity;
+
+	bool bAssetsValid = true;
+	const TArray<TPair<const URailwayDefinition*, FText>> Definitions = {
+		{Route, LOCTEXT("RouteKind", "Route")}, {Context.Geo.Get(), LOCTEXT("GeoKind", "Geo reference")}, {Context.Terrain.Get(), LOCTEXT("TerrainKind", "Terrain")}};
+	for (const auto& Entry : Definitions)
+	{
+		TArray<FText> Errors;
+		if (!Entry.Key || Entry.Key->Validate(Errors)) continue;
+		bAssetsValid = false;
+		for (const FText& Message : Errors)
+			Report(Error, TEXT("Definition.Field"), FText::Format(LOCTEXT("FieldWhat", "{0}: {1}"), Entry.Value, Message),
+				LOCTEXT("FieldFix", "Select the entry and correct the value in Properties."), Entry.Key);
+	}
+	if (!Route->Geo.IsNull() && !Context.Geo.IsValid())
+	{
+		bAssetsValid = false;
+		Report(Error, TEXT("Route.GeoMissing"), LOCTEXT("GeoGone", "The geo reference of the route could not be loaded."),
+			LOCTEXT("GeoGoneFix", "Restore the asset or choose another one in the route."), Route);
+	}
+	if (!Route->Terrain.IsNull() && !Context.Terrain.IsValid())
+	{
+		bAssetsValid = false;
+		Report(Error, TEXT("Route.TerrainMissing"), LOCTEXT("TerrainGone", "The terrain definition of the route could not be loaded."),
+			LOCTEXT("TerrainGoneFix", "Restore the asset or choose another one in the route."), Route);
+	}
+
+	if (const auto* Terrain = Context.Terrain.Get())
+	{
+		const FText Fix = LOCTEXT("PartGoneFix", "Restore the asset or choose another one in the terrain definition.");
+		if (!Terrain->RuntimeData.IsNull() && !Terrain->RuntimeData.LoadSynchronous())
+		{
+			bAssetsValid = false;
+			Report(Error, TEXT("Terrain.DataMissing"), LOCTEXT("DataGone", "The terrain data could not be loaded."), LOCTEXT("DataGoneFix", "Restore the asset or generate the terrain again."), Terrain);
+		}
+		for (const auto& Use : Terrain->Sources)
+			if (!Use.Source.IsNull() && !Use.Source.LoadSynchronous())
+				Report(Warning, TEXT("Terrain.SourceMissing"), FText::Format(LOCTEXT("SourceGone", "The elevation source '{0}' could not be loaded."), FText::FromString(Use.Source.GetAssetName())), Fix, Terrain);
+		const FName Line = Terrain->Corridor.CentrelineSource;
+		if (!Line.IsNone() && !FindSource(Line))
+			Report(Warning, TEXT("Terrain.ReferenceMissing"), FText::Format(LOCTEXT("ReferenceGone", "The reference line '{0}' was not found."), FText::FromName(Line)), Fix, Terrain);
+	}
+
+	if (Context.Anchors.IsEmpty())
+		Report(Warning, TEXT("Level.NoAnchor"), LOCTEXT("NoAnchorWhat", "This level does not contain the route."),
+			LOCTEXT("NoAnchorFix", "Open the level of the route, or place a Railway Route Anchor and choose this route in it."), Route);
+	for (const auto& Weak : Context.Anchors)
+	{
+		const auto* Anchor = Weak.Get();
+		if (!Anchor) continue;
+		if (Context.Anchors.Num() > 1)
+			Report(Error, TEXT("Level.TwoAnchors"), LOCTEXT("TwoAnchorsWhat", "This level contains the route more than once."),
+				LOCTEXT("TwoAnchorsFix", "Delete all but one Railway Route Anchor."), nullptr, Anchor->GetActorLocation());
+		bool bLandscape = false;
+		FText Why;
+		// Field errors are already listed above.
+		if (!bAssetsValid) continue;
+		if (URailwayGeoSubsystem::ValidateRoute(Route, Anchor->GetActorTransform(), bLandscape, Why)) URailwayGeoSubsystem::MakeGeoFrame(*Context.Geo, Why);
+		if (!Why.IsEmpty())
+			Report(Error, TEXT("Level.AnchorInvalid"), Why, LOCTEXT("AnchorInvalidFix", "Correct the Railway Route Anchor or the assets of the route."),
+				nullptr, Anchor->GetActorLocation());
+	}
+
+	if (const auto* Terrain = Context.Terrain.Get())
+	{
+		if (Terrain->RuntimeData.IsNull())
+			Report(Info, TEXT("Terrain.Empty"), LOCTEXT("TerrainEmptyWhat", "The route has no terrain data yet."),
+				LOCTEXT("TerrainEmptyFix", "Use Tools > Railway > Terrain Corridor."), Terrain);
+	}
+	else if (Route->Terrain.IsNull())
+		Report(Info, TEXT("Route.NoTerrain"), LOCTEXT("NoTerrainWhat", "The route has no terrain definition."),
+			LOCTEXT("NoTerrainFix", "Terrain is optional. Choose a terrain definition in the route if you need it."), Route);
+}
+
+#undef LOCTEXT_NAMESPACE
