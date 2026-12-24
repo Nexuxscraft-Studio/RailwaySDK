@@ -642,7 +642,7 @@ through Cesium ion (subject to the licence check), cesium-native test after 006.
 separate import fix are approved in principle. New binding decisions on no-code routes and
 PhysikGraph (Build 011/012) are documented in ARCHITECTURE, not implemented.
 
-## Build 006.2 — RailwayEditor workspace (implemented, review and merge by the owner pending)
+## Build 006.2 — RailwayEditor workspace (implemented, merged)
 
 2026-12-24, feature/build006-02-editor-workspace on d43a34b. New editor module `RailwayEditor`:
 Railway Mode with toolbar, Route Outliner, Route Properties, Height Profile (still empty),
@@ -658,3 +658,9 @@ Known: tests that write assets can fail when several editors use the same projec
 See [quickstart](Docs/RailwayEditor/WORKSPACE_QUICKSTART.md),
 [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md) and
 [review](Docs/RailwayEditor/REVIEWS/BUILD006_02_REVIEW.md).
+
+Follow-up 2026-12-24, fix/editor-unity-build: 006.2 did not compile in a clean checkout (C4459 in
+`RailwayPanels.cpp`: a constant in `RailwayEditorModule.cpp` had the same name as a parameter).
+The build evidence above missed it, because Unreal compiles files with uncommitted changes
+one by one. Reproduced with `-DisableAdaptiveUnity`, constant renamed, Development Editor built
+with that option, `Railway.Editor` 6/6 NullRHI and the workspace test with D3D12.

@@ -45,6 +45,8 @@ NOT RUN in 006.2: real mouse clicks and dialogs by hand, deleting an open route 
 
 Run tests that write assets (`Railway.Geo.*`) without other editors on the same project folder. In one parallel run `Railway.Geo.PublishRollback` failed because a file was locked (Windows error 32); alone it passed 4 of 4 times. The parallel editors are the likely cause, this is not proven.
 
+Build with `-DisableAdaptiveUnity` before a commit. Without it, Unreal compiles changed files one by one and hides name conflicts that break a clean checkout.
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |
