@@ -37,7 +37,7 @@ bool FRailwayRouteSchemaTest::RunTest(const FString&)
 		if (!TestNotNull(TEXT("Package loads"), Package)) return nullptr;
 		Loaded.Add(Package);
 		URailwayRouteDefinition* Route = nullptr;
-		ForEachObjectWithPackage(Package, [&](UObject* Object) { Route = Cast<URailwayRouteDefinition>(Object); return !Route; }, false);
+		ForEachObjectWithPackage(Package, [&](UObject* Object) { Route = Cast<URailwayRouteDefinition>(Object); return !Route; }, EGetObjectsFlags::None);
 		TestNotNull(TEXT("Route in the package"), Route);
 		return Route;
 	};
