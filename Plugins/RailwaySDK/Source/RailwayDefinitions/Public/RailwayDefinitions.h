@@ -279,14 +279,39 @@ class RAILWAYDEFINITIONS_API URailwayRouteDefinition : public URailwayDefinition
 	GENERATED_BODY()
 
 public:
+	/** Limits for a gauge that is set. They catch millimetres entered as metres, not unusual railways. */
+	static constexpr double MinGaugeMeters = 0.1;
+	static constexpr double MaxGaugeMeters = 3.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
 	FText Description;
+
+	/** Place or region of the route. Optional. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
+	FText Region;
+
+	/** Who made the route. Optional. Everybody who gets the asset can read it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
+	FString Author;
+
+	/**
+	 * Gauge that editor tools suggest for new tracks, in metres; 0: not set. Only a preset: every track has its own
+	 * gauge, and a route may contain several. Changing it never changes existing tracks.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
+	double DefaultGaugeMeters = 0.0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
 	TSoftObjectPtr<URailwayGeoDefinition> Geo;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
 	TSoftObjectPtr<URailwayTerrainDefinition> Terrain;
+
+	/** Schema 2 added Region, Author and DefaultGaugeMeters. */
+	URailwayRouteDefinition();
+	virtual int32 GetCurrentSchemaVersion() const override { return 2; }
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
 
 protected:
 	virtual void ValidateFields(TArray<FText>& Errors) const override;

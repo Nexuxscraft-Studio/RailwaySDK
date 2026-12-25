@@ -8,10 +8,29 @@ Status: research of 2026-12-24 and proposal. Nothing was compiled against Cesium
 |---|---|---|
 | Cesium for Unreal 2.32.0 (2026-12-01) | released for UE 5.6, 5.7, 5.8. **No release for 5.9** | [change log](https://cesium.com/learn/cesium-unreal/ref-doc/changes.html), [releases](https://github.com/CesiumGS/cesium-unreal/releases) |
 | Cesium for Unreal, main branch | a 5.9 compile fix was merged on 2026-12-07 (pull request 1924) | repository; a source build was **not** tried |
-| cesium-native 0.67.0 | Apache-2.0, C++17, CMake and vcpkg, no Unreal dependency | headers read, **not** compiled |
+| cesium-native 0.67.0 | Apache-2.0, C++20 (since 0.42.0), CMake and vcpkg, no Unreal dependency | headers read, **not** compiled |
 | Cesium ion | web service with account and token | documentation |
 
 `UCesiumRasterOverlay` of the Unreal plugin has an effect only on a Cesium 3D tileset. It cannot draw on a native Landscape. Therefore the plugin itself does not solve ED-B09; only the image access is useful.
+
+### Compile test of cesium-native (ED-O18): needs before the download
+
+Collected on 2026-12-25 from the public release pages. **Nothing was downloaded.** The owner postponed the test on 2026-12-25; it still needs the release of the download.
+
+| Point | Value | Kind |
+|---|---|---|
+| Version | 0.67.0 (2026-12-01), the version used by Cesium for Unreal 2.32.0 | read |
+| Source | Git repository about 64 MB plus one small submodule (`cmake-modules`); no binary release | GitHub repository data |
+| Package manager | vcpkg, history about 121 MB | GitHub repository data |
+| Extra libraries | about 30 vcpkg packages, among them openssl, curl, draco, ktx, s2geometry, libwebp, libjpeg-turbo, sqlite3, spdlog, glm, blend2d, asmjit | `vcpkg.json` |
+| Download in total | below 1 GB | **estimate**, not measured |
+| Disk while building | 5 to 10 GB for Debug and Release; 2.1 TB are free on F: | **estimate**, not measured |
+| Tools | Visual Studio 2022 with MSVC 14.44 is installed, but without its CMake and vcpkg components. CMake 3.15 or newer must be installed first. nasm is optional | checked on the build machine |
+| Licence | Apache-2.0: keep licence and notices. The libraries have their own, mostly permissive licences; they must be checked one by one before anything is shipped | licence of cesium-native read, libraries **not** checked |
+
+The package helper stores its files in the user profile on `C:\` by default. AGENTS.md forbids that, so the test must set `EZVCPKG_BASEDIR` to a folder in the temporary build workspace.
+
+For comparison: Cesium for Unreal 2.32.0 is a download of 1.2 to 1.3 GB per engine version, 250 MB as source, and has no build for UE 5.9.
 
 ## 2. What cesium-native offers
 

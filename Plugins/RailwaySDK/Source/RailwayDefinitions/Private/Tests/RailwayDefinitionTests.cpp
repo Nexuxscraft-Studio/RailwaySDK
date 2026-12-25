@@ -67,7 +67,24 @@ bool FRailwayRouteDefinitionTest::RunTest(const FString&)
 	auto* Asset = MakeDefinition<URailwayRouteDefinition>();
 	Asset->Description = FText::FromString(TEXT("Synthetic route"));
 	Asset->Geo = TSoftObjectPtr<URailwayGeoDefinition>(FSoftObjectPath(TEXT("/Game/Test/Geo.Geo")));
+	TestTrue(TEXT("New fields are not set"), Asset->SchemaVersion == 2 && Asset->Region.IsEmpty() && Asset->Author.IsEmpty() && Asset->DefaultGaugeMeters == 0);
 	CheckRoundTrip(*this, Asset);
+	Asset->Region = FText::FromString(TEXT("Synthetic region"));
+	Asset->Author = TEXT("Synthetic author");
+	for (const double Gauge : {0.1, 0.75, 0.9, 1.0, 1.435, 3.0})
+	{
+		Asset->DefaultGaugeMeters = Gauge;
+		CheckRoundTrip(*this, Asset);
+	}
+	for (const double Gauge : {-1.0, 0.05, 750.0, 1435.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+	{
+		Asset->DefaultGaugeMeters = Gauge;
+		CheckRejected(*this, Asset, TEXT("DefaultGaugeMeters"));
+	}
+	Asset->DefaultGaugeMeters = 1.0;
+	Asset->SchemaVersion = 1;
+	CheckRejected(*this, Asset, TEXT("SchemaVersion"));
+	Asset->SchemaVersion = 2;
 
 #if WITH_EDITOR
 	FDataValidationContext Context;

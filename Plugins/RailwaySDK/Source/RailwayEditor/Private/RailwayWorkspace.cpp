@@ -10,6 +10,7 @@
 #include "RailwayDefinitions.h"
 #include "RailwayEditorMode.h"
 #include "RailwayEditorSubsystem.h"
+#include "SRailwayRouteWizard.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
@@ -93,6 +94,8 @@ void RailwayWorkspace::Open()
 	GLevelEditorModeTools().ActivateMode(URailwayEditorMode::ModeId);
 	ShowPanels();
 }
+
+void RailwayWorkspace::NewRoute() { SRailwayRouteWizard::Open(); }
 
 void RailwayWorkspace::ChooseRoute()
 {

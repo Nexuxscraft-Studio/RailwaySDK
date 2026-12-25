@@ -1,8 +1,20 @@
 # RailwayEditor — workflows
 
-Status: specification. Step details are in the linked documents.
+Status: specification, except §0, which works since 006.3. Step details are in the linked documents.
 
-## 1. New route with official data
+## 0. New route today (006.3)
+
+1. Railway Mode > **New Route** (or Tools > Railway > New Route). Enter the name and choose the default gauge. Place and author are optional.
+2. Enter latitude, longitude, height and where the height comes from. A synthetic route needs none of them.
+3. Reference, elevation, level and imagery can be left as they are.
+4. Check the summary and press **Create Route**. The route opens in the workspace.
+5. Import the reference line and generate terrain with the existing windows under Tools > Railway.
+
+The default gauge chosen there is a preset for new tracks, not a limit of the route.
+
+Details: [WIZARD_QUICKSTART](WIZARD_QUICKSTART.md).
+
+## 1. New route with official data (target, 006.4 and 006.5)
 
 1. Railway > New route. Name, real route, gauge.
 2. Choose the KML. The line appears as reference.

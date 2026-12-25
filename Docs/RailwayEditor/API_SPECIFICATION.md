@@ -4,9 +4,9 @@ Status: proposed contracts. Names can change in the sub-build that implements th
 
 Implemented in 006.2 (headers in `RailwayEditor/Public` are authoritative): §1 issue, §2 route context, §4 areas, tools and validators. Differences from the sketches below:
 
-- A tool either has `Builder` with `Command` (viewport tool) or `Execute` (runs once). `Panel`, wizard pages and reference sources are added with their first user (006.3, 006.6).
+- A tool either has `Builder` with `Command` (viewport tool) or `Execute` (runs once). `Panel`, wizard pages and reference sources are added with their first user (006.6).
 - `CanRun` gets a pointer that is null while no route is open. Without `CanRun` a tool needs a route that can be edited.
-- Selection items are a kind and a stable ID. The task queue follows in 006.3 with the first long task.
+- Selection items are a kind and a stable ID. The task queue follows with the first long task (006.5); the wizard runs one short step per frame.
 - `Station` of an issue follows with the tracks (006.7).
 - The engine starts a viewport tool with the next viewport tick, and it ends tools with **Accept**, not Cancel, when the level is saved or the game starts. The track tools of 006.7 must handle an unfinished input there.
 
@@ -105,12 +105,13 @@ RailwayMarkers, Turnouts and later modules add their editor parts here. `IRailwa
 | Create route assets | `IGeoAssetWriter::CreateRouteSet` (**exists**) |
 | Import a reference line | `FGeoVectorImportService::Probe/Import` (**exists**) |
 | Tiles, coverage, estimate, generation | `FRailwayTerrainCorridorService` (**exists**) |
-| CRS search and origin check | `SuggestCrs`, `ListCrs`, `ValidateOrigin` (new in RailwayGeoImport, 006.3) |
+| CRS search and origin check | `SuggestCrs`, `ListCrs`, `CrsPresets`, `MakeCrsReference`, `ValidateOrigin` in `CrsCatalog.h` of RailwayGeoImport (**exists** since 006.3) |
 | Index a folder without a manifest | `ProbeElevationFolder` (new in RailwayGeoEditor, 006.4) |
 | Plan, coverage and estimate without assets and level | `FRailwayTerrainPreflight` (new in RailwayGeoEditor, 006.4) |
 | Height at one point from source files | `SampleSourceHeight` (new, 006.4) |
-| Data root for a folder | `FRailwayDataRoots::FindOrAdd(Folder, Consent)` (moved out of the corridor window, 006.3) |
-| Level and anchor | `FRailwayLevelService::CreateOrOpen`, `PlaceAnchor` (new in RailwayEditor, 006.3) |
+| Data root for a folder | `FRailwayDataRoots::FindOrAdd(Folder, Consent)` (moved out of the corridor window, 006.4) |
+| Place, author, default gauge | `Region`, `Author`, `DefaultGaugeMeters` in `URailwayRouteDefinition`, schema 2 (**exists** since 006.3). 0 m: not set. Track tools take it as the start value of a new track and must also work without it |
+| Level and anchor, journal, undo | `FRailwayRouteCreation` (**exists** since 006.3, private to RailwayEditor). It replaces the planned `FRailwayLevelService`, because level, anchor and journal belong to one run |
 
 ## 6. Imagery
 

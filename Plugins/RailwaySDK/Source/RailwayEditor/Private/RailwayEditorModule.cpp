@@ -5,6 +5,7 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayWorkspace.h"
+#include "SRailwayRouteWizard.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
 
@@ -31,8 +32,17 @@ void RegisterBuiltIn()
 	};
 	FRailwayToolDescriptor Tool;
 	Tool.Area = TEXT("Route");
+	Tool.Id = TEXT("Railway.NewRoute");
+	Tool.Name = LOCTEXT("New", "New Route");
+	Tool.Tooltip = LOCTEXT("NewTip", "Create a route with its assets and level, step by step.");
+	Tool.Icon = Icon("Icons.Plus");
+	Tool.CanRun = Always;
+	Tool.Execute = [] { RailwayWorkspace::NewRoute(); };
+	Extensions.RegisterTool(BuiltInOwner, Tool);
+
 	Tool.Id = TEXT("Railway.OpenRoute");
-	Tool.Name = LOCTEXT("Open", "Open route");
+	Tool.Order = 1;
+	Tool.Name = LOCTEXT("Open", "Open Route");
 	Tool.Tooltip = LOCTEXT("OpenTip", "Choose the route to work on.");
 	Tool.Icon = Icon("Icons.FolderOpen");
 	Tool.CanRun = Always;
@@ -40,26 +50,26 @@ void RegisterBuiltIn()
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Id = TEXT("Railway.CloseRoute");
-	Tool.Name = LOCTEXT("Close", "Close route");
+	Tool.Name = LOCTEXT("Close", "Close Route");
 	Tool.Tooltip = LOCTEXT("CloseTip", "Close the route. Assets and level stay as they are.");
 	Tool.Icon = Icon("Icons.X");
 	Tool.CanRun = WithRoute;
 	Tool.Execute = [] { URailwayEditorSubsystem::Get()->CloseRoute(); };
-	Tool.Order = 1;
+	Tool.Order = 2;
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Id = TEXT("Railway.Panels");
-	Tool.Name = LOCTEXT("Panels", "Show panels");
+	Tool.Name = LOCTEXT("Panels", "Show Panels");
 	Tool.Tooltip = LOCTEXT("PanelsTip", "Show Route Outliner, Properties, Height Profile and Validation.");
 	Tool.Icon = Icon("Icons.Layout");
 	Tool.CanRun = Always;
 	Tool.Execute = [] { RailwayWorkspace::ShowPanels(); };
-	Tool.Order = 2;
+	Tool.Order = 3;
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Area = TEXT("Validation");
 	Tool.Id = TEXT("Railway.Check");
-	Tool.Name = LOCTEXT("Check", "Check route");
+	Tool.Name = LOCTEXT("Check", "Check Route");
 	Tool.Tooltip = LOCTEXT("CheckTip", "Check the route and show the results.");
 	Tool.Icon = Icon("Icons.Validate");
 	Tool.CanRun = WithRoute;
@@ -90,6 +100,9 @@ class FRailwayEditorModule final : public IModuleInterface
 			Section.AddMenuEntry("RailwayWorkspace", LOCTEXT("OpenWorkspace", "Open Railway Workspace"),
 				LOCTEXT("OpenWorkspaceTip", "Activate Railway Mode and show the railway panels."), Icon("Icons.Layout"),
 				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::Open))).InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::First);
+			Section.AddMenuEntry("RailwayNewRoute", LOCTEXT("NewRouteMenu", "New Route..."),
+				LOCTEXT("NewRouteMenuTip", "Create a route with its assets and level, step by step."), Icon("Icons.Plus"),
+				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::NewRoute))).InsertPosition = FToolMenuInsert("RailwayWorkspace", EToolMenuInsertType::After);
 		}));
 	}
 
@@ -98,6 +111,7 @@ class FRailwayEditorModule final : public IModuleInterface
 		IRailwayEditorExtensions::Get().UnregisterOwner(BuiltInOwner);
 		if (!LayoutHandle.IsValid()) return;
 		if (auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor")) LevelEditor->OnRegisterLayoutExtensions().Remove(LayoutHandle);
+		SRailwayRouteWizard::CloseNow();
 		if (FSlateApplication::IsInitialized()) RailwayWorkspace::UnregisterTabs();
 		if (UObjectInitialized() && UToolMenus::TryGet())
 		{

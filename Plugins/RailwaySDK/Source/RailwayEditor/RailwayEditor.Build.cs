@@ -8,9 +8,9 @@ public class RailwayEditor : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "EditorSubsystem", "Slate", "SlateCore" });
 		PrivateDependencyModuleNames.AddRange(new[] {
-			"RailwayDefinitions", "RailwayGeo", "Landscape", "UnrealEd", "EditorFramework", "InteractiveToolsFramework", "ToolMenus",
+			"RailwayDefinitions", "RailwayGeo", "RailwayGeoImport", "RailwayGeoEditor", "Landscape", "UnrealEd", "EditorFramework", "InteractiveToolsFramework", "ToolMenus",
 			"PropertyEditor", "LevelEditor", "WorkspaceMenuStructure", "ContentBrowser", "AssetRegistry", "DeveloperSettings",
-			"InputCore", "ImageCore", "RHI"
+			"InputCore", "ImageCore", "RHI", "Json", "JsonUtilities", "DesktopPlatform", "MainFrame", "Projects"
 		});
 	}
 }

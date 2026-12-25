@@ -21,6 +21,8 @@ namespace RailwayWorkspace
 	void Open();
 	void ShowPanels();
 	void ShowPanel(FName Id);
+	/** Shows the route wizard. */
+	void NewRoute();
 	/** Asks for a route asset and opens it. */
 	void ChooseRoute();
 	/** Moves the level viewport to a place, in cm. */
