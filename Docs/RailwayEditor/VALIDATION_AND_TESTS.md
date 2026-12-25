@@ -63,9 +63,9 @@ Build with `-DisableAdaptiveUnity` before a commit. Without it, Unreal compiles 
 | `Railway.Editor.Wizard.Interruption` | the user works on between stop and continue: own level or asset under the planned name, actor in the new level, other assets that use the route (saved and unsaved), half step with a staged file, lost and damaged journal, keep |
 | `Railway.Editor.Wizard.Window` | the real window with key and mouse events: all pages, back, page list, cancel, draft after an interruption, error and undo, stop and continue, handover to the workspace, synthetic route. `-RailwayWizardScreenshots=<folder>` saves pictures |
 
-The tests compare all files of the content folder before and after with hashes. The window test ran with NullRHI and with D3D12 on the graphics card. It is automated: no person has used the wizard yet.
+The tests compare all files of the content folder before and after with hashes. The window test ran with NullRHI and with D3D12 on the graphics card. It is automated. In addition the owner created one route by hand (SelkeTest, 2026-12-25, new level, 1000 mm): assets, level, anchor and workspace were as expected.
 
-NOT RUN in 006.3: use by hand; the dialogs for files, levels and unsaved changes (they open system or modal windows); closing the editor during a creation; undo while the editor still reads the project; read-only and source-controlled files; scaled display; junction, symbolic link and network path (moved to 006.4).
+NOT RUN in 006.3: other ways through the wizard by hand (existing level, drafts, stop and undo); the dialogs for files, levels and unsaved changes (they open system or modal windows); closing the editor during a creation; undo while the editor still reads the project; read-only and source-controlled files; scaled display; junction, symbolic link and network path (moved to 006.4).
 
 The absolute geographic accuracy of the generated terrain was not checked independently. The route near Gernrode uses provisional coordinates; its height system is not confirmed.
 

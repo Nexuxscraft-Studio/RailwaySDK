@@ -701,8 +701,9 @@ an AMD RX 9070 XT, with key and mouse events and pictures of all pages for a rou
 (provisional test data) and a synthetic route. The terrain status fix (PR 43) and its test are in master.
 Independent QA review: three ways to lose user data after an interrupted creation and further findings; fixed
 and tested, see [review](Docs/RailwayEditor/REVIEWS/BUILD006_03_REVIEW.md).
-NOT RUN: use by a person, file and level dialogs, closing the editor during a creation, read-only and
+NOT RUN: file and level dialogs, closing the editor during a creation, read-only and
 source-controlled files, packaged run, a schema 2 route in an older SDK, anything with Cesium (postponed).
-Manual checks by the owner so far: terrain generation confirmed; the workspace was opened by hand with the
+Manual checks by the owner so far: on 2026-12-25 a route (SelkeTest, 1000 mm, new level) was created with the wizard in the
+owner's editor and opened in the workspace with its assets, level and anchor; terrain generation confirmed; the workspace was opened by hand with the
 generated terrain. The absolute geographic accuracy was **not** checked independently.
 See [quickstart](Docs/RailwayEditor/WIZARD_QUICKSTART.md), [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).
