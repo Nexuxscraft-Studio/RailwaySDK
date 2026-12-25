@@ -42,7 +42,9 @@ The order below was set by the owner in the Build 006.1 brief (2026-12-24) and i
 
 1. Build 006.1 and the import fix (ED-O16) are merged. The manual import test of 005.10 passed.
 2. Build 006.2 (workspace) is merged.
-3. Then: Build 006.3 (wizard) and the compile test of cesium-native (ED-O18).
+3. Build 006.3 (route wizard) is implemented; review and merge by the owner are open.
+4. The compile test of cesium-native (ED-O18) waits for the owner's release of the download ([needs](Docs/RailwayEditor/CESIUM_INTEGRATION.md)).
+5. Then: Build 006.4 (geodata import from the wizard).
 
 Routes are developed without code; vehicles with Blueprints, data assets and PhysikGraph ([owner decisions](ARCHITECTURE.md#owner-decisions-on-authoring-2026-12-24)).
 

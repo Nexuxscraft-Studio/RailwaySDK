@@ -44,7 +44,11 @@ TSharedRef<SWidget> WithRoute(const TSharedRef<SWidget>& Content)
 			+ SVerticalBox::Slot().AutoHeight()[Hint(LOCTEXT("OpenRouteHint", "No route is open."))]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 			[
-				SNew(SButton).Text(LOCTEXT("OpenRouteButton", "Open route...")).OnClicked_Lambda([] { RailwayWorkspace::ChooseRoute(); return FReply::Handled(); })
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0)
+				[SNew(SButton).Text(LOCTEXT("NewRouteButton", "New Route...")).OnClicked_Lambda([] { RailwayWorkspace::NewRoute(); return FReply::Handled(); })]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0)
+				[SNew(SButton).Text(LOCTEXT("OpenRouteButton", "Open Route...")).OnClicked_Lambda([] { RailwayWorkspace::ChooseRoute(); return FReply::Handled(); })]
 			]
 		]
 		+ SWidgetSwitcher::Slot()[Content]

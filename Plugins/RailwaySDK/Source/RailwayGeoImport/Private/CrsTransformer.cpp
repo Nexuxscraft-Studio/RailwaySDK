@@ -1,4 +1,5 @@
 #include "CrsTransformer.h"
+#include "CrsCatalog.h"
 #include "GeoCore/RouteFrame.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -352,6 +353,44 @@ OperationResult FRegistry::Create(const FRailwayCrsReference&, const FRailwayCrs
 #endif
 }
 TUniquePtr<ICrsTransformer> ICrsTransformer::Make() { return MakeUnique<FRegistry>(); }
+
+// Declared in CrsCatalog.h; it is here because it needs the registry handle.
+FGeoImportResult<TArray<FCrsListEntry>> ListCrs(ERailwayCrsKind Kind, const FString& Search, int32 MaxResults)
+{
+#if RAILWAY_WITH_PROJ
+    static TArray<FCrsListEntry> All = []
+    {
+        TArray<FCrsListEntry> Entries;
+        Context Owner = OpenRegistry();
+        int Count = 0;
+        PROJ_CRS_INFO** List = Owner ? proj_get_crs_info_list_from_database(Owner.get(), "EPSG", nullptr, &Count) : nullptr;
+        for (int I = 0; List && I < Count; ++I)
+        {
+            const PROJ_CRS_INFO& Row = *List[I];
+            const ERailwayCrsKind RowKind = Row.type == PJ_TYPE_GEOGRAPHIC_2D_CRS ? ERailwayCrsKind::Geographic2D
+                : Row.type == PJ_TYPE_PROJECTED_CRS ? ERailwayCrsKind::Projected
+                : Row.type == PJ_TYPE_VERTICAL_CRS ? ERailwayCrsKind::Vertical : ERailwayCrsKind::None;
+            if (Row.deprecated || RowKind == ERailwayCrsKind::None) continue;
+            Entries.Add({UTF8_TO_TCHAR(Row.code), UTF8_TO_TCHAR(Row.name), Row.area_name ? UTF8_TO_TCHAR(Row.area_name) : TEXT(""), RowKind,
+                RowKind != ERailwayCrsKind::Vertical || Height(UTF8_TO_TCHAR(Row.code)) != EHeightKind::None});
+        }
+        if (List) proj_crs_info_list_destroy(List);
+        Entries.Sort([](const FCrsListEntry& A, const FCrsListEntry& B) { return FCString::Atoi(*A.Code) < FCString::Atoi(*B.Code); });
+        return Entries;
+    }();
+    if (All.IsEmpty()) return {Status::TransformUnavailable, {}, TEXT("PROJ registry unavailable")};
+    TArray<FCrsListEntry> Found;
+    const FString Text = Search.TrimStartAndEnd();
+    for (const auto& Entry : All)
+    {
+        if (Found.Num() >= MaxResults) break;
+        if (Entry.Kind == Kind && (Text.IsEmpty() || Entry.Code == Text || Entry.Name.Contains(Text) || Entry.Area.Contains(Text))) Found.Add(Entry);
+    }
+    return {Status::Ok, MoveTemp(Found)};
+#else
+    return {Status::TransformUnavailable};
+#endif
+}
 }
 
 namespace Railway::Geo

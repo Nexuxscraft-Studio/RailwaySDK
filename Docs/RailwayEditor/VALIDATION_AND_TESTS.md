@@ -47,6 +47,35 @@ Run tests that write assets (`Railway.Geo.*`) without other editors on the same 
 
 Build with `-DisableAdaptiveUnity` before a commit. Without it, Unreal compiles changed files one by one and hides name conflicts that break a clean checkout.
 
+## 2b. Build 006.3
+
+| Test | Content |
+|---|---|
+| `Railway.Editor.Wizard.CoordinateSystems` | search, presets by position, missing and unsuitable systems, origin limits |
+| `Railway.Editor.Wizard.Rules` | valid input, coordinates, missing height source, CRS, double ID, name conflicts, folder, level, synthetic route |
+| `Railway.Editor.Wizard.Draft` | save, restore, damaged and newer files, no path in the draft |
+| `Railway.Editor.Wizard.Create` | assets, links, origin lock, anchor position, save and reopen |
+| `Railway.Editor.Wizard.Faults` | error before and after each of the four steps, then continue or undo (16 cases) from the journal alone |
+| `Railway.Editor.Wizard.ExistingLevel` | confirmation, existing anchor, unsaved changes block the start, files of the user keep their hash, undo removes only the own anchor |
+| `Railway.Editor.Wizard.Protection` | changed files stay, an outdated confirmation is refused, a second route in the same folder |
+| `Railway.Editor.Wizard.Interruption` | the user works on between stop and continue: own level or asset under the planned name, actor in the new level, other assets that use the route (saved and unsaved), half step with a staged file, lost and damaged journal, keep |
+| `Railway.Editor.Wizard.Window` | the real window with key and mouse events: all pages, back, page list, cancel, draft after an interruption, error and undo, stop and continue, handover to the workspace, synthetic route. `-RailwayWizardScreenshots=<folder>` saves pictures |
+
+The tests compare all files of the content folder before and after with hashes. The window test ran with NullRHI and with D3D12 on the graphics card. It is automated: no person has used the wizard yet.
+
+NOT RUN in 006.3: use by hand; the dialogs for files, levels and unsaved changes (they open system or modal windows); closing the editor during a creation; undo while the editor still reads the project; read-only and source-controlled files; scaled display; junction, symbolic link and network path (moved to 006.4).
+
+The absolute geographic accuracy of the generated terrain was not checked independently. The route near Gernrode uses provisional coordinates; its height system is not confirmed.
+
+### Checks by hand for the owner
+
+1. New Route, cancel, and look into the Content Browser: nothing is there.
+2. Create a synthetic route with only a name.
+3. Create a route at a place you know and compare the coordinates in the report with an official map.
+4. Change something in an open level, then press Create Route: the editor asks before it leaves the level.
+5. Add a route to an existing World Partition level (use a copy).
+6. Restart the editor and open the route again.
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |
@@ -56,7 +85,7 @@ Build with `-DisableAdaptiveUnity` before a commit. Without it, Unreal compiles 
 | any request to Cesium ion | no token, no account action allowed |
 | overlay in the real editor viewport, temporal upscaling, streaming proxies, Nanite, several viewports, GPU time | gates of 006.6 |
 | real imagery position with control points | no approved imagery |
-| junction, symbolic link, `subst`, network path | part of 006.3 |
+| junction, symbolic link, `subst`, network path | part of 006.4 |
 | the owner's manual import | passed on 2026-12-24 after the import fix, see [GEODATA_WORKFLOW](GEODATA_WORKFLOW.md) |
 
 ## 4. Acceptance of Build 006 (006.10)

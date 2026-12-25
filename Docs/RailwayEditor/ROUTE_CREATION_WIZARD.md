@@ -1,6 +1,6 @@
 # RailwayEditor — route creation wizard
 
-Status: specification for 006.3 (pages A–C, simple E, G, H), 006.4 (D), 006.5 (E in full) and 006.6 (F).
+Status: pages A–C, simple D, E, F, G and H are implemented in 006.3 ([quickstart](WIZARD_QUICKSTART.md)). The import on pages C and D follows in 006.4, the full page E in 006.5, page F in 006.6. §9 lists what differs from this specification.
 
 ## 1. Pages
 
@@ -36,7 +36,7 @@ A preset is a data row with source and check date: name, area of use, horizontal
 
 - A preset is a suggestion; page B shows the codes under "Details".
 - Unknown or missing CRS is never replaced silently (GEO-D06). The user must choose, and the choice is stored as "assigned by user".
-- Manual mode: search by EPSG code or name through the PROJ database. `SuggestCrs` and `ListCrs` do not exist yet and are part of 006.3.
+- Manual mode: search by EPSG code or name through the PROJ database. `SuggestCrs` and `ListCrs` exist since 006.3. The preset areas are rectangles that also cover parts of neighbouring countries, so page B always says that the German systems were chosen. Heights are accepted only in the systems whose kind of height the SDK knows (nine EPSG codes); others are marked "not supported yet".
 - Outside Germany the wizard shows no preset until one is checked; manual mode works everywhere PROJ does.
 
 Height: number with source `{measured, from elevation data, from map, estimated}`. "From elevation data" samples the source files at the point (`SampleSourceHeight`, 006.4) and needs a confirmation. Scale factor: GroundAtOrigin needs an ellipsoidal height and therefore a geoid grid; without it the page offers Ellipsoid with an explanation. The default is still GEO-O07.
@@ -87,3 +87,24 @@ The existing `Plan`, `Analyze` and `Estimate` need an anchor in the level, a rou
 4. Cancel during generation and continue gives the same height hashes as an uninterrupted run.
 5. No token and no absolute path in draft, journal, assets or log (text search in the test).
 6. An existing level keeps all its actors.
+
+State in 006.3: 1, 2, 5 and 6 are covered by automated tests. 3 is covered for the steps that exist (see §9). 4 needs the generation of 006.5.
+
+## 9. Implemented in 006.3
+
+| Topic | Specification | 006.3 |
+|---|---|---|
+| Page A | place, default gauge, author | left out: the assets have no fields for them, and a new field is a schema change that needs the owner's approval |
+| Pages C and D | import | files are only noted (name and size, no path). Import and folder search are 006.4. The corridor width and height distance are stored in the terrain definition |
+| Page B | "From KML start", "From elevation data" | not offered until 006.4, because nothing is imported yet |
+| Height source | measured, elevation data, map, estimated | official survey or model, map, estimated or unknown. Only the first is stored as official, the others as "assigned by user" with a note; an estimate also gives a warning |
+| Page F | source, opacity, token | the choice is only noted in the draft; no token field exists |
+| Steps 3, 4, 7, 8 | reference, manifest, tiles, Landscape | not run. The steps are: assets, level, anchor, check |
+| Data roots, path rules | page C needs them | moved to 006.4 together with the import |
+| `RegisterWizardPage` | extension point | comes with its first user (006.6) |
+
+The corridor window has its own width field (default 3000 m) and does not read the terrain definition yet. The wizard says so in its report.
+
+**Limits of undo.** Creating packages and levels is not part of the Unreal transaction system, so Ctrl+Z does not remove a created route. The journal is the way back, and only until the creation is finished or the files are kept; afterwards the route is ordinary content. Undo treats the level files and the asset files as one group each: if one file of a group was changed, contains objects of others or is used elsewhere, the whole group stays. Deleted files do not go to the recycle bin.
+
+**Work of the user during an interruption.** Before a step starts for the first time, its names are checked again; a level or asset that somebody made in the meantime is never taken over. Files that an interrupted step could not note are shown as "please check", also after continuing. In a level that the wizard made, only the actors of an empty level and the own anchor count as its own.
