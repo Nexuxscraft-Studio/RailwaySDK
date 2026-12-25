@@ -154,6 +154,8 @@ void URailwayRouteDefinition::ValidateFields(TArray<FText>& Errors) const
 {
 	const FDefinitionChecks Check{Errors};
 	Check.Require(!Geo.IsNull(), TEXT("Geo is required."));
+	Check.Require(DefaultGaugeMeters == 0 || (DefaultGaugeMeters >= MinGaugeMeters && DefaultGaugeMeters <= MaxGaugeMeters),
+		TEXT("DefaultGaugeMeters must be 0 (not set) or between 0.1 and 3 metres."));
 }
 
 void URailwayTrackDefinition::ValidateFields(TArray<FText>& Errors) const

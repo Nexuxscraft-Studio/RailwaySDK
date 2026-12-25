@@ -59,6 +59,8 @@ FRailwayRouteDraft Gernrode()
 	Draft.Height = TEXT("204");
 	Draft.Heading = TEXT("90");
 	Draft.HeightSource = ERailwayDraftHeightSource::Estimate;
+	Draft.Gauge = ERailwayDraftGauge::Mm1000;
+	Draft.Place = TEXT("Harz");
 	return Draft;
 }
 
@@ -153,6 +155,7 @@ void CheckRoute(FAutomationTestBase& Test, const FRailwayRouteDraft& Draft)
 	const auto* Geo = Route->Geo.LoadSynchronous();
 	const auto* Terrain = Route->Terrain.LoadSynchronous();
 	if (!Test.TestTrue(TEXT("Linked assets"), Geo && Terrain && Terrain->Geo == Route->Geo)) return;
+	Test.TestTrue(TEXT("Place, author and default gauge"), Route->Region.ToString() == Draft.Place && Route->Author == Draft.Author && Route->DefaultGaugeMeters == RailwayWizard::GaugeMeters(Draft) && Route->DefaultGaugeMeters > 0);
 	Test.TestTrue(TEXT("Origin is locked"), Geo->bOriginLocked && Geo->OriginGroupHash == Geo->ComputeOriginGroupHash());
 	Test.TestTrue(TEXT("Terrain is not shown as imported"), Terrain->RuntimeData.IsNull() && Terrain->Sources.IsEmpty());
 	Test.TestEqual(TEXT("Corridor"), Terrain->Corridor.HalfWidthsMeters, TArray<double>{3000});
@@ -257,6 +260,23 @@ bool FRailwayWizardRulesTest::RunTest(const FString&)
 	Expect(TEXT("No name"), General, TEXT("Route.NameMissing"), [](auto& D) { D.Name = TEXT(" "); });
 	Expect(TEXT("ID with a space"), General, TEXT("Route.IdInvalid"), [](auto& D) { D.RouteId = TEXT("My Route"); });
 	Expect(TEXT("ID too long"), General, TEXT("Route.IdInvalid"), [](auto& D) { D.RouteId = FString::ChrN(49, 'a'); });
+	Expect(TEXT("Gauge not chosen"), General, TEXT("Gauge.Missing"), [](auto& D) { D.Gauge = ERailwayDraftGauge::NotChosen; });
+	for (const TCHAR* Gauge : {TEXT(""), TEXT(" ")}) Expect(TEXT("Own gauge missing"), General, TEXT("Number.Missing"), [Gauge](auto& D) { D.Gauge = ERailwayDraftGauge::Custom; D.CustomGauge = Gauge; });
+	for (const TCHAR* Gauge : {TEXT("1,435"), TEXT("760 mm")}) Expect(TEXT("Own gauge is no number"), General, TEXT("Number.Invalid"), [Gauge](auto& D) { D.Gauge = ERailwayDraftGauge::Custom; D.CustomGauge = Gauge; });
+	for (const TCHAR* Gauge : {TEXT("1.435"), TEXT("0"), TEXT("-760"), TEXT("99.9"), TEXT("3000.1")}) Expect(TEXT("Own gauge out of range"), General, TEXT("Gauge.Range"), [Gauge](auto& D) { D.Gauge = ERailwayDraftGauge::Custom; D.CustomGauge = Gauge; });
+	{
+		auto Gauges = Gernrode();
+		Gauges.Place.Empty();
+		Gauges.Author.Empty();
+		TestFalse(TEXT("Place and author are optional"), HasErrors(CheckAll(Gauges)));
+		const TPair<ERailwayDraftGauge, double> Known[] = {{ERailwayDraftGauge::NotChosen, 0}, {ERailwayDraftGauge::Mm750, .75}, {ERailwayDraftGauge::Mm900, .9}, {ERailwayDraftGauge::Mm1000, 1}, {ERailwayDraftGauge::Mm1435, 1.435}, {ERailwayDraftGauge::Custom, .76}};
+		Gauges.CustomGauge = TEXT("760");
+		for (const auto& Entry : Known)
+		{
+			Gauges.Gauge = Entry.Key;
+			TestEqual(TEXT("Gauge in metres"), GaugeMeters(Gauges), Entry.Value, 0.);
+		}
+	}
 	for (const TCHAR* Folder : {TEXT(""), TEXT("/Game"), TEXT("/Game/"), TEXT("/Engine/Routes"), TEXT("C:/Routes"), TEXT("/Game/A B"), TEXT("/Game/A/"), TEXT("/Game/../A"), TEXT("/Game//A")})
 		Expect(*(FString(TEXT("Folder ")) + Folder), General, TEXT("Folder.Invalid"), [Folder](auto& D) { D.Folder = Folder; });
 	Expect(TEXT("Folder that is not packaged"), General, TEXT("Folder.NotScanned"), [](auto& D) { D.Folder = TEXT("/Game/RailwayOther"); }, ERailwayIssueSeverity::Warning);
@@ -298,7 +318,7 @@ bool FRailwayWizardRulesTest::RunTest(const FString&)
 	Draft.bGeographic = false;
 	Draft.Latitude = Draft.Longitude = Draft.Height = TEXT("");
 	Draft.HeightSource = ERailwayDraftHeightSource::NotChosen;
-	TestFalse(TEXT("A synthetic route needs only name and direction"), HasErrors(CheckAll(Draft)));
+	TestFalse(TEXT("A synthetic route needs only name, gauge and direction"), HasErrors(CheckAll(Draft)));
 
 	// Values in the assets.
 	Draft = Gernrode();
@@ -307,6 +327,9 @@ bool FRailwayWizardRulesTest::RunTest(const FString&)
 	Draft.EllipsoidalHeightSource = TEXT("test value");
 	Draft.Heading = TEXT("270");
 	Draft.TerrainLevel = 2;
+	Draft.Gauge = ERailwayDraftGauge::Custom;
+	Draft.CustomGauge = TEXT("760");
+	Draft.Author = TEXT(" Synthetic author ");
 	TStrongObjectPtr Geo(NewObject<URailwayGeoDefinition>());
 	TStrongObjectPtr Terrain(NewObject<URailwayTerrainDefinition>());
 	TStrongObjectPtr Route(NewObject<URailwayRouteDefinition>());
@@ -320,9 +343,13 @@ bool FRailwayWizardRulesTest::RunTest(const FString&)
 		const auto Expected = Railway::Geo::ComputeGroundScaleFactor(Railway::Geo::FEllipsoid::Grs80(), FMath::DegreesToRadians(51.730031), 249);
 		TestTrue(TEXT("Scale of the geo service"), Expected.IsOk() && Geo->RouteProjectionScaleFactor == Expected.Value() && Geo->ScaleFactorSource.Contains(TEXT("test value")));
 		TestEqual(TEXT("Resolution"), Terrain->Levels[0].CellSizeMeters, 16.);
+		TestTrue(TEXT("Place, author and own gauge"), Route->Region.ToString() == TEXT("Harz") && Route->Author == TEXT("Synthetic author") && Route->DefaultGaugeMeters == .76);
 	}
 	for (int32 Page = 0; Page < PageCount; ++Page) TestFalse(TEXT("Page has a name"), PageName(ERailwayWizardPage(Page)).IsEmpty());
-	TestTrue(TEXT("Summary"), RailwayWizard::Summary(Draft).Num() > 12);
+	const auto Lines = RailwayWizard::Summary(Draft);
+	TestTrue(TEXT("Summary"), Lines.Num() > 12);
+	for (const TCHAR* Shown : {TEXT("Harz"), TEXT("Synthetic author"), TEXT("760 mm")})
+		TestTrue(FString(TEXT("Summary shows ")) + Shown, Lines.ContainsByPredicate([Shown](const auto& Line) { return Line.Value.ToString().Contains(Shown); }));
 	Same(*this, TEXT("Checks have no side effects"), Before, Content());
 	return true;
 }
@@ -338,6 +365,9 @@ bool FRailwayWizardDraftTest::RunTest(const FString&)
 	Draft.Page = 3;
 	Draft.ReferenceFiles.Add({TEXT("line.kml"), 1234567890123});
 	Draft.Imagery = ERailwayDraftImagery::CesiumIon;
+	Draft.Gauge = ERailwayDraftGauge::Custom;
+	Draft.CustomGauge = TEXT("760,5");
+	Draft.Author = TEXT("Synthetic author");
 	FText Error;
 	TestTrue(TEXT("Save"), RailwayDrafts::Save(Draft, Error));
 	FRailwayRouteDraft Loaded;
@@ -346,6 +376,19 @@ bool FRailwayWizardDraftTest::RunTest(const FString&)
 	FString Text;
 	FFileHelper::LoadFileToString(Text, *RailwayDrafts::DraftFile(Draft.Id));
 	TestFalse(TEXT("No absolute path, no token field"), Text.Contains(TEXT(":/")) || Text.Contains(TEXT(":\\")) || Text.Contains(TEXT("token")) || Text.Contains(FPlatformProcess::UserName()));
+
+	{ // a draft from before the fields for place, author and gauge
+		TArray<FString> Kept;
+		Text.ParseIntoArrayLines(Kept);
+		const int32 All = Kept.Num();
+		Kept.RemoveAll([](const FString& Line) { return Line.Contains(TEXT("\"place\"")) || Line.Contains(TEXT("\"author\"")) || Line.Contains(TEXT("\"gauge\"")) || Line.Contains(TEXT("\"customGauge\"")); });
+		TestEqual(TEXT("Four fields removed"), All - Kept.Num(), 4);
+		const FString File = RailwayDrafts::Folder() / TEXT("older.txt");
+		FFileHelper::SaveStringToFile(FString::Join(Kept, TEXT("\n")), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FRailwayRouteDraft Older;
+		TestTrue(TEXT("An older draft opens"), RailwayDrafts::Load(File, Older, Error) && Older.Name == Draft.Name && Older.Latitude == Draft.Latitude && Older.Place.IsEmpty() && Older.Author.IsEmpty());
+		TestTrue(TEXT("Its gauge must be chosen"), Older.Gauge == ERailwayDraftGauge::NotChosen && Has(RailwayWizard::CheckAll(Older), TEXT("Gauge.Missing")));
+	}
 
 	auto Second = Gernrode();
 	FPlatformProcess::Sleep(.01f);
@@ -724,6 +767,11 @@ struct FUser
 	TSharedPtr<SWidget> Get(FName Tag) const
 	{
 		const auto Wizard = SRailwayRouteWizard::Current();
+		if (Wizard && GUsingNullRHI) // Slate updates the visibility of fields in the layout pass, which does not run without drawing
+		{
+			Wizard->MarkPrepassAsDirty();
+			Wizard->SlatePrepass();
+		}
 		const auto Widget = Wizard ? Find(Wizard.ToSharedRef(), Tag) : nullptr;
 		Test.TestTrue(TEXT("Control exists: ") + Tag.ToString(), Widget.IsValid());
 		return Widget;
@@ -846,12 +894,27 @@ bool FRailwayWizardWindowTest::RunTest(const FString&)
 	{
 		User.Type(TEXT("Name"), TEXT("Gernrode WizardUi ") + Suffix);
 		User.Type(TEXT("Description"), TEXT("Provisional test data, not surveyed"));
+		User.Type(TEXT("Place"), TEXT("Harz"));
+		User.Type(TEXT("Author"), TEXT("Synthetic author"));
+		User.Click(FName(TEXT("Gauge"), 5)); // other gauge
+	});
+	Step([this, User]
+	{
+		TestTrue(TEXT("The click chose an own gauge"), SRailwayRouteWizard::Current()->Draft().Gauge == ERailwayDraftGauge::Custom);
+		User.Type(TEXT("CustomGauge"), TEXT("1.435"));
+	});
+	Step([this, User]
+	{
+		TestTrue(TEXT("Metres in the field for millimetres"), Has(SRailwayRouteWizard::Current()->Issues(), TEXT("Gauge.Range")));
+		User.Shot(TEXT("01a_General_Gauge"));
+		User.Click(FName(TEXT("Gauge"), 3)); // 1000 mm
 	});
 	Step([this, User, Suffix]
 	{
 		const auto& Draft = SRailwayRouteWizard::Current()->Draft();
 		TestEqual(TEXT("Typed name"), Draft.Name, TEXT("Gernrode WizardUi ") + Suffix);
 		TestEqual(TEXT("ID follows"), Draft.RouteId, TEXT("Gernrode_WizardUi_") + Suffix);
+		TestTrue(TEXT("Place, author and gauge"), Draft.Place == TEXT("Harz") && Draft.Author == TEXT("Synthetic author") && Draft.Gauge == ERailwayDraftGauge::Mm1000 && !Has(SRailwayRouteWizard::Current()->Issues(), TEXT("Gauge.Range")));
 		User.Shot(TEXT("01_General"));
 		User.Click(TEXT("Wizard.Next"));
 	});
@@ -937,6 +1000,7 @@ bool FRailwayWizardWindowTest::RunTest(const FString&)
 		if (!TestTrue(TEXT("Route is open in the workspace"), Context && Context->Route.IsValid() && Context->Route->DefinitionId == FName(Expected.RouteId) && Context->Anchor())) return;
 		TestTrue(TEXT("Railway Mode"), GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId));
 		TestTrue(TEXT("Outliner and selection"), Workspace->Outline().IsValid() && Workspace->Selection().Num() == 1 && Workspace->Selection()[0].Kind == RailwaySelection::Route);
+		TestTrue(TEXT("Gauge, place and author in the asset"), Context->Route->DefaultGaugeMeters == 1 && Context->Route->Region.ToString() == TEXT("Harz") && Context->Route->Author == TEXT("Synthetic author"));
 		TestTrue(TEXT("Corridor in the asset"), Context->Terrain->Corridor.HalfWidthsMeters == TArray<double>{2500});
 		TestEqual(TEXT("Position of the anchor"), RailwayRouteOutline::DescribePosition(*Context, Context->Anchor()->GetActorLocation()).ToString(), FString(TEXT("51.730031 N  11.149353 E  H 204.00 m")));
 		TestFalse(TEXT("No errors in the route check"), Workspace->Issues().ContainsByPredicate([](const auto& Issue) { return Issue.Severity == ERailwayIssueSeverity::Error; }));
@@ -956,9 +1020,9 @@ bool FRailwayWizardWindowTest::RunTest(const FString&)
 		User.Shot(TEXT("09_Workspace"), true);
 	});
 
-	// Synthetic route: name only.
+	// Synthetic route: name and gauge only.
 	Step([this, Run] { Purge(Run->Clean, Run->Made); Same(*this, TEXT("Test content is gone"), Run->Clean, Content()); SRailwayRouteWizard::Open(); });
-	Step([User, Suffix] { User.Type(TEXT("Name"), TEXT("Synthetic WizardUi ") + Suffix); User.Click(FName(TEXT("bGeographic"), 2)); });
+	Step([User, Suffix] { User.Type(TEXT("Name"), TEXT("Synthetic WizardUi ") + Suffix); User.Click(FName(TEXT("bGeographic"), 2)); User.Click(FName(TEXT("Gauge"), 4)); });
 	Step([User] { User.Click(FName(TEXT("Wizard.Page"), int32(Origin) + 1)); });
 	Step([User] { User.Shot(TEXT("10_Synthetic_Origin")); User.Click(FName(TEXT("Wizard.Page"), int32(ERailwayWizardPage::Summary) + 1)); });
 	Step([this, User, Run]

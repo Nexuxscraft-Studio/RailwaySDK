@@ -38,6 +38,8 @@ namespace RailwayWizard
 	void SetName(FRailwayRouteDraft& Draft, const FString& Name);
 	void SetId(FRailwayRouteDraft& Draft, const FString& Id);
 	FRailwayRouteDraft MakeDraft();
+	/** Preset for new tracks in metres. 0 if it is not chosen or not a number. */
+	double GaugeMeters(const FRailwayRouteDraft& Draft);
 
 	FName GeoId(const FRailwayRouteDraft& Draft);
 	FName TerrainId(const FRailwayRouteDraft& Draft);

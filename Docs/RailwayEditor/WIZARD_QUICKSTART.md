@@ -10,7 +10,7 @@ Der Assistent legt eine Strecke mit allen nötigen Dateien und einem Level an. V
 
 | Seite | Was einzugeben ist |
 |---|---|
-| 1 General | Name und Art: echter Ort oder synthetische Teststrecke. ID und Ordner ergeben sich aus dem Namen |
+| 1 General | Name und Art: echter Ort oder synthetische Teststrecke. ID und Ordner ergeben sich aus dem Namen. Standardspurweite wählen. Ort/Region und Autor sind freiwillig |
 | 2 Origin | Breite, Länge, Höhe und Herkunft der Höhe. Dezimalzahlen mit Punkt |
 | 3 Reference | nichts nötig. Dateien lassen sich als Merkhilfe notieren |
 | 4 Elevation | nichts nötig. Breite des Geländes je Seite, Standard 3000 m |
@@ -21,7 +21,16 @@ Der Assistent legt eine Strecke mit allen nötigen Dateien und einem Level an. V
 
 ![Ursprung](Build006_03/02_Origin.png)
 
-Für eine synthetische Strecke genügt der Name.
+Für eine synthetische Strecke genügen Name und Standardspurweite.
+
+## Standardspurweite
+
+- Zur Wahl stehen 750, 900, 1000 und 1435 mm. Unter **Other gauge** geht jeder Wert von 100 bis 3000 mm, zum Beispiel 760.
+- Sie ist nur die Voreinstellung für neu angelegte Gleise. Eine Strecke darf Gleise mit verschiedenen Spurweiten enthalten.
+- Später ändern: Strecken-Asset öffnen, **Default Gauge Meters** (dort in Metern, zum Beispiel 0.75). Vorhandene Gleise ändern sich dadurch nicht.
+- Strecken aus älteren Versionen haben den Wert 0, also „nicht festgelegt“. Sie bleiben ohne Eingriff gültig.
+
+Der Autor steht im Strecken-Asset und ist für alle lesbar, die die Strecke bekommen.
 
 ## Ursprung und Höhe
 

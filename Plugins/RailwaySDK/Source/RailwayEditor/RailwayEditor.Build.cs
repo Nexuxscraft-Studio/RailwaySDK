@@ -10,7 +10,7 @@ public class RailwayEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[] {
 			"RailwayDefinitions", "RailwayGeo", "RailwayGeoImport", "RailwayGeoEditor", "Landscape", "UnrealEd", "EditorFramework", "InteractiveToolsFramework", "ToolMenus",
 			"PropertyEditor", "LevelEditor", "WorkspaceMenuStructure", "ContentBrowser", "AssetRegistry", "DeveloperSettings",
-			"InputCore", "ImageCore", "RHI", "Json", "JsonUtilities", "DesktopPlatform", "MainFrame"
+			"InputCore", "ImageCore", "RHI", "Json", "JsonUtilities", "DesktopPlatform", "MainFrame", "Projects"
 		});
 	}
 }

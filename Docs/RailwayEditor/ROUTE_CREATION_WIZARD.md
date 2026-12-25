@@ -81,7 +81,7 @@ The existing `Plan`, `Analyze` and `Estimate` need an anchor in the level, a rou
 
 ## 8. Acceptance (006.3, extended in 006.4–006.6)
 
-1. A fictional route is created with name and direction only.
+1. A fictional route is created with name, default gauge and direction only.
 2. A real route in Germany is created without typing an EPSG code.
 3. Error injected at every step: no half-written asset, continue works, undo removes only own files.
 4. Cancel during generation and continue gives the same height hashes as an uninterrupted run.
@@ -94,7 +94,7 @@ State in 006.3: 1, 2, 5 and 6 are covered by automated tests. 3 is covered for t
 
 | Topic | Specification | 006.3 |
 |---|---|---|
-| Page A | place, default gauge, author | left out: the assets have no fields for them, and a new field is a schema change that needs the owner's approval |
+| Page A | place, default gauge, author | as specified (owner decision 2026-12-25). Place and author are optional and stored in the route asset. The gauge must be chosen: 750, 900, 1000, 1435 mm or an own value from 100 to 3000 mm. It is stored in metres as a preset for new tracks and does not limit the route. No tool reads it yet, because tracks come later |
 | Pages C and D | import | files are only noted (name and size, no path). Import and folder search are 006.4. The corridor width and height distance are stored in the terrain definition |
 | Page B | "From KML start", "From elevation data" | not offered until 006.4, because nothing is imported yet |
 | Height source | measured, elevation data, map, estimated | official survey or model, map, estimated or unknown. Only the first is stored as official, the others as "assigned by user" with a note; an estimate also gives a warning |

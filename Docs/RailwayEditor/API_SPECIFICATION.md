@@ -110,6 +110,7 @@ RailwayMarkers, Turnouts and later modules add their editor parts here. `IRailwa
 | Plan, coverage and estimate without assets and level | `FRailwayTerrainPreflight` (new in RailwayGeoEditor, 006.4) |
 | Height at one point from source files | `SampleSourceHeight` (new, 006.4) |
 | Data root for a folder | `FRailwayDataRoots::FindOrAdd(Folder, Consent)` (moved out of the corridor window, 006.4) |
+| Place, author, default gauge | `Region`, `Author`, `DefaultGaugeMeters` in `URailwayRouteDefinition`, schema 2 (**exists** since 006.3). 0 m: not set. Track tools take it as the start value of a new track and must also work without it |
 | Level and anchor, journal, undo | `FRailwayRouteCreation` (**exists** since 006.3, private to RailwayEditor). It replaces the planned `FRailwayLevelService`, because level, anchor and journal belong to one run |
 
 ## 6. Imagery

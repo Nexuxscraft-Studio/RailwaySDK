@@ -686,16 +686,23 @@ and no issue. NOT RUN: Win64 Shipping (editor module only).
 terrain definition, a World Partition level (or uses an existing one) and the route anchor, then opens the
 route in the workspace. Drafts, a journal with continue, undo and keep, CRS search and German presets.
 It uses `IGeoAssetWriter`, `URailwayGeoSubsystem`, the PROJ registry of RailwayGeoImport and the workspace of
-006.2; no runtime module and no asset schema changed.
+006.2.
+Owner decisions of 2026-12-25, added afterwards: the wizard and the route asset have place/region, author and a
+default gauge (750, 900, 1000, 1435 mm or an own value). The gauge is a preset for new tracks, not a limit; no tool
+reads it yet. `URailwayRouteDefinition` is now schema 2. Old route assets load unchanged with "not set"; the test
+uses an asset saved by the SDK before the change. Runtime module changed: RailwayDefinitions.
+The SDK is licensed under MIT (LICENSE, also in the plugin folder), third-party notices are listed in
+THIRD_PARTY_NOTICES.md. The Cesium compile test is postponed by the owner; nothing was downloaded.
 Not included: import of reference and elevation data (006.4), terrain generation (006.5), imagery (006.6).
 Checks that ran: Development Editor and Win64 Shipping built with `-DisableAdaptiveUnity`; automation
-109/109 NullRHI (9 new `Railway.Editor.Wizard.*`); all wizard tests and the workspace test also with D3D12 on
+110/110 NullRHI (9 new `Railway.Editor.Wizard.*`, 1 `Railway.Editor.RouteSchemaMigration`); all wizard tests and the
+migration test also with D3D12 (the workspace test there only before the new fields) on
 an AMD RX 9070 XT, with key and mouse events and pictures of all pages for a route near Gernrode
 (provisional test data) and a synthetic route. The terrain status fix (PR 43) and its test are in master.
 Independent QA review: three ways to lose user data after an interrupted creation and further findings; fixed
 and tested, see [review](Docs/RailwayEditor/REVIEWS/BUILD006_03_REVIEW.md).
 NOT RUN: use by a person, file and level dialogs, closing the editor during a creation, read-only and
-source-controlled files, packaged run, anything with Cesium (the download waits for the owner).
+source-controlled files, packaged run, a schema 2 route in an older SDK, anything with Cesium (postponed).
 Manual checks by the owner so far: terrain generation confirmed; the workspace was opened by hand with the
 generated terrain. The absolute geographic accuracy was **not** checked independently.
 See [quickstart](Docs/RailwayEditor/WIZARD_QUICKSTART.md), [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).

@@ -17,6 +17,12 @@ The reusable plugin lives at `Plugins/RailwaySDK/`; the root Unreal project is o
 
 Codex: `.codex/config.toml`, `.codex/agents/`; Claude Code: `CLAUDE.md`, `.claude/agents/`. Both follow the same [project rules](AGENTS.md) and [agent responsibilities](Docs/AGENT_ROLES.md). No credentials or model subscriptions are configured here.
 
-This repository is public. Do not commit credentials, proprietary Unreal Engine source, unlicensed assets or restricted data. A software license has not yet been selected; public visibility is not an open-source license.
+This repository is public. Do not commit credentials, proprietary Unreal Engine source, unlicensed assets or restricted data.
+
+## License
+
+RailwaySDK is open source under the [MIT License](LICENSE). Third-party parts keep their own licences and copyright notices, see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). Unreal Engine is subject to the Unreal Engine EULA.
+
+The Selketalbahn Simulator is a separate project. Its game content (route, vehicles, sounds, textures and other assets) is not part of this repository and is not covered by the MIT License of the SDK.
 
 For Build 003.10 see [validation](Docs/RailwayTrack/FINAL_VALIDATION.md), [editor quickstart](Docs/RailwayTrack/EDITOR_QUICKSTART.md) and [benchmarks](Docs/RailwayTrack/BENCHMARKS.md).

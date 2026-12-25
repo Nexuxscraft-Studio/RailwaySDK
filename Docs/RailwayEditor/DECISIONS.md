@@ -22,6 +22,8 @@
 | ED-B14 | The data root safety check stays | §8 |
 | ED-B15 | Route development is completely **no-code**: every step from a new route to finished track works in the editor without C++ and without Blueprints | owner, 2026-12-24 |
 | ED-B16 | The overlay must be validated explicitly in the real editor viewport, with World Partition streaming, with Nanite, and for Cesium compatibility. Until then none of these counts as working | owner, 2026-12-24 |
+| ED-B17 | The route has place/region, author and a default gauge. The gauge is configurable and only a preset for new tracks, never a limit of the route | owner, 2026-12-25 |
+| ED-B18 | RailwaySDK is open source under the MIT License. The Selketalbahn Simulator and its content are separate | owner, 2026-12-25 |
 
 ## 2. Proposals
 

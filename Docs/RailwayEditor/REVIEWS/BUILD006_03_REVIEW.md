@@ -25,4 +25,6 @@ Found by the new tests, not by the review:
 
 Confirmed as correct by the review: refusal with unsaved level changes and during Play In Editor, no asset before Create Route, units and heading, order of the origin lock, module boundaries, no token field, window lifetime.
 
+Added after this review and **not** reviewed independently: place, author and default gauge with schema 2 of the route asset (owner decision 2026-12-25). They are covered by tests.
+
 Open: the check runs on every key press and lists the actors of a chosen existing level. The time in very large levels was not measured.

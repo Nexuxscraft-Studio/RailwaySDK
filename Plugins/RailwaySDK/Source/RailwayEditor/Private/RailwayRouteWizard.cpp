@@ -111,6 +111,12 @@ struct FChecker
 				}
 		}
 
+		if (Draft.Gauge == ERailwayDraftGauge::NotChosen)
+			Error(TEXT("Gauge.Missing"), TEXT("Gauge"), LOCTEXT("GaugeMissing", "The default gauge is not chosen."), LOCTEXT("GaugeMissingFix", "Choose the gauge that most new tracks of this route will have. Single tracks can have another gauge."));
+		else if (double Millimeters = 0; Draft.Gauge == ERailwayDraftGauge::Custom && Number(Draft.CustomGauge, TEXT("CustomGauge"), LOCTEXT("GaugeLabel", "The gauge"), INVTEXT("760"), Millimeters)
+			&& (Millimeters < URailwayRouteDefinition::MinGaugeMeters * 1000 || Millimeters > URailwayRouteDefinition::MaxGaugeMeters * 1000))
+			Error(TEXT("Gauge.Range"), TEXT("CustomGauge"), LOCTEXT("GaugeRange", "The gauge is outside the possible range."), LOCTEXT("GaugeRangeFix", "Enter millimetres between 100 and 3000, for example 760."));
+
 		FText Why;
 		if (Draft.Folder.EndsWith(TEXT("/")) || !Draft.Folder.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(Draft.Folder, false, &Why))
 			Error(TEXT("Folder.Invalid"), TEXT("Folder"), LOCTEXT("FolderInvalid", "The target folder is not valid."),
@@ -409,6 +415,21 @@ FString RailwayWizard::MakeId(const FString& Name)
 	return Id;
 }
 
+double RailwayWizard::GaugeMeters(const FRailwayRouteDraft& Draft)
+{
+	double Millimeters = 0;
+	switch (Draft.Gauge)
+	{
+	case ERailwayDraftGauge::Mm750: Millimeters = 750; break;
+	case ERailwayDraftGauge::Mm900: Millimeters = 900; break;
+	case ERailwayDraftGauge::Mm1000: Millimeters = 1000; break;
+	case ERailwayDraftGauge::Mm1435: Millimeters = 1435; break;
+	case ERailwayDraftGauge::Custom: if (!ParseNumber(Draft.CustomGauge, Millimeters)) Millimeters = 0; break;
+	default: break;
+	}
+	return Millimeters / 1000;
+}
+
 void RailwayWizard::SetName(FRailwayRouteDraft& Draft, const FString& Name)
 {
 	Draft.Name = Name;
@@ -537,6 +558,9 @@ bool RailwayWizard::MakeDefinitions(const FRailwayRouteDraft& Draft, URailwayGeo
 	Route.DefinitionId = FName(Draft.RouteId);
 	Route.DisplayName = FText::FromString(Name);
 	Route.Description = FText::FromString(Draft.Description.TrimStartAndEnd());
+	Route.Region = FText::FromString(Draft.Place.TrimStartAndEnd());
+	Route.Author = Draft.Author.TrimStartAndEnd();
+	Route.DefaultGaugeMeters = GaugeMeters(Draft);
 	Error = {};
 	return true;
 }
@@ -560,6 +584,10 @@ TArray<FRailwaySummaryLine> RailwayWizard::Summary(const FRailwayRouteDraft& Dra
 	};
 
 	Add(LOCTEXT("TopicRoute", "Route"), LOCTEXT("SumName", "Name"), Text(Draft.Name));
+	Add({}, LOCTEXT("SumRegion", "Place / region"), Text(Draft.Place));
+	Add({}, LOCTEXT("SumAuthor", "Author"), Text(Draft.Author));
+	const double Gauge = GaugeMeters(Draft) * 1000;
+	Add({}, LOCTEXT("SumGauge", "Default gauge"), Gauge == 0 ? LOCTEXT("NotSet", "not set") : FText::Format(LOCTEXT("SumGaugeValue", "{0} mm, preset for new tracks"), FText::FromString(FString::SanitizeFloat(Gauge, 0))));
 	Add({}, LOCTEXT("SumId", "Route ID"), Text(Draft.RouteId));
 	Add({}, LOCTEXT("SumFolder", "Folder"), Text(Draft.Folder));
 

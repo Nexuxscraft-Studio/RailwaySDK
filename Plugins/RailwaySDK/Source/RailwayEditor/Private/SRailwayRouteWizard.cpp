@@ -648,11 +648,20 @@ void SRailwayRouteWizard::Files(FRow& Page, FName Id, TArray<FRailwayDraftFile> 
 void SRailwayRouteWizard::General(FRow& Page)
 {
 	Heading(Page, LOCTEXT("GeneralTitle", "What is the route called?"));
-	Help(Page, LOCTEXT("GeneralHelp", "Only the name is needed here. The other fields are filled from it and can be changed."));
+	Help(Page, LOCTEXT("GeneralHelp", "Only the name and the default gauge are needed here. ID and folder are filled from the name and can be changed."));
 	TextField(Page, TEXT("Name"), &FRailwayRouteDraft::Name, LOCTEXT("Name", "Name"), LOCTEXT("NameTip", "The name that users see. It can be changed later."), LOCTEXT("NameHint", "for example Selketalbahn"), {}, EVisibility::Visible,
 		[this](const FString& Value) { RailwayWizard::SetName(Inputs, Value); });
 	Field(Page, TEXT("bGeographic"), LOCTEXT("Kind", "Kind of route"), LOCTEXT("KindTip", "Decides whether the route can use geodata. Fixed after creation."),
 		Choice<bool>(TEXT("bGeographic"), &FRailwayRouteDraft::bGeographic, {{true, LOCTEXT("Real", "Real place: with coordinates, for terrain and maps"), {}}, {false, LOCTEXT("Synthetic", "Synthetic: test track without a place on Earth"), {}}}));
+	Field(Page, TEXT("Gauge"), LOCTEXT("Gauge", "Default gauge"), LOCTEXT("GaugeTip", "Preset for new tracks. It does not limit the route: every track can have another gauge, and the preset can be changed later in the route asset."),
+		Choice<ERailwayDraftGauge>(TEXT("Gauge"), &FRailwayRouteDraft::Gauge, {
+			{ERailwayDraftGauge::Mm750, LOCTEXT("Gauge750", "750 mm"), {}}, {ERailwayDraftGauge::Mm900, LOCTEXT("Gauge900", "900 mm"), {}},
+			{ERailwayDraftGauge::Mm1000, LOCTEXT("Gauge1000", "1000 mm (metre gauge)"), {}}, {ERailwayDraftGauge::Mm1435, LOCTEXT("Gauge1435", "1435 mm (standard gauge)"), {}},
+			{ERailwayDraftGauge::Custom, LOCTEXT("GaugeCustom", "Other gauge"), {}}}));
+	TextField(Page, TEXT("CustomGauge"), &FRailwayRouteDraft::CustomGauge, LOCTEXT("OwnGauge", "Gauge"), LOCTEXT("OwnGaugeTip", "Distance between the inner sides of the rail heads, in millimetres."), LOCTEXT("OwnGaugeHint", "for example 760"), LOCTEXT("Millimetres", "mm"),
+		When([this] { return Inputs.Gauge == ERailwayDraftGauge::Custom; }));
+	TextField(Page, TEXT("Place"), &FRailwayRouteDraft::Place, LOCTEXT("Place", "Place / region"), LOCTEXT("PlaceTip", "Optional. Shown to users; it does not set the position."), LOCTEXT("Optional", "optional"));
+	TextField(Page, TEXT("Author"), &FRailwayRouteDraft::Author, LOCTEXT("Author", "Author / route developer"), LOCTEXT("AuthorTip", "Optional. Person or team. It is saved in the route asset, so everybody who gets the route can read it."), LOCTEXT("Optional", "optional"));
 	Field(Page, TEXT("Description"), LOCTEXT("Description", "Description"), LOCTEXT("DescriptionTip", "Optional."),
 		SNew(SBox).HeightOverride(64)[SNew(SMultiLineEditableTextBox).Tag(TEXT("Description")).AutoWrapText(true).HintText(LOCTEXT("Optional", "optional")).Text_Lambda([this] { return FText::FromString(Inputs.Description); })
 			.OnTextChanged_Lambda([this](const FText& Text) { if (Text.ToString() == Inputs.Description) return; Inputs.Description = Text.ToString(); Changed(TEXT("Description")); })]);

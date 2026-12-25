@@ -3,6 +3,9 @@
 	"Version": 1,
 	"VersionName": "0.1.0",
 	"FriendlyName": "RailwaySDK",
+	"Description": "Railway simulation SDK. MIT License, see LICENSE.",
+	"CreatedBy": "Nexuxscraft Studio",
+	"CreatedByURL": "https://github.com/Nexuxscraft-Studio/RailwaySDK",
 	"EnabledByDefault": true,
 	"CanContainContent": true,
 	"Modules": [

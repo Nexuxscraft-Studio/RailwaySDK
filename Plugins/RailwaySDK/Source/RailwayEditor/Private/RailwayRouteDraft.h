@@ -10,6 +10,10 @@ enum class ERailwayDraftHeightSource : uint8 { NotChosen, OfficialSurvey, Map, E
 UENUM()
 enum class ERailwayDraftImagery : uint8 { None, OwnOrthophotos, CesiumIon, OtherProvider };
 
+/** Common gauges in mm, or an own value. Stored by name in drafts, so do not rename. */
+UENUM()
+enum class ERailwayDraftGauge : uint8 { NotChosen, Mm750, Mm900, Mm1000, Mm1435, Custom };
+
 /** A file the user already has. The folder is not kept, because drafts must not contain local paths. */
 USTRUCT()
 struct FRailwayDraftFile
@@ -42,6 +46,10 @@ struct FRailwayRouteDraft
 	UPROPERTY() FString Name;
 	UPROPERTY() FString RouteId;
 	UPROPERTY() FString Description;
+	UPROPERTY() FString Place;
+	UPROPERTY() FString Author;
+	UPROPERTY() ERailwayDraftGauge Gauge = ERailwayDraftGauge::NotChosen;
+	UPROPERTY() FString CustomGauge; // mm
 	UPROPERTY() FString Folder;
 	UPROPERTY() bool bGeographic = true;
 	/** False: the value follows the route name. */

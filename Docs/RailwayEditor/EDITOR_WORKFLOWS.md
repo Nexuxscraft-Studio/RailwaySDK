@@ -4,11 +4,13 @@ Status: specification, except §0, which works since 006.3. Step details are in 
 
 ## 0. New route today (006.3)
 
-1. Railway Mode > **New Route** (or Tools > Railway > New Route). Enter the name.
+1. Railway Mode > **New Route** (or Tools > Railway > New Route). Enter the name and choose the default gauge. Place and author are optional.
 2. Enter latitude, longitude, height and where the height comes from. A synthetic route needs none of them.
 3. Reference, elevation, level and imagery can be left as they are.
 4. Check the summary and press **Create Route**. The route opens in the workspace.
 5. Import the reference line and generate terrain with the existing windows under Tools > Railway.
+
+The default gauge chosen there is a preset for new tracks, not a limit of the route.
 
 Details: [WIZARD_QUICKSTART](WIZARD_QUICKSTART.md).
 

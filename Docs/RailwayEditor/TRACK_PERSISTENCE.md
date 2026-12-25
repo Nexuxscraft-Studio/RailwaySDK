@@ -4,7 +4,7 @@ Status: own geometry asset and own track actor approved in principle (ED-O03, ED
 
 ## 1. Today
 
-`FRailwayAlignmentData` (schema 1) can be saved, but only inline in the preview actor. There is no asset for it. RailwayTrack left the container open (O-01). `URailwayTrackNetworkDefinition` holds lists of node and segment names without geometry. `URailwayRouteDefinition` links Geo and Terrain only.
+`FRailwayAlignmentData` (schema 1) can be saved, but only inline in the preview actor. There is no asset for it. RailwayTrack left the container open (O-01). `URailwayTrackNetworkDefinition` holds lists of node and segment names without geometry. `URailwayRouteDefinition` links Geo and Terrain; since schema 2 it also has a default gauge, which 006.7 uses only as the start value of a new track.
 
 ## 2. Models
 

@@ -52,8 +52,10 @@ Build with `-DisableAdaptiveUnity` before a commit. Without it, Unreal compiles 
 | Test | Content |
 |---|---|
 | `Railway.Editor.Wizard.CoordinateSystems` | search, presets by position, missing and unsuitable systems, origin limits |
-| `Railway.Editor.Wizard.Rules` | valid input, coordinates, missing height source, CRS, double ID, name conflicts, folder, level, synthetic route |
-| `Railway.Editor.Wizard.Draft` | save, restore, damaged and newer files, no path in the draft |
+| `Railway.Editor.RouteSchemaMigration` | a route asset saved by the SDK before schema 2 (`Tests/RouteSchema`): loads with all old values, file unchanged, nothing guessed, valid; save and reload with and without the new fields |
+| `Railway.Definitions.Route` | new fields: defaults, round trip, limits of the gauge |
+| `Railway.Editor.Wizard.Rules` | valid input, gauge choices and wrong gauges, coordinates, missing height source, CRS, double ID, name conflicts, folder, level, synthetic route |
+| `Railway.Editor.Wizard.Draft` | save, restore, damaged and newer files, drafts without the fields for place, author and gauge, no path in the draft |
 | `Railway.Editor.Wizard.Create` | assets, links, origin lock, anchor position, save and reopen |
 | `Railway.Editor.Wizard.Faults` | error before and after each of the four steps, then continue or undo (16 cases) from the journal alone |
 | `Railway.Editor.Wizard.ExistingLevel` | confirmation, existing anchor, unsaved changes block the start, files of the user keep their hash, undo removes only the own anchor |
