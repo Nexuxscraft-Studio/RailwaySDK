@@ -1,6 +1,6 @@
 # RailwayEditor — performance
 
-Status: targets, **not measured** unless marked. Reference PC: 8 cores / 16 threads, 64 GB, D3D12. Every sub-build reports the numbers for its part.
+Status: targets, not measured unless marked. Reference PC: 8 cores / 16 threads, 64 GB, D3D12. Every sub-build reports the numbers for its part.
 
 ## 1. Targets
 
@@ -21,6 +21,26 @@ Status: targets, **not measured** unless marked. Reference PC: 8 cores / 16 thre
 | Overlay | 2560 x 1440 | 0.5 ms GPU for the pass, 1.0 ms for mask rendering |
 | Overlay streaming | flight | 0.5 ms game thread average, 2 ms upload, 512 MiB |
 | Editor memory | workspace without terrain and imagery | 200 MiB more than the empty editor |
+
+### Measured in 006.7
+
+`Railway.Editor.Tracks.Performance`, NullRHI, Development Editor, 100 tracks with 100 segments each in one asset unless noted. One run; the numbers vary by about 20 %.
+
+| Case | Median | 95 % | Target |
+|---|---|---|---|
+| search a track under the mouse | 0.006 ms | 0.008 ms | 2 ms, met |
+| search track ends | 0.002 ms | 0.006 ms | 2 ms, met |
+| search and preview of a curve | 0.04 ms | 0.06 ms | 33 ms, met |
+| the same with 8 parallels | 0.55 ms | 0.83 ms | 33 ms, met |
+| confirm, 1000 segments in the asset | 12.6 ms | 13.1 ms (largest) | 50 ms, met |
+| undo, 1000 segments | 9.2 ms | 12.9 ms (largest) | 50 ms, met |
+| confirm, 10,000 segments (single values) | 128 to 144 ms | — | no target; above 50 ms |
+| undo, 10,000 segments (single values) | 90 to 95 ms | — | no target; above 50 ms |
+| first evaluation of 10,000 segments | 14 ms | — | — |
+| outline and validation, 10,000 segments | 50 ms | — | — |
+| select 10,000 segments | 62 ms | — | — |
+
+An undo step stores the whole asset, so large routes should later be split into several assets. Building of meshes is limited to about 4 ms per frame for all tracks. Not measured: GPU time of drawing the preview, memory, mesh of 200 m in the editor, long tracks.
 
 ## 2. Methods
 

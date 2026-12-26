@@ -48,9 +48,9 @@ One selection model for viewport, outliner, profile and validation. It holds sta
 
 Picking uses `FTrackAlignment::ProjectPoint` on the track closest to the cursor ray, with a pixel tolerance. Mesh collision is not used.
 
-## 5. Shortcuts (proposal)
+## 5. Shortcuts
 
-Only active in Railway Mode, registered as `FUICommandInfo`, so the user can change them.
+The keys built in 006.7 are in [EDITOR_KEYBOARD_SHORTCUTS](EDITOR_KEYBOARD_SHORTCUTS.md). The table shows the older proposal; 1/2/3, X, Tab and I were not built.
 
 | Key | Action |
 |---|---|
@@ -64,19 +64,17 @@ Only active in Railway Mode, registered as `FUICommandInfo`, so the user can cha
 | I | imagery on or off |
 | Del | delete selection |
 
-No shortcut is registered yet, because there are no track tools before 006.7. Conflicts with the engine defaults, read from the running editor in 006.2 (test `Railway.Editor.Mode`):
+Conflicts with the engine defaults, read from the running editor in 006.2 (test `Railway.Editor.Mode`):
 
 | Key | Used by the engine for | Consequence |
 |---|---|---|
-| 1, 2, 3 | jump to camera bookmark | conflict, decide in 006.7 |
-| X | hold to switch snapping | conflict, decide in 006.7 |
-| Tab | context menu in the viewport | conflict, decide in 006.7 |
+| 1, 2, 3 | jump to camera bookmark | not used |
+| X | hold to switch snapping | not used |
+| Tab | context menu in the viewport | not used |
 | Del | delete actors | must delete the railway selection only if one exists |
 | Esc | unselect all | a running tool has to take it first |
 | F | frame selected actors | solved: frames the route only if a part of it and no actor is selected |
 | C, I, Enter | free | — |
-
-Which command list wins while a tool runs was not measured.
 
 ## 6. Validation center
 

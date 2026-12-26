@@ -141,6 +141,10 @@ Also NOT RUN for the level of a route: the native save window with unsaved chang
 4. Load and unload regions in World Partition, walk over a block border in Play In Editor.
 5. Compare two or three heights with an official map.
 
+## 2e. Build 006.7
+
+Tests, results, screenshots and what was not run: [BUILD006_07_VALIDATION](BUILD006_07_VALIDATION.md).
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |

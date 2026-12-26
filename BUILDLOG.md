@@ -799,3 +799,18 @@ source control and locked files, full disk (only simulated), packaged run (a Shi
 official data of other providers, corridors longer than 2 km with official data.
 See [quickstart](Docs/RailwayEditor/LANDSCAPE_QUICKSTART.md), [environment](Docs/RailwayEditor/ENVIRONMENT_SETUP.md),
 [workflow and limits](Docs/RailwayEditor/LANDSCAPE_WORKFLOW.md), [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).
+
+## Build 006.7 — RailwayEditor interactive track placement (implemented, draft PR)
+
+Branch `feature/build006-07-interactive-track-placement` from `master` at `207bfa3` (006.4 and 006.5 merged). 006.6 stays deferred and is no prerequisite. Date: 2026-12-26.
+
+- New asset `URailwayTrackGeometryDefinition` (RailwayTrack, 18th primary asset type, schema 1) and `ARailwayTrackActor` (RailwayRendering), as approved in ED-O03 and ED-O04. No existing schema or public function was changed.
+- Tools Lay Track, Select Track, Finish Track, Cancel Placement, Show Tracks and the windows Track Placement and Track Snapping: straights, curves, clothoids, automatic transitions, heights, gradient, cant, snap to terrain, ends and grid, parallels, connections, sections, multiple selection, construction, undo.
+- Reference lines are no target for snapping (ED-B19).
+- Geometry in the engine-free `EditCore/TrackPlacement`; mesh and preview use the existing interfaces.
+
+Checks: Development Editor (`-DisableAdaptiveUnity`) and Win64 Shipping built; automation with D3D12 156/156 without failure, 4 of them only note a missing switch or data; restart in two processes, the tour and the real-route tests with official DGM1 near Gernrode (data not in Git) passed; 14148 standalone checks of the mathematics.
+Three rounds of independent review: no critical, six high findings, all fixed. The end-to-end test found one more: stations a few nanometres apart prevented a mesh; fixed in the mathematics.
+Confirming takes 13 ms with 1000 and up to 144 ms with 10,000 segments in one asset.
+NOT RUN: any use by a person, packaged game, cook of the new asset, source control, view from above, memory and long tracks.
+See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_PLACEMENT_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_07_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_07_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_PLACEMENT_MATHEMATICS.md).

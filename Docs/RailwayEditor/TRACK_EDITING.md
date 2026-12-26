@@ -1,6 +1,6 @@
 # RailwayEditor — track editing
 
-Status: specification for 006.7 and 006.8 (ED-O02). Math: [TRACK_EDITING_MATHEMATICS](TRACK_EDITING_MATHEMATICS.md).
+Status: specification. Built in 006.7: place, extend, straight, arc, transition, connect, delete ([as built](INTERACTIVE_TRACK_PLACEMENT.md), [snapping](SNAPPING.md), [connections](TRACK_CONNECTIONS.md)). Open for 006.8: editing of values, insert point, split and join as own commands, reverse, list of proposals. Where they differ, the documents of 006.7 are valid. Math: [TRACK_EDITING_MATHEMATICS](TRACK_EDITING_MATHEMATICS.md).
 
 ## 1. Principle
 
@@ -46,12 +46,12 @@ Cursor ray -> hit on the Landscape (engine line trace on Landscape only) -> `Wor
 | 1 | free track end (position and heading) | 12 px |
 | 2 | point on a track (projection) | 10 px |
 | 3 | tangent direction, parallel with fixed distance | 8 px |
-| 4 | reference line (KML), position only | 8 px |
+| — | reference line (KML): **rejected by the owner** (ED-B19), never a target | — |
 | 5 | round values: radius, length, angle | setting |
 
-The active snap is named beside the cursor. `Alt` turns snapping off. A snap to the reference line is a help for the hand; the geometry stays the user's element (ED-B05). A snap never creates a topological connection; that is Build 008. Ends that meet exactly are stored as two ends with equal pose.
+The active snap is named beside the cursor. `Alt` belongs to the camera and to the wheel for the elevation; snaps are switched in the window Track Snapping. A snap never creates a topological connection; that is Build 008. Ends that meet exactly are stored as two ends with equal pose.
 
-## 5. Connect two ends
+## 5. Connect two ends (006.8)
 
 Search order: one straight; one curve with transitions; S-curve with two curves; curve pair with different radii (later). Each proposal lists radius, transition length, total length, and rule warnings. Sorting: no rule breach, then largest radius, then shortest length.
 
