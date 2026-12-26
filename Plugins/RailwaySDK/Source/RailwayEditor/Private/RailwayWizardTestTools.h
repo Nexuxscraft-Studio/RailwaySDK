@@ -57,6 +57,7 @@ using enum ERailwayWizardPage;
 inline FRailwayRouteDraft Gernrode()
 {
 	auto Draft = RailwayWizard::MakeDraft();
+	Draft.bTerrain = Draft.bEnvironment = false; // tests of Build 006.5 turn them on
 	RailwayWizard::SetName(Draft, TEXT("Wizard Test ") + FGuid::NewGuid().ToString().Left(8));
 	Draft.Latitude = TEXT("51.730031");
 	Draft.Longitude = TEXT("11.149353");
@@ -166,6 +167,7 @@ inline void CheckRoute(FAutomationTestBase& Test, const FRailwayRouteDraft& Draf
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	Test.TestEqual(TEXT("Level is open"), World->GetPackage()->GetName(), RailwayWizard::LevelPackage(Draft));
 	Test.TestTrue(TEXT("World Partition"), World->IsPartitionedWorld());
+	Test.TestTrue(TEXT("The route knows its level"), Route->Level.ToSoftObjectPath() == FSoftObjectPath(World) && !Route->GetPackage()->IsDirty());
 	TArray<ARailwayRouteAnchor*> Anchors;
 	for (TActorIterator<ARailwayRouteAnchor> It(World); It; ++It)
 		if (It->Route.ToSoftObjectPath() == FSoftObjectPath(Route)) Anchors.Add(*It);

@@ -378,19 +378,19 @@ bool FRailwayWizardProtectionTest::RunTest(const FString&)
 	{
 		int32 Kept = 0;
 		for (const auto& Item : Plan)
-			if (Item.File.Contains(Draft.RouteId) && Item.File.EndsWith(TEXT(".uasset")) && !Item.bRemove && !Item.Reason.IsEmpty()) ++Kept;
+			if (RailwayWizard::AssetPackages(Draft).Contains(TEXT("/Game/") + FPaths::GetBaseFilename(Item.File, false)) && !Item.bRemove && !Item.Reason.IsEmpty()) ++Kept;
 		return Kept == 3;
 	};
 	TestTrue(TEXT("Unsaved change keeps all three assets"), KeepsAssets(Planned));
 	TestTrue(TEXT("Save the change"), UEditorLoadingAndSavingUtils::SavePackages({Route->GetPackage()}, false));
 	TestTrue(TEXT("Saved change keeps all three assets"), KeepsAssets(Creation->PlanUndo()));
 
-	// The level is not affected and goes; the changed route stays complete.
+	// The changed route stays complete, together with the level that it refers to.
 	const auto Plan = Creation->PlanUndo();
 	const FString Changed = LexToString(FMD5Hash::HashFile(*File));
 	TestTrue(TEXT("Undo the rest: ") + Error.ToString(), Creation->Undo(Plan, Error));
 	TestEqual(TEXT("The changed asset is untouched"), LexToString(FMD5Hash::HashFile(*File)), Changed);
-	TestFalse(TEXT("The level is gone"), FPackageName::DoesPackageExist(RailwayWizard::LevelPackage(Draft)));
+	TestTrue(TEXT("The level stays with it"), FPackageName::DoesPackageExist(RailwayWizard::LevelPackage(Draft)));
 
 	// A new creation must not take or overwrite these files.
 	const auto Before = Content();
@@ -400,8 +400,16 @@ bool FRailwayWizardProtectionTest::RunTest(const FString&)
 	const auto Second = FRailwayRouteCreation::Start(Other, Error);
 	if (!TestTrue(TEXT("Second route: ") + Error.ToString(), Second && RunAll(*Second, Error))) return false;
 	const auto OldPlan = Second->PlanUndo();
-	UEditorLoadingAndSavingUtils::SavePackages({Second->LoadRoute()->GetPackage()}, false);
+	auto* SecondRoute = Second->LoadRoute();
+	TArray<uint8> Unchanged;
+	const FString SecondFile = RailwayWizard::PackageFile(SecondRoute->GetPackage()->GetName(), false);
+	FFileHelper::LoadFileToArray(Unchanged, *SecondFile);
+	SecondRoute->Author = TEXT("Changed after the list");
+	SecondRoute->MarkPackageDirty();
+	UEditorLoadingAndSavingUtils::SavePackages({SecondRoute->GetPackage()}, false);
 	TestFalse(TEXT("An outdated confirmation is refused"), Second->Undo(OldPlan, Error));
+	ResetLoaders(SecondRoute->GetPackage());
+	TestTrue(TEXT("Restore the file"), FFileHelper::SaveArrayToFile(Unchanged, *SecondFile));
 	TestTrue(TEXT("Undo of the second route: ") + Error.ToString(), Second->Undo(Second->PlanUndo(), Error));
 	const auto After = Content();
 	for (const auto& Entry : Before) TestTrue(TEXT("Undo of the second route leaves the first: ") + Entry.Key, After.FindRef(Entry.Key) == Entry.Value);
@@ -548,7 +556,7 @@ bool FRailwayWizardInterruptionTest::RunTest(const FString&)
 		TestEqual(TEXT("The new journal is found"), FRailwayRouteCreation::Interrupted().Num(), 1);
 		const auto Before = Content();
 		int32 Unreadable = 0;
-		for (const FString& Bad : {Text.Left(Text.Len() / 2), Text.Replace(TEXT("\"anchorPackage\": \"\""), TEXT("\"anchorPackage\": \"/Game/NewMap\"")), Text.Replace(TEXT("\"format\": 2"), TEXT("\"format\": 99"))})
+		for (const FString& Bad : {Text.Left(Text.Len() / 2), Text.Replace(TEXT("\"anchorPackage\": \"\""), TEXT("\"anchorPackage\": \"/Game/NewMap\"")), Text.Replace(TEXT("\"format\": 3"), TEXT("\"format\": 99"))})
 		{
 			TestNotEqual(TEXT("The text was changed"), Bad, Text);
 			FFileHelper::SaveStringToFile(Bad, *Journal);

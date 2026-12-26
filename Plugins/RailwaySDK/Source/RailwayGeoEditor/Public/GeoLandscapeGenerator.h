@@ -190,6 +190,17 @@ public:
 	 * unpins them and unloads the regions that LoadBlocks loaded. Regions loaded by the user stay.
 	 */
 	static bool SaveBlocks(UWorld* World, const TArray<ALandscape*>& Blocks, bool bUnload, FString& Error);
+	/** External packages of a block: the Landscape and all its streaming proxies, loaded or not. */
+	static TArray<FString> BlockPackages(UWorld* World, const ALandscape& Landscape);
+	/** Streaming proxies without a Landscape, left by a save that was interrupted between the two. Name: actor package. */
+	static TArray<TPair<FGuid, FString>> FindOrphans(UWorld* World);
+	/** Deletes generated blocks with their files, for the rollback of a run. Not undoable. */
+	static bool RemoveBlocks(UWorld* World, const TArray<ALandscape*>& Blocks, FString& Error);
+	static bool RemoveOrphans(UWorld* World, const TArray<FGuid>& Proxies, FString& Error);
+	/** Deletes an Outliner folder of the level if nothing is in it. */
+	static bool RemoveEmptyFolder(UWorld* World, FName Path, FString& Error);
+	/** Package of an Outliner folder, or empty. */
+	static FString FolderPackage(UWorld* World, FName Path);
 	/** Route-frame rectangle covered by a generated block, metres. */
 	static FBox2D BlockRouteBox(const ALandscape& Landscape);
 	/** Non-zero engine LOD group key of one seam group: equal for every block that may share a border. */
@@ -201,6 +212,17 @@ public:
 	static int32 ForceFailureAfterBlocks;
 	/** Test hook: SaveBlocks fails after the first step. */
 	static bool ForceSaveFailure;
+	/** Test hook: SaveBlocks stops after the proxies, like a crash between the two steps. */
+	static bool ForceFailureAfterProxies;
 };
 
 RAILWAYGEOEDITOR_API void OpenRailwayLandscapeWindow();
+
+/** New actors inside of this scope do not get the data layer or folder that is current in the editor. */
+struct RAILWAYGEOEDITOR_API FRailwayPlainActorScope
+{
+	FRailwayPlainActorScope();
+	~FRailwayPlainActorScope();
+	FRailwayPlainActorScope(const FRailwayPlainActorScope&) = delete;
+	FRailwayPlainActorScope& operator=(const FRailwayPlainActorScope&) = delete;
+};

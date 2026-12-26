@@ -26,7 +26,20 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
+	/** Shows a route with the level that is open now, and selects the route itself. */
 	bool OpenRoute(URailwayRouteDefinition* Route, FText& Error);
+	/**
+	 * Opens the level of the route and then the route. Nothing changes if this fails, for example because the open level has
+	 * unsaved changes. A route without a level is opened with the current one. InLevel: a package to use instead of the assigned level.
+	 */
+	bool OpenRouteWithLevel(URailwayRouteDefinition* Route, FText& Error, const FString& InLevel = {});
+	/** Assigns the open level to a route. Can be undone; the user saves the asset. The level must be saved and contain the route exactly once. */
+	bool AssignOpenLevel(URailwayRouteDefinition* Route, FText& Error);
+	bool CanAssignOpenLevel(const URailwayRouteDefinition* Route, FText& WhyNot) const;
+	/** Package of the level of a route, also if the level was renamed. Empty if none is assigned. */
+	static FString LevelOf(const URailwayRouteDefinition& Route);
+	/** Saved levels that refer to the route, for example with its anchor. Loads nothing. */
+	static TArray<FString> FindLevels(const URailwayRouteDefinition& Route);
 	void CloseRoute();
 	/** Null while no route is open. Valid until the next change. */
 	const FRailwayRouteContext* Context() const { return Current.IsSet() ? &Current.GetValue() : nullptr; }
@@ -60,12 +73,17 @@ private:
 	void OnPie(bool bSimulating) { RefreshSoon(); }
 	void OnAssetsDeleted(const TArray<UClass*>& Classes) { RefreshSoon(); }
 	void OpenRouteOfLevel();
+	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+	void Show(URailwayRouteDefinition& Route);
+	URailwayRouteDefinition* CurrentRoute() const;
 	void ReadContext(URailwayRouteDefinition& Route);
 
 	TOptional<FRailwayRouteContext> Current;
+	FSoftObjectPath RoutePath; // finds the route again if its object was replaced, for example by a reload
 	TArray<FRailwaySelectionItem> Selected;
 	TArray<FRailwayEditorIssue> Found;
 	TSharedPtr<FRailwayOutlineNode> Parts;
 	bool bRefreshPlanned = false;
 	bool bLevelIsNew = false;
+	bool bSelectRoute = false;
 };

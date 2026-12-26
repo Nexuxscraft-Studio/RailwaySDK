@@ -23,11 +23,14 @@
 #include "RailwayDefinitions.h"
 #include "RailwayEditorLog.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayEnvironment.h"
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/StrongObjectPtr.h"
+#include "WorldPartition/Landscape/LandscapeActorDesc.h"
+#include "WorldPartition/WorldPartitionActorDescUtils.h"
 
 #define LOCTEXT_NAMESPACE "RailwayRouteCreation"
 
@@ -177,10 +180,11 @@ public:
  * The registry learns about saved files with a delay and never about unsaved changes. So files that were saved after the route
  * was made are read again, and unsaved assets are searched in memory. Returns an unsaved user of the files, or none.
  */
-FName FindNewUsers(const TArray<FString>& Files)
+FName FindNewUsers(const TArray<FString>& Files, const TArray<FString>& Ignored)
 {
 	FDateTime First = FDateTime::MaxValue();
-	TSet<FName> Own;
+	TSet<FName> Own, Skipped;
+	for (const FString& File : Ignored) Skipped.Add(FName(PackageOf(File)));
 	for (const FString& File : Files)
 	{
 		First = FMath::Min(First, IFileManager::Get().GetTimeStamp(*ContentFile(File)));
@@ -191,7 +195,7 @@ FName FindNewUsers(const TArray<FString>& Files)
 	for (TObjectIterator<UPackage> It; It; ++It)
 	{
 		const FString Name = It->GetName();
-		if (!Name.StartsWith(TEXT("/Game/")) || Own.Contains(It->GetFName())) continue;
+		if (!Name.StartsWith(TEXT("/Game/")) || Own.Contains(It->GetFName()) || Skipped.Contains(It->GetFName())) continue;
 		if (It->IsDirty() && User.IsNone() && !FUsedPackages(*It).Names.Intersect(Own).IsEmpty()) User = It->GetFName();
 		FString File;
 		if (FPackageName::DoesPackageExist(Name, &File) && IFileManager::Get().GetTimeStamp(*File) >= First) Modified.Add(File);
@@ -216,6 +220,8 @@ FText FRailwayRouteCreation::StepName(ERailwayCreationStep Step)
 	case ERailwayCreationStep::Level: return LOCTEXT("StepLevel", "Create or open the level");
 	case ERailwayCreationStep::Anchor: return LOCTEXT("StepAnchor", "Place and save the route anchor");
 	case ERailwayCreationStep::Geodata: return LOCTEXT("StepGeodata", "Import and assign the geodata");
+	case ERailwayCreationStep::Terrain: return LOCTEXT("StepTerrain", "Generate the Landscape");
+	case ERailwayCreationStep::Environment: return LOCTEXT("StepEnvironment", "Add light and sky");
 	case ERailwayCreationStep::Verify: return LOCTEXT("StepVerify", "Check the result");
 	default: return {};
 	}
@@ -239,6 +245,13 @@ TSharedPtr<FRailwayRouteCreation> FRailwayRouteCreation::Start(const FRailwayRou
 		Error = LOCTEXT("HasErrors", "The inputs contain errors. Check the page Summary.");
 		return nullptr;
 	}
+	if (RailwayWizard::WantsTerrain(Draft) && Checked && Checked->Manifest())
+		for (const auto& Issue : FRailwayTerrainBuild::CheckCorridor(*Checked->Manifest(), Draft.Terrain).Issues)
+			if (Issue.Severity == ERailwayGeoDiagnosticSeverity::Error)
+			{
+				Error = FText::Format(LOCTEXT("GeodataProblem", "{0} {1}"), Issue.What, Issue.Fix);
+				return nullptr;
+			}
 	if (IFileManager::Get().FileExists(*RailwayDrafts::JournalFile(Draft.Id)))
 	{
 		Error = LOCTEXT("AlreadyStarted", "This route was already started. Open New Route again and continue or undo it.");
@@ -286,6 +299,9 @@ TSharedPtr<FRailwayRouteCreation> FRailwayRouteCreation::Resume(const FGuid& Id,
 		&& Algo::AllOf(Journal.Files, [&](const auto& File) { return IsLocal(File.File); }) && Algo::AllOf(Journal.NewFolders, IsLocal);
 	if (bRead)
 	{
+		constexpr int32 BeforeTerrain = int32(ERailwayCreationStep::Terrain);
+		if (Journal.Format < 3 && Journal.Started > BeforeTerrain) // Verify came directly after Geodata; it only reads and can run again
+			Journal.Started = Journal.Finished = Journal.Finished > BeforeTerrain ? int32(ERailwayCreationStep::Count) : BeforeTerrain;
 		Journal.Format = FRailwayCreationJournal::CurrentFormat;
 		return Creation;
 	}
@@ -348,11 +364,16 @@ bool FRailwayRouteCreation::Run(FText& Error)
 		Error = INVTEXT("Stopped by a test.");
 		return true;
 	};
-	const bool bInterrupted = Job ? Job->bInterrupted : Journal.Started > Journal.Finished;
-	if (!Job && !bInterrupted)
+	const bool bRunning = Job || Build;
+	const bool bInterrupted = Job ? Job->bInterrupted : !Build && Journal.Started > Journal.Finished;
+	if (!bRunning && !bInterrupted)
 	{
 		if (!IsStillFree(Step, Error)) return false;
 		if (Step == ERailwayCreationStep::Level) Journal.FolderBefore = FilesIn(RelativeFolder(Journal.Draft.Folder), false);
+		if (Step == ERailwayCreationStep::Terrain || Step == ERailwayCreationStep::Environment)
+		{
+			NoteUserFiles();
+		}
 		++Journal.Started;
 		if (!Write(Error))
 		{
@@ -360,17 +381,25 @@ bool FRailwayRouteCreation::Run(FText& Error)
 			return false;
 		}
 	}
-	if (!Job && Stop(false)) return false;
+	else if (!bRunning && (Step == ERailwayCreationStep::Terrain || Step == ERailwayCreationStep::Environment))
+	{
+		NoteCrash();
+		NoteUserFiles(); // also what the user has made since the interruption
+		if (!Write(Error)) return false;
+	}
+	if (!bRunning && Stop(false)) return false;
 	if (Step == ERailwayCreationStep::Geodata && !Job)
 	{
 		Job = MakeUnique<FGeodataJob>();
 		Job->bInterrupted = bInterrupted;
 	}
 	bool bMore = false;
-	const bool bDone = Step == ERailwayCreationStep::Assets ? CreateAssets(Error) : Step == ERailwayCreationStep::Level ? OpenLevel(Error)
-		: Step == ERailwayCreationStep::Anchor ? PlaceAnchor(Error) : Step == ERailwayCreationStep::Geodata ? ImportGeodata(bMore, Error) : Verify(Error);
+	const bool bDone = Step == ERailwayCreationStep::Assets ? CreateAssets(Error) : Step == ERailwayCreationStep::Level ? OpenLevel(Error) && LinkLevel(Error)
+		: Step == ERailwayCreationStep::Anchor ? PlaceAnchor(Error) : Step == ERailwayCreationStep::Geodata ? ImportGeodata(bMore, Error)
+		: Step == ERailwayCreationStep::Terrain ? GenerateTerrain(bMore, Error) : Step == ERailwayCreationStep::Environment ? AddEnvironment(Error) : LinkLevel(Error) && Verify(Error);
 	if (bDone && bMore) return true;
 	Job.Reset();
+	Build.Reset();
 	if (!bDone)
 	{
 		UE_LOG(LogRailwayEditor, Warning, TEXT("Route creation stopped at '%s': %s"), *StepName(Step).ToString(), *Error.ToString());
@@ -390,7 +419,7 @@ void FRailwayRouteCreation::NoteFiles(bool bInterrupted)
 	Files.Append(LevelFiles());
 	// Known files keep their first hash: the user may have changed them before an interrupted run continues.
 	for (const FString& File : Files)
-		if (!Journal.Files.ContainsByPredicate([&File](const auto& Noted) { return Noted.File == File; })) Journal.Files.Add({File, HashOf(File), bInterrupted});
+		if (!Journal.Files.ContainsByPredicate([&File](const auto& Noted) { return Noted.File == File; })) Journal.Files.Add({File, HashOf(File), bInterrupted, Next() == ERailwayCreationStep::Terrain && File.StartsWith(TEXT("__External"))});
 }
 
 URailwayRouteDefinition* FRailwayRouteCreation::LoadRoute() const
@@ -434,6 +463,61 @@ bool FRailwayRouteCreation::OpenLevel(FText& Error)
 	return false;
 }
 
+bool FRailwayRouteCreation::LinkLevel(FText& Error)
+{
+	auto* Route = LoadRoute();
+	if (!Route)
+	{
+		Error = LOCTEXT("RouteGone", "The route asset could not be loaded.");
+		return false;
+	}
+	const FString Level = RailwayWizard::LevelPackage(Journal.Draft);
+	const FString File = RelativeFile(Route->GetPackage()->GetName(), false);
+	auto* Note = Journal.Files.FindByPredicate([&File](const auto& Entry) { return Entry.File == File; });
+	if (!Route->Level.IsNull())
+	{
+		if (Route->Level.GetLongPackageName() != Level)
+		{
+			Error = FText::Format(LOCTEXT("OtherLevel", "The route was assigned to another level in the meantime ({0})."), FText::FromString(Route->Level.GetLongPackageName()));
+			return false;
+		}
+		if (!Note || !Note->Hash.IsEmpty()) return true;
+		// Written by a run that crashed before it could note this. The user may have changed the file since then.
+		Note->Hash = HashOf(File);
+		Note->bUnverified = true;
+		return Write(Error);
+	}
+	if (Route->GetPackage()->IsDirty())
+	{
+		Error = LOCTEXT("RouteUnsaved", "The route asset has unsaved changes. Save it first.");
+		return false;
+	}
+	// The user may have changed the asset before an interrupted run continues. Then the first hash stays, so that this remains visible.
+	const FString Before = HashOf(File);
+	const bool bOwn = Note && (Note->Hash == Before || Note->Hash.IsEmpty());
+	if (bOwn)
+	{
+		Note->bUnverified |= Note->Hash.IsEmpty();
+		Note->Hash.Reset(); // an empty hash says that the file is being saved
+		if (!Write(Error)) { Note->Hash = Before; return false; }
+	}
+	Route->Level = TSoftObjectPtr<UWorld>(FSoftObjectPath(Level + TEXT(".") + FPackageName::GetShortName(Level)));
+	Route->MarkPackageDirty();
+	const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages({Route->GetPackage()}, false) && !Route->GetPackage()->IsDirty();
+	if (bSaved && Fault && Fault(ERailwayCreationStep::Count, true))
+	{
+		Error = INVTEXT("Stopped by a test.");
+		return false;
+	}
+	if (bOwn) Note->Hash = HashOf(File);
+	if (bSaved) return Write(Error);
+	if (FText Ignored; !Write(Ignored)) UE_LOG(LogRailwayEditor, Warning, TEXT("%s"), *Ignored.ToString());
+	Route->Level.Reset();
+	Route->GetPackage()->SetDirtyFlag(false);
+	Error = LOCTEXT("RouteNotSaved", "The level could not be saved in the route asset. Check access rights and free space.");
+	return false;
+}
+
 bool FRailwayRouteCreation::PlaceAnchor(FText& Error)
 {
 	const FString Level = RailwayWizard::LevelPackage(Journal.Draft);
@@ -451,6 +535,7 @@ bool FRailwayRouteCreation::PlaceAnchor(FText& Error)
 		FActorSpawnParameters Args;
 		Args.ObjectFlags |= RF_Transactional;
 		Args.OverrideLevel = EditorWorld()->PersistentLevel;
+		const FRailwayPlainActorScope Plain; // no data layer that happens to be chosen in the editor
 		Anchor = EditorWorld()->SpawnActor<ARailwayRouteAnchor>(RailwayWizard::AnchorLocation(Journal.Draft), FRotator::ZeroRotator, Args);
 	}
 	const auto Discard = [&] { if (bNew && Anchor) EditorWorld()->EditorDestroyActor(Anchor, false); };
@@ -481,8 +566,8 @@ bool FRailwayRouteCreation::PlaceAnchor(FText& Error)
 	return false;
 }
 
-FText FRailwayRouteCreation::Detail() const { return !Job ? FText() : Job->Analysis ? FText::FromString(Job->Analysis->What()) : Job->Check.What(); }
-double FRailwayRouteCreation::Fraction() const { return !Job ? 0 : Job->Analysis ? 0.5 + 0.5 * Job->Analysis->Fraction() : 0.5 * Job->Check.Fraction(); }
+FText FRailwayRouteCreation::Detail() const { return Build ? Build->What() : !Job ? FText() : Job->Analysis ? FText::FromString(Job->Analysis->What()) : Job->Check.What(); }
+double FRailwayRouteCreation::Fraction() const { return Build ? Build->Fraction() : !Job ? 0 : Job->Analysis ? 0.5 + 0.5 * Job->Analysis->Fraction() : 0.5 * Job->Check.Fraction(); }
 
 bool FRailwayRouteCreation::ImportGeodata(bool& bMore, FText& Error)
 {
@@ -565,6 +650,111 @@ bool FRailwayRouteCreation::ImportGeodata(bool& bMore, FText& Error)
 	return false;
 }
 
+FString FRailwayRouteCreation::ManifestFile() const { return Journal.Draft.Geodata.IsEmpty() ? FString() : RelativeFile(RailwayWizard::GeodataPackages(Journal.Draft)[1], false); }
+
+bool FRailwayRouteCreation::GenerateTerrain(bool& bMore, FText& Error)
+{
+	if (!RailwayWizard::WantsTerrain(Journal.Draft)) return true;
+	const FString Level = RailwayWizard::LevelPackage(Journal.Draft);
+	if (!Build)
+	{
+		if (OpenLevelPackage() != Level && !OpenLevel(Error)) return false;
+		const auto* Route = LoadRoute();
+		if (!Route)
+		{
+			Error = LOCTEXT("RouteGone", "The route asset could not be loaded.");
+			return false;
+		}
+		TSet<FString> Own; // streaming proxies of a save that was interrupted
+		for (const auto& Orphan : FRailwayLandscapeGenerator::FindOrphans(EditorWorld()))
+			if (Journal.Files.ContainsByPredicate([File = RelativeFile(Orphan.Value, false)](const auto& Noted) { return Noted.File == File && Noted.bUnverified; })) Own.Add(Orphan.Value);
+		Build = FRailwayTerrainBuild::Start(*Route, EditorWorld(), Journal.Draft.Terrain, Error, Own);
+		if (!Build) return false;
+		bMore = true;
+		return true;
+	}
+	if (!BeginWork(Error)) return false;
+	bMore = Build->Step();
+	TerrainLines = Build->Report();
+	if (!NoteTerrain(Error)) return false;
+	if (bMore) return true;
+	Error = Build->GetError();
+	return Build->Succeeded();
+}
+
+void FRailwayRouteCreation::NoteUserFiles()
+{
+	Journal.ActorsBefore.Reset();
+	for (const FString& Folder : ExternalFolders(RailwayWizard::LevelPackage(Journal.Draft))) Journal.ActorsBefore.Append(FilesIn(Folder, true));
+}
+
+void FRailwayRouteCreation::NoteCrash()
+{
+	const bool bCrashed = Journal.bWorking;
+	if (bCrashed)
+		for (const auto& File : UnnotedActors()) Journal.Files.Add({File.Key, HashOf(File.Key), true, Next() == ERailwayCreationStep::Terrain});
+	// The run changes the manifest. A change that is not known yet comes from a crashed run or from the user.
+	if (auto* Note = Journal.Files.FindByPredicate([File = ManifestFile()](const auto& Entry) { return Entry.File == File; }); Note && Next() == ERailwayCreationStep::Terrain && Note->Hash != HashOf(Note->File))
+	{
+		Note->bUnverified = true;
+		if (bCrashed) Note->Hash = HashOf(Note->File); // the crashed run may have written it
+	}
+	for (const auto& Note : Journal.Files)
+		if (Note.bTerrain && Note.bUnverified && FileThere(Note.File) && Note.Hash != HashOf(Note.File)) Edited.Add(Note.File);
+	Journal.bWorking = false;
+}
+
+bool FRailwayRouteCreation::BeginWork(FText& Error)
+{
+	NoteCrash();
+	Journal.bWorking = true;
+	if (Write(Error)) return true;
+	Journal.bWorking = false;
+	return false;
+}
+
+bool FRailwayRouteCreation::NoteTerrain(FText& Error)
+{
+	for (const auto& File : Build->Created())
+	{
+		const FString Relative = RelativeFile(File.Package, false);
+		if (Journal.Files.ContainsByPredicate([&Relative](const auto& Noted) { return Noted.File == Relative; })) continue;
+		Journal.Files.Add({Relative, File.Hash, false, true});
+	}
+	if (auto* Note = Journal.Files.FindByPredicate([File = ManifestFile()](const auto& Entry) { return Entry.File == File; }))
+		Note->Hash = HashOf(Note->File);
+	// A failed tile whose files could not be removed either
+	if (Build->IsFinished() && !Build->Succeeded())
+		for (const auto& File : UnnotedActors()) Journal.Files.Add({File.Key, HashOf(File.Key), true, true});
+	// Landscapes of a crashed run are written again by this one. They stay marked for the user.
+	for (auto& Note : Journal.Files)
+		if (Note.bTerrain && Note.bUnverified && FileThere(Note.File) && !Edited.Contains(Note.File)) Note.Hash = HashOf(Note.File);
+	Journal.bWorking = false;
+	return Write(Error);
+}
+
+bool FRailwayRouteCreation::AddEnvironment(FText& Error)
+{
+	if (!Journal.Draft.bEnvironment) return true;
+	if (OpenLevelPackage() != RailwayWizard::LevelPackage(Journal.Draft) && !OpenLevel(Error)) return false;
+	TArray<FString> Packages;
+	if (!BeginWork(Error)) return false;
+	const auto Before = RailwayEnvironment::Inspect(EditorWorld());
+	const bool bAdded = RailwayEnvironment::Create(EditorWorld(), Packages, Error); // removes its actors if it fails
+	Journal.bWorking = false;
+	if (!bAdded)
+	{
+		if (FText Ignored; !Write(Ignored)) UE_LOG(LogRailwayEditor, Warning, TEXT("%s"), *Ignored.ToString());
+		return false;
+	}
+	TArray<FText> Added;
+	for (const auto Part : Before.Missing()) Added.Add(RailwayEnvironment::PartName(Part));
+	EnvironmentLines = {Added.IsEmpty() ? LOCTEXT("NoLightAdded", "Nothing was added.") : FText::Format(LOCTEXT("LightAdded", "Added: {0}"), FText::Join(INVTEXT(", "), Added))};
+	if (const auto Old = Before.DescribePresent(); !Old.IsEmpty()) EnvironmentLines.Add(FText::Format(LOCTEXT("LightKept", "Already there and not changed: {0}"), FText::Join(INVTEXT("; "), Old)));
+	for (const FString& Package : Packages) Journal.Files.Add({RelativeFile(Package, false), HashOf(RelativeFile(Package, false))});
+	return true;
+}
+
 bool FRailwayRouteCreation::Verify(FText& Error) const
 {
 	const auto Fail = [&Error](const FText& Text) { Error = Text; return false; };
@@ -575,7 +765,7 @@ bool FRailwayRouteCreation::Verify(FText& Error) const
 	auto* Route = LoadRoute();
 	const auto* Geo = Route ? Route->Geo.LoadSynchronous() : nullptr;
 	const auto* Terrain = Route ? Route->Terrain.LoadSynchronous() : nullptr;
-	if (!Geo || !Terrain || Terrain->Geo != Route->Geo) return Fail(LOCTEXT("VerifyLinks", "The assets of the route are not linked correctly."));
+	if (!Geo || !Terrain || Terrain->Geo != Route->Geo || Route->Level.GetLongPackageName() != Level) return Fail(LOCTEXT("VerifyLinks", "The assets of the route are not linked correctly."));
 	if (!Geo->bOriginLocked || Geo->OriginGroupHash != Geo->ComputeOriginGroupHash()) return Fail(LOCTEXT("VerifyLock", "The origin of the route is not locked."));
 	if (!Journal.Draft.Geodata.IsEmpty())
 	{
@@ -584,6 +774,11 @@ bool FRailwayRouteCreation::Verify(FText& Error) const
 		if (!Line || Line->DefinitionId != Terrain->Corridor.CentrelineSource || !FRailwayTerrainCorridorService::IsCurrent(*Manifests[0], *Geo))
 			return Fail(LOCTEXT("VerifyGeodata", "The geodata is not linked correctly with the route."));
 	}
+	if (RailwayWizard::WantsTerrain(Journal.Draft))
+		if (const auto Status = FRailwayTerrainStatus::Of(*Route, EditorWorld()); Status.State != ERailwayTerrainState::Generated && Status.State != ERailwayTerrainState::Partial)
+			return Fail(FText::Format(LOCTEXT("VerifyTerrain", "The terrain is not complete: {0}."), Status.Text));
+	if (Journal.Draft.bEnvironment && !RailwayEnvironment::Inspect(EditorWorld()).Missing().IsEmpty())
+		return Fail(LOCTEXT("VerifyEnvironment", "Light and sky are not complete."));
 	auto* Anchor = FindAnchor(FSoftObjectPath(Route));
 	if (!Anchor || !Anchor->RegisterRoute(Error)) return Anchor ? false : Fail(LOCTEXT("VerifyAnchor", "The level does not contain the route anchor."));
 
@@ -619,6 +814,71 @@ TArray<FString> FRailwayRouteCreation::AssetFiles() const
 	return Files;
 }
 
+TMap<FString, FString> FRailwayRouteCreation::UnnotedActors() const
+{
+	TMap<FString, FString> Files;
+	if (!Journal.bWorking) return Files;
+	const bool bTerrain = Next() == ERailwayCreationStep::Terrain;
+	TArray<FString> Folders = {TEXT("Railway"), TEXT("Terrain")}, Lights;
+	if (!bTerrain)
+	{
+		Folders = {RailwayEnvironment::Folder.ToString()};
+		for (int32 I = 0; I < int32(ERailwayEnvironmentPart::Count); ++I) Lights.Add(RailwayEnvironment::Label(ERailwayEnvironmentPart(I)));
+	}
+	// "RailwayTerrain_<route>_<x>_<y>", as the generator names its blocks
+	const auto IsBlock = [Prefix = TEXT("RailwayTerrain_") + Journal.Draft.RouteId + TEXT("_")](const FString& Label)
+	{
+		TArray<FString> Key;
+		if (Label.StartsWith(Prefix, ESearchCase::CaseSensitive)) Label.Mid(Prefix.Len()).ParseIntoArray(Key, TEXT("_"), false);
+		return Key.Num() == 2 && Key[0].IsNumeric() && Key[1].IsNumeric();
+	};
+	const auto Add = [&](const FString& File, const FString& Label)
+	{
+		if (!Journal.ActorsBefore.Contains(File) && FileThere(File) && !Journal.Files.ContainsByPredicate([&File](const auto& Noted) { return Noted.File == File; })) Files.Add(File, Label);
+	};
+	TSet<FGuid> Own, Others;
+	TArray<TTuple<FString, FString, FGuid>> Proxies;
+	auto& Registry = IAssetRegistry::GetChecked();
+	for (const FString& Folder : ExternalFolders(RailwayWizard::LevelPackage(Journal.Draft)))
+	{
+		TArray<FAssetData> Actors;
+		Registry.ScanPathsSynchronous({TEXT("/Game/") + Folder}, true);
+		Registry.GetAssetsByPath(FName(TEXT("/Game/") + Folder), Actors, true, true);
+		for (const FAssetData& Actor : Actors)
+		{
+			const FString File = RelativeFile(Actor.PackageName.ToString(), false);
+			const FName Class = Actor.AssetClassPath.GetAssetName();
+			if (Class == TEXT("ActorFolder"))
+			{
+				if (const FString Label = Actor.GetTagValueRef<FString>(TEXT("FolderLabel")); Folders.Contains(Label)) Add(File, Label);
+				continue;
+			}
+			const bool bBlock = Class == TEXT("Landscape"), bProxy = Class == TEXT("LandscapeStreamingProxy");
+			if (bTerrain ? !bBlock && !bProxy : Actor.AssetClassPath.GetPackageName() != TEXT("/Script/Engine")) continue;
+			const auto Desc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(Actor);
+			if (!Desc) continue;
+			const FString Label = Desc->GetActorLabelOrName().ToString();
+			if (!bTerrain)
+			{
+				if (Lights.Contains(Label)) Add(File, Label);
+				continue;
+			}
+			const FGuid Guid = static_cast<const FLandscapeActorDesc*>(Desc.Get())->GridGuid;
+			if (bProxy) Proxies.Emplace(File, Label, Guid);
+			else if (IsBlock(Label))
+			{
+				Own.Add(Guid);
+				Add(File, Label);
+			}
+			else Others.Add(Guid);
+		}
+	}
+	// Proxies are saved before their Landscape, so a crash can leave them alone.
+	for (const auto& [File, Label, Guid] : Proxies)
+		if (!Others.Contains(Guid)) Add(File, Label);
+	return Files;
+}
+
 TArray<FString> FRailwayRouteCreation::LevelFiles() const
 {
 	TArray<FString> Files;
@@ -628,6 +888,10 @@ TArray<FString> FRailwayRouteCreation::LevelFiles() const
 	if (!Journal.Draft.bNewLevel)
 	{
 		if (!Anchor.IsEmpty() && FileThere(Anchor)) Files.Add(Anchor);
+		for (const FString& Folder : ExternalFolders(Level))
+			for (const auto& Noted : Journal.Files)
+				if (Noted.File.StartsWith(Folder + TEXT("/")) && FileThere(Noted.File)) Files.AddUnique(Noted.File);
+		for (const auto& File : UnnotedActors()) Files.AddUnique(File.Key);
 		return Files;
 	}
 	// While the level step runs, or after it was interrupted, the files of an empty level are its result. Actors of the user never are.
@@ -641,6 +905,7 @@ TArray<FString> FRailwayRouteCreation::LevelFiles() const
 	for (const FString& Folder : ExternalFolders(Level))
 		for (const FString& File : FilesIn(Folder, true))
 			if (IsOwn(File) && (!bRunning || Defaults.Contains(File))) Files.Add(File);
+	for (const auto& File : UnnotedActors()) Files.AddUnique(File.Key);
 	return Files;
 }
 
@@ -656,29 +921,40 @@ TArray<FRailwayUndoItem> FRailwayRouteCreation::PlanUndo() const
 	TArray<FRailwayUndoItem> Plan;
 	const TArray<FString> Assets = AssetFiles(), Level = LevelFiles();
 	const FString LevelPackage = RailwayWizard::LevelPackage(Journal.Draft);
+	const bool bInTerrain = Journal.bWorking && Journal.Finished == int32(ERailwayCreationStep::Terrain); // crashed
+	const auto Unnoted = UnnotedActors();
+	const FString Manifest = ManifestFile(), RouteFile = RelativeFile(RailwayWizard::AssetPackages(Journal.Draft)[2], false);
 
-	const auto AddGroup = [&](const TArray<FString>& Files, FText Reason)
+	/** Returns why the files stay, or nothing. */
+	const auto Judge = [&](const TArray<FString>& Files, FText Reason, TArray<FRailwayUndoItem>& Group)
 	{
-		TArray<FRailwayUndoItem> Group;
 		for (const FString& File : Files)
 		{
 			const auto* Noted = Journal.Files.FindByPredicate([&File](const auto& Entry) { return Entry.File == File; });
 			const FText Name = FText::FromString(FPaths::GetCleanFilename(File));
-			if (Reason.IsEmpty() && Noted && Noted->Hash != HashOf(File)) Reason = FText::Format(LOCTEXT("Changed", "{0} was changed after the creation."), Name);
+			const FString Hash = HashOf(File);
+			// Each tile is noted in the manifest before the journal knows it, so an interrupted run leaves a newer one.
+			// The same holds for the route asset between saving its level and noting that.
+			const bool bByRun = Noted && Noted->Hash != Hash && ((bInTerrain && File == Manifest)
+				|| (File == RouteFile && Noted->Hash.IsEmpty()));
+			if (Reason.IsEmpty() && Noted && Noted->Hash != Hash && !bByRun) Reason = FText::Format(LOCTEXT("Changed", "{0} was changed after the creation."), Name);
 			if (Reason.IsEmpty() && !File.EndsWith(TEXT(".tmp")) && IsUnsaved(PackageOf(File))) Reason = FText::Format(LOCTEXT("OpenChanges", "{0} has unsaved changes."), Name);
-			Group.Add({File, false, !Noted || Noted->bUnverified, HashOf(File), {}});
+			Group.Add({File, false, !Noted || Noted->bUnverified || bByRun, Noted ? Noted->bTerrain : bInTerrain && File.StartsWith(TEXT("__External")), Hash, {}, Unnoted.FindRef(File)});
 		}
+		return Reason;
+	};
+	const auto AddGroup = [&Plan](TArray<FRailwayUndoItem>& Group, const FText& Reason)
+	{
 		for (auto& Item : Group)
 		{
 			Item.bRemove = Reason.IsEmpty();
 			Item.Reason = Reason;
 		}
 		Plan.Append(Group);
-		return Reason.IsEmpty();
 	};
 	const auto UsedByOthers = [&](const TArray<FString>& Files, const TArray<FString>& Removed) -> FText
 	{
-		if (const FName User = FindNewUsers(Files); !User.IsNone() && !Removed.ContainsByPredicate([&User](const FString& Own) { return PackageOf(Own) == User.ToString(); }))
+		if (const FName User = FindNewUsers(Files, Removed); !User.IsNone())
 			return FText::Format(LOCTEXT("UsedUnsaved", "It is used by {0}, which has unsaved changes."), FText::FromName(User));
 		for (const FString& File : Files)
 		{
@@ -703,11 +979,14 @@ TArray<FRailwayUndoItem> FRailwayRouteCreation::PlanUndo() const
 				if (!Level.Contains(File)) Reason = LOCTEXT("ForeignActors", "The level contains objects that the wizard did not create.");
 		if (FileThere(RelativeFile(LevelPackage + TEXT("_BuiltData"), false))) Reason = LOCTEXT("BuiltData", "Lighting or other data was built for the level.");
 	}
-	if (Reason.IsEmpty()) Reason = UsedByOthers(Level, {});
-	const bool bLevelGoes = AddGroup(Level, Reason);
-	if (!bLevelGoes) Reason = LOCTEXT("LevelStays", "The level that uses it stays.");
-	else Reason = UsedByOthers(Assets, Level);
-	AddGroup(Assets, Reason);
+	if (Reason.IsEmpty()) Reason = UsedByOthers(Level, Assets); // the route of this run points to its level
+	TArray<FRailwayUndoItem> LevelGroup, AssetGroup;
+	Reason = Judge(Level, Reason, LevelGroup);
+	FText AssetReason = Judge(Assets, Reason.IsEmpty() ? UsedByOthers(Assets, Level) : LOCTEXT("LevelStays", "The level that uses it stays."), AssetGroup);
+	// A route that stays must not lose its level.
+	if (Reason.IsEmpty() && Journal.Draft.bNewLevel && !AssetReason.IsEmpty() && Assets.Contains(RouteFile)) Reason = LOCTEXT("RouteStays", "The route that refers to it stays.");
+	AddGroup(LevelGroup, Reason);
+	AddGroup(AssetGroup, AssetReason);
 	return Plan;
 }
 
@@ -720,6 +999,7 @@ bool FRailwayRouteCreation::Undo(const TArray<FRailwayUndoItem>& Confirmed, FTex
 		return false;
 	}
 	Job.Reset(); // a stopped import holds the geo asset, which would stay in memory
+	Build.Reset();
 	const FString Level = RailwayWizard::LevelPackage(Journal.Draft);
 	const FString Anchor = Journal.AnchorPackage.IsEmpty() ? FString() : RelativeFile(Journal.AnchorPackage, false);
 	const auto Goes = [&Confirmed](const FString& File) { return Confirmed.ContainsByPredicate([&File](const auto& Item) { return Item.File == File && Item.bRemove; }); };
@@ -728,7 +1008,9 @@ bool FRailwayRouteCreation::Undo(const TArray<FRailwayUndoItem>& Confirmed, FTex
 	URailwayEditorSubsystem* Workspace = URailwayEditorSubsystem::Get();
 	if (const auto* Open = Workspace->Context(); Open && Open->Route.IsValid() && Goes(RelativeFile(Open->Route->GetPackage()->GetName(), false))) Workspace->CloseRoute();
 	const bool bWasOpen = OpenLevelPackage() == Level;
-	if (bLevelFileGoes && bWasOpen)
+	// Landscapes, light and sky of an existing level: the level is closed, loses these files and is opened again.
+	const bool bReopen = !Journal.Draft.bNewLevel && bWasOpen && Confirmed.ContainsByPredicate([&Anchor](const auto& Item) { return Item.bRemove && Item.File.StartsWith(TEXT("__External")) && Item.File != Anchor; });
+	if ((bLevelFileGoes && bWasOpen) || bReopen)
 	{
 		UEditorLoadingAndSavingUtils::NewBlankMap(false);
 		if (OpenLevelPackage() == Level)
@@ -751,7 +1033,7 @@ bool FRailwayRouteCreation::Undo(const TArray<FRailwayUndoItem>& Confirmed, FTex
 
 	TArray<UObject*> Loaded;
 	for (const auto& Item : Confirmed)
-		if (Item.bRemove && !Item.File.EndsWith(TEXT(".tmp")) && !Item.File.EndsWith(FPackageName::GetMapPackageExtension()))
+		if (Item.bRemove && !Item.File.EndsWith(TEXT(".tmp")) && !Item.File.EndsWith(FPackageName::GetMapPackageExtension()) && !Item.File.StartsWith(TEXT("__External")))
 			if (UPackage* Package = FindPackage(nullptr, *PackageOf(Item.File)))
 				if (UObject* Asset = Package->FindAssetInPackage(); Asset && !Asset->IsA<AActor>()) Loaded.Add(Asset);
 	if (!Loaded.IsEmpty()) ObjectTools::DeleteObjectsUnchecked(Loaded);
@@ -772,9 +1054,11 @@ bool FRailwayRouteCreation::Undo(const TArray<FRailwayUndoItem>& Confirmed, FTex
 		for (const FString& Folder : ExternalFolders(Level))
 			if (IFileManager::Get().DirectoryExists(*ContentFile(Folder))) DeleteEmptyTree(ContentFile(Folder));
 	}
-	else if (!Anchor.IsEmpty() && Goes(Anchor)) // the engine keeps each actor two folders deep
-		for (const FString& Parent : {FPaths::GetPath(Anchor), FPaths::GetPath(FPaths::GetPath(Anchor))})
-			IFileManager::Get().DeleteDirectory(*ContentFile(Parent), false, false); // only works while it is empty
+	else // the engine keeps each actor two folders deep
+		for (const auto& Item : Confirmed)
+			if (Item.bRemove && Item.File.StartsWith(TEXT("__External")))
+				for (const FString& Parent : {FPaths::GetPath(Item.File), FPaths::GetPath(FPaths::GetPath(Item.File))})
+					IFileManager::Get().DeleteDirectory(*ContentFile(Parent), false, false); // only works while it is empty
 	for (int32 I = Journal.NewFolders.Num() - 1; I >= 0; --I)
 	{
 		const FString Folder = ContentFile(Journal.NewFolders[I]);
@@ -785,6 +1069,7 @@ bool FRailwayRouteCreation::Undo(const TArray<FRailwayUndoItem>& Confirmed, FTex
 	}
 	if (bWasOpen && bLevelFileGoes && FPackageName::DoesPackageExist(Journal.PreviousLevel))
 		GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->LoadLevel(Journal.PreviousLevel, ELevelEditorUnsavedChangesPolicy::Fail);
+	if (bReopen) GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->LoadLevel(Level, ELevelEditorUnsavedChangesPolicy::Fail);
 	Workspace->Refresh();
 
 	if (!Left.IsEmpty()) // the journal stays, so that it can be tried again

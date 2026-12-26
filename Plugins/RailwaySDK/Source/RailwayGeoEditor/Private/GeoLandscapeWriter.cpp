@@ -68,6 +68,15 @@ public:
 			if (ALandscape* Landscape = Editor->CreateLandscape(CentreCm, Rotation, Scale, ComponentCount,
 				SectionsPerComponent, QuadsPerSection, Material, WorldPartitionGridSize))
 			{
+				// The engine adds this layer to each proxy when it is loaded, but not to a new Landscape. Without it here, proxies that are
+				// loaded again in the same session differ from their Landscape and the editor asks to save them.
+				const FName Visibility = ALandscapeProxy::VisibilityLayer ? ALandscapeProxy::VisibilityLayer->GetLayerName() : FName();
+				if (const ULandscapeInfo* Info = Landscape->GetLandscapeInfo(); Info && !Visibility.IsNone())
+					Info->ForEachLandscapeProxy([Visibility](ALandscapeProxy* Proxy)
+					{
+						if (Proxy && !Proxy->HasTargetLayer(Visibility)) Proxy->AddTargetLayer(Visibility, FLandscapeTargetLayerSettings(), false);
+						return true;
+					});
 				return Landscape;
 			}
 		}
@@ -217,7 +226,11 @@ public:
 	void FinishLayers(ALandscape& Landscape) override
 	{
 		// Edit layers merge on the GPU; without it the engine keeps the update pending.
-		if (FApp::CanEverRender() && !IsRunningCommandlet()) Landscape.ForceLayersFullUpdate();
+		if (!FApp::CanEverRender() || IsRunningCommandlet()) return;
+		Landscape.ForceLayersFullUpdate();
+		// Starts the task that the engine completes while saving. Otherwise it reports the saved proxies as out of date.
+		if (const ULandscapeInfo* Info = Landscape.GetLandscapeInfo())
+			Info->ForEachLandscapeProxy([](ALandscapeProxy* Proxy) { if (Proxy) Proxy->BuildPhysicalMaterial(); return true; });
 	}
 
 	bool Write(ALandscape& Landscape, FName Layer, const TArray<double>& HeightsCm, FString& OutError) override

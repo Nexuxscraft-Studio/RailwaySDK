@@ -227,6 +227,13 @@ public:
 	 * asking for files or widths again. False with a reason if they are missing, out of date or not unique.
 	 */
 	static bool MakeCorridorRequest(const URailwayRouteDefinition& Route, UWorld* World, FRailwayCorridorRequest& Out, FText& Why);
+	/**
+	 * False if the terrain definition names another line or width than the manifest, for example after an import that ended between the
+	 * two saves. Definitions that the import never wrote are not compared.
+	 */
+	static bool IsConsistent(const URailwayRouteDefinition& Route, const URailwayTerrainCorridorAsset& Manifest, FText& Why);
+	/** Finishes such an import: line and width of the checked manifest are written to the terrain definition. Changes nothing if it fails. */
+	static bool AlignTerrain(const URailwayRouteDefinition& Route, FText& Error);
 	/** Deletes what an undone import left outside the content folder: tile cache and import report. */
 	static void RemoveLocalFiles(FName RouteId, const FString& ReferencePackage);
 };
