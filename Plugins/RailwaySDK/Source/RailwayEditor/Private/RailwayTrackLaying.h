@@ -80,7 +80,7 @@ private:
 	void PreviewStart();
 	void PreviewSegment();
 	void Explain(const Railway::Edit::FIssue& Issue);
-	bool StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLines, bool& bOutDirection, bool& bOutGrade, bool bAdopt);
+	bool StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLines, bool& bOutDirection, bool& bOutGrade, bool bAdopt, const Railway::Edit::FEnd* Fixed = nullptr);
 	/** Local height for a place from the settings, not from an end. */
 	bool HeightAt(const FVector2D& Plan, double& Z, FRailwayLayPreview& Out) const;
 	bool GaugeOf(Railway::Track::FTrackGaugeDesc& Out, FRailwayLayPreview& Say) const;
@@ -96,7 +96,7 @@ private:
 	FGuid Group;
 	Railway::Track::FTrackGaugeDesc Gauge;
 	double GaugeSetting = 0; // of the settings when the track was started
-	TOptional<FVector2D> StartPlan;
+	TOptional<Railway::Edit::FEnd> StartEnd; // of a free start
 
 	TOptional<FRay> Ray;
 	TOptional<FVector2D> Plan; // under the mouse, before snapping

@@ -73,6 +73,7 @@ private:
 
 	TSharedPtr<FRailwayTrackLaying> Session;
 	EWheel WheelFor = EWheel::Radius;
+	uint64 HoverFrame = 0;
 	FVector2D Mouse = FVector2D::ZeroVector;
 };
 

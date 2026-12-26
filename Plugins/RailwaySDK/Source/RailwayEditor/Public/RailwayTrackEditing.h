@@ -88,7 +88,11 @@ public:
 	/** The track with this section or segment. */
 	const FRailwayTrackView* FindOwner(const FRailwaySelectionItem& Item, int32& First, int32& Last);
 	/** Assets may have changed on disk or in memory. */
-	void Reread() { bAssetsKnown = false; }
+	void Reread()
+	{
+		bAssetsKnown = false;
+		CheckedVisuals.RemoveAll([](const auto& C) { return C.bMissing; });
+	}
 
 	// Places. Plan and height are route-local metres.
 	TOptional<FTransform> RouteToWorld() const;
@@ -111,6 +115,8 @@ public:
 
 	// Changes
 	bool CanEdit(FText& WhyNot);
+	/** Whether tracks can be placed in the level. Unlike CanEdit, the assets may be write-protected. */
+	bool CanShow(FText& WhyNot);
 	bool Commit(FRailwayTrackCommit& Commit, FText& Error);
 	bool Connect(const TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>& Pairs, FText& Error);
 	/** Removes the connections at the ends of these tracks. */
@@ -162,7 +168,7 @@ private:
 	FString Protected; // package with a write-protected file
 	FText Blocked, Twice; // why nothing can be changed: newer file; the same track in two assets
 	TMap<FGuid, FIntPoint> Elements; // view and place in it
-	struct FChecked { FSoftObjectPath Visual; double Gauge, Depth, Width, OutWidth; FText Why, Warning; };
+	struct FChecked { FSoftObjectPath Visual; double Gauge, Depth, Width, OutWidth; FText Why, Warning; bool bMissing; };
 	TArray<FChecked> CheckedVisuals;
 	FDelegateHandle PropertyHandle, TransactionHandle, FilesHandle;
 	uint32 Version = 0;

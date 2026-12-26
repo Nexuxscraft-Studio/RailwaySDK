@@ -54,6 +54,21 @@ double Shorter(double Curve) { return Curve - 2 * K_CurveGap; }
 /** Length of the vertical curve for a change of grade. */
 double CurveFor(double Change, double Radius) { return std::abs(Change) <= K_Level ? 0 : (std::max)(Radius * std::abs(Change), K_ShortestCurve); }
 
+/** Stations between the elements, summed as the builder does it. */
+std::vector<double> Borders(const std::vector<FHorizontalElementDesc>& Elements)
+{
+	std::vector<double> Result{0};
+	double Sum = 0, Correction = 0; // Neumaier
+	for (const auto& E : Elements)
+	{
+		const double Next = Sum + E.Length;
+		Correction += Sum >= E.Length ? (Sum - Next) + E.Length : (E.Length - Next) + Sum;
+		Sum = Next;
+		Result.push_back(Sum + Correction);
+	}
+	return Result;
+}
+
 struct FPlanner
 {
 	const FPlanRequest& Q;
@@ -253,7 +268,7 @@ struct FPlanner
 			// The largest radius that fits uses up one of the straights.
 			double Space = (std::min)(Ta, Tb);
 			// Nearly equal tangents: the other straight would be too short to exist, so both keep a short one.
-			if (const double Rest = std::abs(Ta - Tb); Rest > 1e-7 && Rest < K_ShortestElement) Space -= K_ShortestElement;
+			if (const double Rest = std::abs(Ta - Tb); Rest > 1e-7 && Rest < K_ShortestElement) Space -= 1.1 * K_ShortestElement;
 			double Lo = (std::max)(1., (Ls + K_ShortestElement) / Angle * (1 + 1e-9)), Hi = 2 * Space / std::tan(Angle / 2) + 2 * Lo;
 			if (!Tangent(Lo, E, T1, T2) || (std::max)(T1, T2) > Space) return Error(EIssue::JoinNoSpace, Lo);
 			for (int I = 0; I < 200; ++I)
@@ -278,8 +293,16 @@ struct FPlanner
 			// The curves become longer with the radius: the largest one uses up the whole length.
 			const auto Fits = [&](double R) { const auto E = Shift(D.Y, R, Ls); return !E.empty() && Advance(FPose{}, E).Position.X <= D.X; };
 			double Hi = D.X > 0 ? D.X * D.X / std::abs(D.Y) + D.X : 0, Lo = Hi;
-			while (Lo >= 1 && !Fits(Lo)) { Hi = Lo; Lo /= 1.15; }
-			if (!(Lo >= 1)) return Error(EIssue::JoinNoSpace, D.X);
+			if (Hi < 1 || Shift(D.Y, Hi, Ls).empty()) return Error(EIssue::JoinNoSpace, D.X);
+			// Below some radius the transitions alone lead too far. It is the shortest solution, so it must fit.
+			if (double Tight = 1; !Shift(D.Y, Tight, Ls).empty()) Lo = Tight;
+			else
+				for (int I = 0; I < 100; ++I)
+				{
+					const double Mid = (Tight + Lo) / 2;
+					(Shift(D.Y, Mid, Ls).empty() ? Tight : Lo) = Mid;
+				}
+			if (!Fits(Lo)) return Error(EIssue::JoinNoSpace, D.X);
 			for (int I = 0; I < 60 && Hi - Lo > Lo * 1e-14; ++I)
 			{
 				const double Mid = (Lo + Hi) / 2;
@@ -469,6 +492,15 @@ void MakeProfile(FPart& Part, const FHeightRequest& Q)
 		S = L - B / 2;
 		Part.Profile.push_back({S, Now, Shorter(B)});
 	}
+	// The ends of the curves keep clear of the borders between elements as well.
+	const auto At = Borders(Part.Elements);
+	for (auto& P : Part.Profile)
+		for (int Round = 0; Round < 8 && P.VerticalCurveLength > 4 * K_CurveGap; ++Round)
+		{
+			const auto IsClose = [&](double Edge) { return std::any_of(At.begin(), At.end(), [Edge](double B) { return std::abs(B - Edge) < 0.9 * K_CurveGap; }); };
+			if (!IsClose(P.Station - P.VerticalCurveLength / 2) && !IsClose(P.Station + P.VerticalCurveLength / 2)) break;
+			P.VerticalCurveLength -= 2 * K_CurveGap;
+		}
 	Part.End.Elevation = Q.EndElevation ? *Q.EndElevation : Now + End * (L - S); // equal up to the rounding of the solution
 	Part.End.Grade = End;
 	Part.Profile.push_back({L, Part.End.Elevation, 0});
@@ -673,21 +705,6 @@ FPart MakeParallel(const FPart& Reference, const FEnd& Start, double Offset, boo
 
 namespace
 {
-/** Stations between the elements, summed as the builder does it. */
-std::vector<double> Borders(const std::vector<FHorizontalElementDesc>& Elements)
-{
-	std::vector<double> Result{0};
-	double Sum = 0, Correction = 0; // Neumaier
-	for (const auto& E : Elements)
-	{
-		const double Next = Sum + E.Length;
-		Correction += Sum >= E.Length ? (Sum - Next) + E.Length : (E.Length - Next) + Sum;
-		Sum = Next;
-		Result.push_back(Sum + Correction);
-	}
-	return Result;
-}
-
 /** The border itself instead of a value beside it by rounding: two stations that close could not be separated in a mesh. */
 double OnBorder(const std::vector<double>& Sorted, double Station)
 {

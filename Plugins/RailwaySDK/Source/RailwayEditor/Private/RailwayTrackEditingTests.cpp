@@ -934,6 +934,12 @@ bool FRailwayTracksReviewTest::RunTest(const FString&)
 	S.bParallel = true;
 	S.Changed();
 	TestEqual(TEXT("Parallels before the first segment"), Hand.Lay.Preview().Parts.Num(), 2);
+	const FVector Begin = Hand.Lay.Preview().From;
+	S.bSnapGrid = true;
+	S.GridMeters = 7;
+	S.Changed();
+	TestTrue(TEXT("The grid does not move a start"), Hand.Lay.Preview().From.Equals(Begin, 1e-9));
+	S.bSnapGrid = false;
 	S.bGaugeFromRoute = false;
 	S.GaugeMillimeters = 750;
 	S.Changed();
@@ -1021,8 +1027,8 @@ bool FRailwayTracksReviewTest::RunTest(const FString&)
 	{
 		const TStrongObjectPtr<URailwayTrackGeometryDefinition> Copy(DuplicateObject(Asset, GetTransientPackage()));
 		Copy->SetFlags(RF_Transactional);
-		Editing().Reread();
-		TestTrue(TEXT("Copy is reported"), HasTrackIssue(TEXT("Track.TwoAssets")));
+		URailwayEditorSubsystem::Get()->Refresh();
+		TestTrue(TEXT("Copy is reported at once"), URailwayEditorSubsystem::Get()->Issues().ContainsByPredicate([](const auto& I) { return I.Code == TEXT("Track.TwoAssets"); }));
 		TestTrue(TEXT("and blocks changes: ") + Error.ToString(), !Editing().CanEdit(Error) && !Error.IsEmpty() && !Editing().Delete({{RailwaySelection::Track, Track.Id.ToString()}}, Error));
 		TestTrue(TEXT("Search still works"), Editing().NearestEnd(FVector2D(100, 0), 1).IsSet());
 		Copy->Route = nullptr;

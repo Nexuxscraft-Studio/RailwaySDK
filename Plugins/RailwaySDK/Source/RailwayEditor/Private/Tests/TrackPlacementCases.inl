@@ -592,6 +592,40 @@ inline void Regressions(const FCheck& C)
 	Q.Radius = -200;
 	Q.Length = 20;
 	C.True("Negative radius", Has(MakePlan(Q), EIssue::Radius));
+	// A vertical curve that ends exactly at the border between transition and arc: 30 per mille with 1000 m are 30 m.
+	Q = Request(EMode::Curve, {});
+	Q.Side = ESide::Right;
+	Q.Radius = 200;
+	Q.Length = 60;
+	Q.bAutoTransitions = true;
+	Q.TransitionLength = 30.001;
+	P = MakePlan(Q);
+	FHeightRequest Edge;
+	Edge.EndGrade = P.Start.Grade + 0.03;
+	Edge.VerticalRadius = 1000;
+	MakeProfile(P, Edge);
+	C.True("Vertical curve at a border", P.IsValid() && P.Profile.size() == 3);
+	for (const auto& V : P.Profile) if (V.VerticalCurveLength > 0) C.True("keeps clear of it", std::abs(V.Station + V.VerticalCurveLength / 2 - 30.001) > 8e-4);
+	// Only radii between about 134 and 143 m fit here.
+	Q = Request(EMode::Curve, {});
+	Q.bRadiusFromTarget = true;
+	Q.bAutoTransitions = true;
+	Q.TransitionLength = 20;
+	Q.Start = {};
+	Q.Join = FEnd{{82, 6}, 0};
+	P = MakePlan(Q);
+	C.True("Narrow range of radii", P.IsValid());
+	C.Near("Narrow: X", P.End.Position.X, 82, 1e-6);
+	C.Near("Narrow: Y", P.End.Position.Y, 6, 1e-6);
+	double Longest = 0;
+	for (const auto& E : P.Elements) if (E.Type == EHorizontalElementType::Straight) Longest = (std::max)(Longest, E.Length);
+	C.True("Largest radius uses the whole length", Longest < 0.002);
+	// Tangents that differ by less than the shortest element
+	for (const double Differ : {2e-7, 1e-5, 3e-4, 9.9e-4})
+	{
+		Q.Join = FEnd{{100, 100 + Differ}, 1.5707963267948966};
+		C.True("Nearly equal tangents " + std::to_string(Differ), MakePlan(Q).IsValid());
+	}
 	// Joins: side, and the largest radius between parallel ends
 	auto J = Request(EMode::Curve, {});
 	J.Start = {{0, 0}, 0, 0, 0, 0, 0};

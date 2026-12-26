@@ -3,6 +3,7 @@
 // Synthetic data; the files of the user only with -RealRouteData=<folder>. No track here is a survey of an existing railway.
 #include "RailwayTrackTestTools.h"
 #include "EngineUtils.h"
+#include "RailwayEditorExtensions.h"
 #include "UObject/UObjectIterator.h"
 #include "InteractiveToolManager.h"
 #include "LandscapeStreamingProxy.h"
@@ -168,6 +169,16 @@ bool FRailwayTracksSaveTest::RunTest(const FString&)
 		Editing().Reread();
 		Hand.Lay.SetTarget(FVector2D(0, 500));
 		TestTrue(TEXT("Write-protected"), !Hand.Lay.Click(Why) && Why.ToString().Contains(TEXT("write-protected")));
+		// Only the level changes when a missing track is shown again.
+		for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
+		{
+			World()->DestroyActor(*It);
+			break;
+		}
+		const auto& Tools = static_cast<const FRailwayEditorExtensions&>(IRailwayEditorExtensions::Get());
+		const auto Show = Tools.FindTool(TEXT("Railway.ShowTracks"));
+		TestTrue(TEXT("Show Tracks is possible: ") + Why.ToString(), Show && !Editing().ActorsAreComplete() && Show->CanRun(URailwayEditorSubsystem::Get()->Context(), Why));
+		TestTrue(TEXT("Shown again: ") + Error.ToString(), Editing().RestoreActors(Error) && Editing().ActorsAreComplete() && Dump() == Data);
 	}
 	IPlatformFile::GetPlatformPhysical().SetReadOnly(*AssetFile, false);
 	Editing().Reread();
@@ -752,6 +763,20 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 			TestEqual(TEXT("Tracks are shown while playing"), Shown, 4);
 			FText Why;
 			TestTrue(TEXT("No editing while playing"), !Editing().CanEdit(Why) && !Why.IsEmpty());
+			// As if the level of the tracks was hidden and shown again.
+			for (TActorIterator<ARailwayTrackActor> It(Play); It; ++It)
+			{
+				It->RouteEndPlay(EEndPlayReason::RemovedFromWorld);
+				It->DispatchBeginPlay();
+			}
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3));
+		Step([this]
+		{
+			int32 Shown = 0;
+			if (UWorld* Play = GEditor->PlayWorld)
+				for (TActorIterator<ARailwayTrackActor> It(Play); It; ++It) Shown += It->Render->GetState() == ERailwayRenderState::Ready && It->Render->GetActiveChunkCount() > 0;
+			TestEqual(TEXT("Tracks are shown after hiding the level"), Shown, 4);
 		});
 		Shot(TEXT("13_Play"));
 		ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());

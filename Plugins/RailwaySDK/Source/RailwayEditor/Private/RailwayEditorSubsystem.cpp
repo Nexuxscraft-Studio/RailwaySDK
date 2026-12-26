@@ -14,6 +14,7 @@
 #include "RailwayEditorSettings.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayRouteWizard.h"
+#include "RailwayTrackEditing.h"
 #include "RenderUnreal/RailwayTrackActor.h"
 #include "ScopedTransaction.h"
 #include "TimerManager.h"
@@ -289,6 +290,7 @@ void URailwayEditorSubsystem::Refresh()
 	}
 	else Current.Reset();
 
+	if (auto* Tracks = URailwayTrackEditing::Get()) Tracks->Reread(); // before the outline and the checks read them
 	Parts = Current ? RailwayRouteOutline::Build(*Current) : nullptr;
 	Found.Reset();
 	if (Current)

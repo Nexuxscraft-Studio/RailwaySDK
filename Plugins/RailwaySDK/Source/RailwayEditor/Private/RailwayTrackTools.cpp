@@ -200,7 +200,11 @@ void URailwayLayTrackTool::Render(IToolsContextRenderAPI* API)
 
 void URailwayLayTrackTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* API)
 {
-	if (!Session || !Session->Preview().bShown || !API->GetSceneView() || API->GetViewInteractionState() == EViewInteractionState::None) return;
+	if (!Session || !Session->Preview().bShown || !API->GetSceneView()) return;
+	// Only beside the mouse. While it is in a panel, the focused view shows the values.
+	const auto State = API->GetViewInteractionState();
+	if (EnumHasAnyFlags(State, EViewInteractionState::Hovered)) HoverFrame = GFrameCounter;
+	else if (!EnumHasAnyFlags(State, EViewInteractionState::Focused) || GFrameCounter < HoverFrame + 3) return;
 	const auto& Now = Session->Preview();
 	const FLinearColor Color = !Now.bValid ? FLinearColor(1, .35f, .3f) : Now.HasWarnings() ? FLinearColor(1, .85f, .2f) : FLinearColor(.4f, 1, .45f);
 	TArray<FHudLine> Lines{{Session->Summary().ToString(), Color}};
@@ -395,9 +399,9 @@ void RailwayTools::Register(FName Owner)
 	Tool.Name = LOCTEXT("ShowTracks", "Show Tracks");
 	Tool.Tooltip = LOCTEXT("ShowTracksTip", "Add missing tracks of the route to the open level, for example after an actor was deleted. The geometry is not changed.");
 	Tool.Icon = Icon("Icons.Visible");
-	Tool.CanRun = [CanEdit](const FRailwayRouteContext* Context, FText& WhyNot)
+	Tool.CanRun = [](const FRailwayRouteContext*, FText& WhyNot)
 	{
-		if (!CanEdit(Context, WhyNot)) return false;
+		if (!URailwayTrackEditing::Get()->CanShow(WhyNot)) return false;
 		if (!URailwayTrackEditing::Get()->ActorsAreComplete()) return true;
 		WhyNot = LOCTEXT("ShowTracksAll", "All tracks of the route are in the level.");
 		return false;

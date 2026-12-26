@@ -37,6 +37,8 @@ public:
 	void Update();
 	/** One step of showing the track, once per frame. The editor calls it too, because a level without real-time viewport does not tick. */
 	void Advance();
+	/** View of the editor, for viewports that report none to the level, such as the view from above. */
+	TOptional<FVector> EditorView;
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -57,7 +59,7 @@ private:
 	TSoftObjectPtr<URailwayTrackVisualDefinition> BuiltVisual;
 	uint32 BuiltRevision = 0;
 	uint64 LastFrame = 0;
-	FVector LastView = FVector(UE_MAX_FLT);
+	FVector LastView = FVector(UE_MAX_FLT); // relative to the track
 	FSoftObjectPath Unavailable; // could not be loaded; tried again after Invalidate, or when something else loads it
 	bool bScaleValid = true;
 	TWeakObjectPtr<const URailwayTrackGeometryDefinition> BuiltAsset;

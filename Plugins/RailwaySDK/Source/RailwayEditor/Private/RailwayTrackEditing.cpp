@@ -10,6 +10,7 @@
 #include "GeoUnreal/RailwayGeoSubsystem.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
 #include "HAL/FileManager.h"
+#include "LevelEditorViewport.h"
 #include "Engine/StaticMesh.h"
 #include "Landscape.h"
 #include "LandscapeProxy.h"
@@ -97,6 +98,7 @@ bool URailwayTrackEditing::ShowTracks(float)
 	for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
 	{
 		const auto Before = It->Render->GetState();
+		if (GCurrentLevelEditingViewportClient) It->EditorView = GCurrentLevelEditingViewportClient->GetViewLocation();
 		It->Advance();
 		bNew |= Before != It->Render->GetState() || It->Render->GetState() == ERailwayRenderState::Building;
 	}
@@ -211,8 +213,9 @@ void URailwayTrackEditing::Update()
 			if (const int32* First = ById.Find(View.Id))
 			{
 				// The first asset counts, and nothing is changed until there is only one.
-				Twice = FText::Format(LOCTEXT("TracksTwice", "The assets {0} and {1} contain the same track, for example after copying one. Nothing can be changed until the copy is deleted."),
-					FText::FromString(GetNameSafe(Views[*First].Asset.Get())), FText::FromString(Asset->GetName()));
+				const auto* Other = Views[*First].Asset.Get();
+				Twice = Other == Asset.Get() ? FText::Format(LOCTEXT("TracksTwiceInside", "The asset {0} contains the same track twice, so its data are damaged. Nothing can be changed. Use an earlier version of the file."), FText::FromString(Asset->GetName())) : FText::Format(LOCTEXT("TracksTwice", "The assets {0} and {1} contain the same track, for example after copying one. Nothing can be changed until the copy is deleted."),
+					FText::FromString(GetNameSafe(Other)), FText::FromString(Asset->GetName()));
 				continue;
 			}
 			ById.Add(View.Id, Views.Num() - 1);
@@ -513,11 +516,14 @@ FText URailwayTrackEditing::CheckVisual(const TSoftObjectPtr<URailwayTrackVisual
 FText URailwayTrackEditing::CheckVisualAgain(const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, double Gauge, double Depth, double Width, double& OutWidth, FText& OutWarning)
 {
 	const FSoftObjectPath Path = Visual.ToSoftObjectPath();
-	const auto* Found = Visual.IsNull() || Visual.Get() ? CheckedVisuals.FindByPredicate([&](const auto& C) { return C.Visual == Path && C.Gauge == Gauge && C.Depth == Depth && C.Width == Width; }) : nullptr;
+	// A missing one stays missing until the next refresh, unless something else has loaded it.
+	const auto IsMissing = [&Visual] { return !Visual.IsNull() && !Visual.Get(); };
+	const auto* Found = CheckedVisuals.FindByPredicate([&](const auto& C) { return C.Visual == Path && C.Gauge == Gauge && C.Depth == Depth && C.Width == Width && C.bMissing == IsMissing(); });
 	if (!Found)
 	{
-		FChecked New{Path, Gauge, Depth, Width, 0, {}, {}};
+		FChecked New{Path, Gauge, Depth, Width, 0, {}, {}, false};
 		New.Why = CheckVisual(Visual, Gauge, Depth, Width, New.OutWidth, New.Warning);
+		New.bMissing = IsMissing();
 		if (CheckedVisuals.Num() > 200) CheckedVisuals.Reset();
 		Found = &CheckedVisuals.Add_GetRef(MoveTemp(New));
 	}
@@ -526,7 +532,7 @@ FText URailwayTrackEditing::CheckVisualAgain(const TSoftObjectPtr<URailwayTrackV
 	return Found->Why;
 }
 
-bool URailwayTrackEditing::CanEdit(FText& WhyNot)
+bool URailwayTrackEditing::CanShow(FText& WhyNot)
 {
 	if (!URailwayEditorSubsystem::Get()->CanEdit(WhyNot)) return false;
 	if (IAssetRegistry::GetChecked().IsLoadingAssets())
@@ -536,7 +542,13 @@ bool URailwayTrackEditing::CanEdit(FText& WhyNot)
 	}
 	Update();
 	if (WhyNot = Blocked; !WhyNot.IsEmpty()) return false;
-	if (WhyNot = Twice; !WhyNot.IsEmpty()) return false;
+	WhyNot = Twice;
+	return WhyNot.IsEmpty();
+}
+
+bool URailwayTrackEditing::CanEdit(FText& WhyNot)
+{
+	if (!CanShow(WhyNot)) return false;
 	if (Protected.IsEmpty()) return true;
 	WhyNot = FText::Format(LOCTEXT("TracksReadOnly", "The file of the tracks is write-protected: {0}. Check it out or remove the protection."), FText::FromString(Protected));
 	return false;
@@ -723,9 +735,7 @@ bool URailwayTrackEditing::RestoreActors(FText& Error)
 {
 	// Only the level changes, so the asset may be write-protected.
 	Reread();
-	if (!URailwayEditorSubsystem::Get()->CanEdit(Error)) return false;
-	if (!CanEdit(Error) && Protected.IsEmpty()) return false;
-	Error = {};
+	if (!CanShow(Error)) return false;
 	FScopedTransaction Transaction(LOCTEXT("RestoreActorsUndo", "Show Tracks in Level"));
 	const bool bComplete = ActorsAreComplete();
 	if (bComplete || !PlaceActors(Error)) Transaction.Cancel();

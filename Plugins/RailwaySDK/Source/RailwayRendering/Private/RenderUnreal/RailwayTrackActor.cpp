@@ -35,6 +35,10 @@ void ARailwayTrackActor::EndPlay(const EEndPlayReason::Type Reason)
 	for (const auto& Handle : Loads) Handle->CancelHandle();
 	Loads.Reset();
 	Requested.Reset();
+	// The component drops its meshes. A level that is only hidden can begin play again.
+	Built = {};
+	BuiltVisual = nullptr;
+	Invalidate();
 	Super::EndPlay(Reason);
 }
 
@@ -62,6 +66,11 @@ void ARailwayTrackActor::Update()
 #if WITH_EDITOR
 	if (GIsTransacting || GUndo) return; // the component must not become part of a transaction; the next tick follows
 #endif
+	if (Geometry.IsNull())
+	{
+		if (Problem.IsEmpty()) Render->SetInputError(Problem = TEXT("No track geometry is set."));
+		return;
+	}
 	const auto* Loaded = Geometry.Get();
 	if (Loaded && Loaded == BuiltAsset.Get() && BuiltRevision == Loaded->GetRevision() && bScaleValid == Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform())) return;
 	if (!Loaded && !Unavailable.IsNull() && Unavailable == Geometry.ToSoftObjectPath()) return;
@@ -92,9 +101,9 @@ void ARailwayTrackActor::Build(const URailwayTrackGeometryDefinition& Asset)
 		Built = {};
 		Render->SetInputError(Text);
 	};
+	bScaleValid = Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform());
 	const auto* Track = Asset.FindTrack(TrackId);
 	if (!Track) return Fail(FString::Printf(TEXT("The asset does not contain the track %s."), *TrackId.ToString()));
-	bScaleValid = Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform());
 	if (!bScaleValid) return Fail(TEXT("The scale of the track must be 1."));
 #if WITH_EDITOR
 	const bool bVisualChanged = Render->ConsumeDefinitionChange();
@@ -148,6 +157,7 @@ FVector ARailwayTrackActor::ViewLocation() const
 			return Location;
 		}
 		if (!World->ViewLocationsRenderedLastFrame.IsEmpty()) return World->ViewLocationsRenderedLastFrame[0];
+		if (EditorView) return *EditorView;
 	}
 	// Nothing was drawn yet: the start of the track, not the anchor, which may be far away.
 	if (const auto Track = Render->GetAlignment())
@@ -188,9 +198,9 @@ void ARailwayTrackActor::Advance()
 #endif
 	Update();
 	if (!Render->GetAlignment()) return;
-	const FVector View = ViewLocation();
-	if (Render->GetState() == ERailwayRenderState::Ready && View.Equals(LastView, 1)) return;
-	LastView = View;
+	const FVector View = ViewLocation(), Local = GetActorTransform().InverseTransformPosition(View); // the track can move, too
+	if (Render->GetState() == ERailwayRenderState::Ready && Local.Equals(LastView, 1)) return;
+	LastView = Local;
 	Render->PumpStreaming(View);
 }
 

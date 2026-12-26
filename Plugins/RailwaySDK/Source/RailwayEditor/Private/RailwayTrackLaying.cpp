@@ -170,21 +170,17 @@ double FRailwayTrackLaying::GaugeOfSettings() const
 void FRailwayTrackLaying::OnSettingsChanged()
 {
 	if (bBusy) return;
-	if (!Lines.IsEmpty() && StartPlan && Lines[0].Track.IsNone() && !StartedAt)
+	if (!Lines.IsEmpty() && StartEnd && Lines[0].Track.IsNone() && !StartedAt)
 	{
-		const auto Before = Lines;
 		const auto GaugeBefore = Gauge;
-		const TOptional<FVector2D> PlanBefore = Plan;
 		const auto HeldBefore = Held;
 		FRailwayLayPreview Out;
 		Out.bValid = true;
 		TArray<FLine> Begin;
 		bool bDirection, bGrade;
 		Held.Reset();
-		Plan = StartPlan;
-		if (StartAt(Out, Begin, bDirection, bGrade, false))
+		if (StartAt(Out, Begin, bDirection, bGrade, false, &*StartEnd))
 		{
-			for (auto& Line : Begin) Line.End.Elevation = Before[0].End.Elevation;
 			Lines = MoveTemp(Begin);
 			bHasDirection = bDirection;
 			bHasGrade = bGrade;
@@ -193,7 +189,6 @@ void FRailwayTrackLaying::OnSettingsChanged()
 			else if (!Group.IsValid()) Group = FGuid::NewGuid();
 		}
 		else Gauge = GaugeBefore; // the reason is named by the preview or at the next start
-		Plan = PlanBefore;
 		Held = HeldBefore;
 	}
 	Refresh();
@@ -216,8 +211,8 @@ bool FRailwayTrackLaying::GaugeOf(FTrackGaugeDesc& Out, FRailwayLayPreview& Say)
 	return Why.IsEmpty();
 }
 
-/** Lines that would begin at the mouse. bAdopt: a click; the settings take over the values of the track that continues. */
-bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLines, bool& bDirection, bool& bGrade, bool bAdopt)
+/** Lines that would begin at the mouse, or at Fixed. bAdopt: a click; the settings take over the values of the track that continues. */
+bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLines, bool& bDirection, bool& bGrade, bool bAdopt, const FEnd* Fixed)
 {
 	auto& S = URailwayTrackSettings::Get();
 	const auto Distances = Offsets();
@@ -271,15 +266,16 @@ bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLin
 	}
 	else
 	{
-		FVector2D Place = *Plan;
-		if (S.bSnapGrid && S.GridMeters > 0)
+		FVector2D Place = Fixed ? FVector2D(Fixed->Position.X, Fixed->Position.Y) : *Plan;
+		if (!Fixed && S.bSnapGrid && S.GridMeters > 0)
 		{
 			Place = FVector2D(FMath::GridSnap(Place.X, S.GridMeters), FMath::GridSnap(Place.Y, S.GridMeters));
 			Out.Snaps.Add(LOCTEXT("SnapGrid", "Grid"));
 		}
 		End.Position = {Place.X, Place.Y};
-		const bool bHeight = HeightAt(Place, End.Elevation, Out);
-		if (bHeight && S.bSnapToTerrain) Out.Snaps.Add(LOCTEXT("SnapTerrain", "Terrain"));
+		if (Fixed) End.Elevation = Fixed->Elevation;
+		const bool bHeight = Fixed || HeightAt(Place, End.Elevation, Out);
+		if (!Fixed && bHeight && S.bSnapToTerrain) Out.Snaps.Add(LOCTEXT("SnapTerrain", "Terrain"));
 		if (!GaugeOf(Gauge, Out) || !bHeight) return false;
 		if (S.bStartDirection)
 		{
@@ -571,7 +567,7 @@ bool FRailwayTrackLaying::Click(FText& Error)
 		}
 		Lines = MoveTemp(Begin);
 		StartedAt = Held;
-		StartPlan = Plan;
+		StartEnd = Lines[0].End;
 		GaugeSetting = GaugeOfSettings();
 		Group.Invalidate();
 		if (Lines.Num() > 1)
