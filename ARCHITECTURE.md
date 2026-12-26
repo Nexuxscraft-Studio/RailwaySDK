@@ -35,8 +35,8 @@ Root RailwaySDK.uproject is a development/test host. Reusable implementation bel
 | RailwayGeo | CRS/vertical datum, transformations, DEM/LiDAR/KML imports, optional Cesium |
 | RailwayAudio | State-driven MetaSounds, RPM/load, rail joints, squeal and brake audio |
 | RailwayEditor | UE editor tools, route wizard, track laying, network editing, validation/debuggers |
-| RailwayTurnouts | Turnout geometry and paths on top of the network (Build 009) |
-| RailwayMap | Interactive schematic map for the simulator (Build 007). Not an editor, not an aerial map, never a geometry source |
+| RailwayTurnouts | Turnout geometry and paths (Build 007), with minimal connection contracts; full network integration in Build 008 |
+| RailwayMap | Interactive schematic map for the simulator (Build 009). Not an editor, not an aerial map, never a geometry source |
 | RailwayMarkers | Track ranges, stations, platforms and stops (Build 010) |
 | RailwayInput / RailwayControls | Later: Enhanced Input integration, switches, levers, interlocks and state mapping |
 
