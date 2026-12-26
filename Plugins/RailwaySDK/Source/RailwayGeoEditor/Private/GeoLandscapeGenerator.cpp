@@ -3,6 +3,7 @@
 #include "GeoVectorImport.h"
 #include "GeoUnreal/RailwayGeoSubsystem.h"
 #include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
+#include "Subsystems/ActorEditorContextSubsystem.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
 #include "GeoUnreal/RasterManifest.h"
 #include "RailwayDefinitions.h"
@@ -36,6 +37,9 @@ const FName FRailwayLandscapeGenerator::GeneratedLayer(TEXT("RailwayGenerated"))
 const FName FRailwayLandscapeGenerator::ConformanceLayer(TEXT("RailwayConformance"));
 const FName FRailwayLandscapeGenerator::ArtistLayer(TEXT("Artist"));
 int32 FRailwayLandscapeGenerator::ForceFailureAfterBlocks = -1;
+FRailwayPlainActorScope::FRailwayPlainActorScope() { if (auto* Context = UActorEditorContextSubsystem::Get()) Context->PushContext(); }
+FRailwayPlainActorScope::~FRailwayPlainActorScope() { if (auto* Context = UActorEditorContextSubsystem::Get()) Context->PopContext(); }
+
 bool FRailwayLandscapeGenerator::ForceSaveFailure = false;
 bool FRailwayLandscapeGenerator::ForceFailureAfterProxies = false;
 

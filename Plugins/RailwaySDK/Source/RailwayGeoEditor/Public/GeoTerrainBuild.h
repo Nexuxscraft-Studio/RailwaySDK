@@ -46,6 +46,8 @@ struct RAILWAYGEOEDITOR_API FRailwayTerrainPlan
 	int32 TilesLeftOut = 0;
 	/** Of the unchanged tiles: an earlier run has left them out. */
 	int32 TilesLeftOutBefore = 0;
+	/** Nothing to generate, but the manifest does not know yet that the Landscapes are current. A run corrects it. */
+	bool bRefresh = false;
 	/** Upper bound; blocks at gaps may be left out or smaller. */
 	int32 Landscapes = 0, Proxies = 0;
 	int32 ExistingBlocks = 0;
@@ -70,6 +72,8 @@ struct RAILWAYGEOEDITOR_API FRailwayTerrainStatus
 	int32 Tiles = 0;        // needed by the corridor
 	int32 TilesBuilt = 0;   // all recorded blocks are in the level
 	int32 TilesNoData = 0;  // left out, because heights are missing
+	int32 TilesOld = 0;     // the Landscapes do not have the present heights
+	int32 TilesKept = 0;    // of these: older heights stay, because their data are missing or incomplete now
 	int32 Blocks = 0;       // Landscapes of the route in the level
 	FText Text;
 
@@ -91,8 +95,8 @@ struct FRailwayTerrainFile
 class RAILWAYGEOEDITOR_API FRailwayTerrainBuild
 {
 public:
-	/** Changes with every tile that is incomplete or empty. Empty if there are no gaps. */
-	static FString GapKey(const URailwayTerrainCorridorAsset& Manifest);
+	/** Changes with every tile that is incomplete or empty and with the strategy. Empty if there are no gaps. */
+	static FString GapKey(const URailwayTerrainCorridorAsset& Manifest, ERailwayLandscapeNoData Strategy);
 	/** Settings that fit the blocks which the route already has; the standard values otherwise. */
 	static FRailwayTerrainSettings SettingsFor(const URailwayRouteDefinition& Route, UWorld* World);
 	/** Rules that need only the checked corridor: gaps, layout, material, resources. The manifest may be a copy in memory. */
@@ -148,6 +152,7 @@ private:
 	/** Blocks that were not saved completely must not stay in the level. */
 	void RemoveUnsaved();
 	bool RemoveNext();
+	void RestoreManifest();
 	void FinishRollBack(const FText& Why);
 
 	EPhase Phase = EPhase::Orphans;
@@ -164,6 +169,7 @@ private:
 	TArray<FRailwayTerrainFile> Files;
 	TArray<TWeakObjectPtr<ALandscape>> NewBlocks;
 	TArray<FString> Kept;                   // could not be rolled back
+	TSet<FIntPoint> Removed;                // blocks that the rollback has deleted
 	FRailwayCorridorStats Figures;
 	FString LastReport;
 	int32 Done = 0, Total = 0;

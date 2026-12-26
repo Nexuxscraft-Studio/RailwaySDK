@@ -14,7 +14,11 @@
 #include "LandscapeStreamingProxy.h"
 #include "LandscapeSubsystem.h"
 #include "Materials/Material.h"
+#include "GeoLandscapeWriter.h"
+#include "JsonObjectConverter.h"
+#include "Misc/FileHelper.h"
 #include "RailwayEnvironment.h"
+#include "ScopedTransaction.h"
 #include "SRailwayLandscapeWindow.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 
@@ -43,7 +47,7 @@ struct FMade
 		Session->Target = RailwayWizard::GeodataTarget(Draft);
 		FData::Run(*Session);
 		if (!Test.TestTrue(TEXT("Corridor is checked"), Session->IsCurrent() && Session->Check->Manifest())) return false;
-		if (bAccept) Draft.Terrain.AcceptedGaps = FRailwayTerrainBuild::GapKey(*Session->Check->Manifest());
+		if (bAccept) Draft.Terrain.AcceptedGaps = FRailwayTerrainBuild::GapKey(*Session->Check->Manifest(), Draft.Terrain.Gaps);
 		Creation = FRailwayRouteCreation::Start(Draft, Error, &*Session->Check);
 		return Creation.IsValid();
 	}
@@ -73,6 +77,8 @@ int32 ProxyCount()
 	FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeStreamingProxy>(World()->GetWorldPartition(), [&Count](const auto*) { ++Count; return true; });
 	return Count;
 }
+
+const URailwayGeoTerrainBlockComponent* RecordOf(const ALandscape* L) { return L->FindComponentByClass<URailwayGeoTerrainBlockComponent>(); }
 
 bool RunBuild(FRailwayTerrainBuild& Build)
 {
@@ -170,10 +176,13 @@ bool FRailwayTerrainRulesTest::RunTest(const FString&)
 	S.AcceptedGaps = P.GapKey;
 	TestTrue(TEXT("Accepted"), !Plan().HasErrors() && Plan().Has(TEXT("Terrain.GapsAccepted")));
 	S.Gaps = ERailwayLandscapeNoData::ClipToValidData;
+	TestTrue(TEXT("Another strategy needs a new consent"), Plan().Has(TEXT("Terrain.Gaps")) && Plan().HasErrors());
+	S.AcceptedGaps = Plan().GapKey;
+	TestFalse(TEXT("Accepted again"), Plan().HasErrors());
 	TestTrue(TEXT("Cut tiles are generated"), Plan().TilesLeftOut == 0 && Plan().TilesToGenerate() == P.Cost.TilesFull + P.Cost.TilesPartial);
 	Source(Data, 150);
 	FData::Run(*Data.Session);
-	TestTrue(TEXT("Other gaps need a new consent"), Plan().Has(TEXT("Terrain.Gaps")) && Plan().GapKey != P.GapKey);
+	TestTrue(TEXT("Other gaps need a new consent"), Plan().Has(TEXT("Terrain.Gaps")) && Plan().GapKey != S.AcceptedGaps);
 	Data.Heights(TEXT("heights/a.tif"), 21000, 0, -20000, 1000);
 	FData::Run(*Data.Session);
 	TestTrue(TEXT("Elsewhere"), Plan().Has(TEXT("Terrain.NoHeights")) && Plan().HasErrors());
@@ -252,6 +261,17 @@ bool FRailwayTerrainCreateTest::RunTest(const FString&)
 		CheckHeights(*this, Made, [](double, double Y) { return Y >= 0; });
 		if (!UndoAll(*this, *Made.Creation) || !Same(*this, TEXT("Undo of the partial terrain"), Before, Content())) return false;
 	}
+	{ // cut Landscapes are smaller than their layout
+		FMade Made;
+		Made.Draft.bTerrain = true;
+		Made.Draft.Terrain.Gaps = ERailwayLandscapeNoData::ClipToValidData;
+		Data.Heights(TEXT("heights/a.tif"), 600, 600, 600, 600);
+		if (!Made.Make(*this, Data, true)) return false;
+		const auto S = FRailwayTerrainBuild::SettingsFor(*Made.Route(), World());
+		TestTrue(TEXT("Every Landscape was cut"), !Blocks(Made).IsEmpty() && !Blocks(Made).ContainsByPredicate([](const ALandscape* L) { return RecordOf(L)->ComponentCount.GetMax() >= 4; }));
+		TestTrue(TEXT("Layout of cut Landscapes"), S.ComponentsPerBlock == 4 && S.Gaps == ERailwayLandscapeNoData::ClipToValidData && !FRailwayTerrainBuild::Check(*Made.Route(), World(), S).Has(TEXT("Terrain.Replace")));
+		if (!UndoAll(*this, *Made.Creation) || !Same(*this, TEXT("Undo of the cut terrain"), Before, Content())) return false;
+	}
 	return true;
 }
 
@@ -298,6 +318,58 @@ bool FRailwayTerrainInterruptionTest::RunTest(const FString&)
 		}
 		if (!UndoAll(*this, *Made.Creation) || !Same(*this, Name + TEXT("Undo"), Before, Content())) return false;
 	}
+
+	// Work of the user between Stop and Undo, and a crash while a tile was saved.
+	FMade Made;
+	Made.Draft.bTerrain = true;
+	if (!TestTrue(TEXT("Start ") + Made.Error.ToString(), Made.Start(*this, Data, false))) return false;
+	while (Blocks(Made).Num() < 2)
+		if (!TestTrue(TEXT("Runs ") + Made.Error.ToString(), Made.Creation->Run(Made.Error) && !Made.Creation->IsFinished())) return false;
+	const auto OwnPlan = Made.Creation->PlanUndo();
+	const FString ManifestName = FPaths::GetCleanFilename(RailwayWizard::PackageFile(RailwayWizard::GeodataPackages(Made.Draft)[1], false));
+	const auto PlanOf = [](const TArray<FRailwayUndoItem>& Plan, const FString& Part) { return Plan.FindByPredicate([&Part](const auto& Item) { return Item.File.Contains(Part); }); };
+	TestTrue(TEXT("Everything can go after Stop"), !OwnPlan.ContainsByPredicate([](const auto& Item) { return !Item.bRemove || Item.bUnverified; }));
+	// Another Landscape, as "Generate Landscape" for a second route would make it.
+	FString Why;
+	auto& Writer = IRailwayLandscapeWriter::Get();
+	ALandscape* Foreign = Writer.Create(*World(), FVector(900000, 900000, 0), FRotator::ZeroRotator, FVector(100, 100, 100), FIntPoint(1, 1), 1, 63, nullptr, 1, Why);
+	if (!TestNotNull(TEXT("Second Landscape ") + Why, Foreign)) return false;
+	Foreign->SetActorLabel(TEXT("RailwayTerrain_") + Made.Draft.RouteId + TEXT("_B_0_0"));
+	TArray<UPackage*> ForeignFiles = {Foreign->GetPackage()};
+	for (TActorIterator<ALandscapeStreamingProxy> It(World()); It; ++It) if (It->GetLandscapeActor() == Foreign) ForeignFiles.Add(It->GetPackage());
+	TestTrue(TEXT("Save the second Landscape"), UEditorLoadingAndSavingUtils::SavePackages(ForeignFiles, false));
+	const FString ForeignName = FPaths::GetBaseFilename(Foreign->GetPackage()->GetName());
+	auto Plan = Made.Creation->PlanUndo();
+	TestTrue(TEXT("After Stop the second Landscape is not ours"), !PlanOf(Plan, ForeignName) && Plan.Num() == OwnPlan.Num() && !Plan.ContainsByPredicate([](const auto& Item) { return Item.bRemove; }));
+
+	auto Crashed = Made.Creation->State();
+	Crashed.Files.RemoveAll([](const auto& File) { return File.bTerrain; });
+	Crashed.bWorking = true;
+	Made.Creation.Reset();
+	UEditorLoadingAndSavingUtils::NewBlankMap(false);
+	FString Text;
+	FJsonObjectConverter::UStructToJsonObjectString(Crashed, Text);
+	TestTrue(TEXT("Journal of a crash"), FFileHelper::SaveStringToFile(Text, *RailwayDrafts::JournalFile(Made.Draft.Id), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+	Made.Creation = FRailwayRouteCreation::Resume(Made.Draft.Id, Made.Error);
+	if (!TestTrue(TEXT("Resume ") + Made.Error.ToString(), Made.Creation.IsValid())) return false;
+	Plan = Made.Creation->PlanUndo();
+	TestTrue(TEXT("After a crash the second Landscape is not ours either"), !PlanOf(Plan, ForeignName));
+	TestEqual(TEXT("The tiles of the crashed run are found"), Plan.Num(), OwnPlan.Num());
+	TestTrue(TEXT("They are named for the user"), Plan.ContainsByPredicate([](const auto& Item) { return Item.bUnverified && Item.Label.StartsWith(TEXT("RailwayTerrain_")); }));
+	if (!TestTrue(TEXT("Continues after the crash ") + Made.Error.ToString(), RunAll(*Made.Creation, Made.Error))) return false;
+	TestTrue(TEXT("Complete after the crash"), Status(Made).State == ERailwayTerrainState::Generated && Blocks(Made).Num() == 4 && ProxyCount() == 17);
+	Plan = Made.Creation->PlanUndo();
+	TestTrue(TEXT("Still marked, second Landscape still foreign"), !PlanOf(Plan, ForeignName) && Plan.ContainsByPredicate([](const auto& Item) { return Item.bUnverified; }));
+
+	// The user edits the corridor file after a clean end of a step: it stays.
+	auto* Edited = ManifestOf(FName(Made.Draft.RouteId));
+	Edited->Tiles[0].Diagnostics.Add(TEXT("Note of the user"));
+	Edited->MarkPackageDirty();
+	UEditorLoadingAndSavingUtils::SavePackages({Edited->GetPackage()}, false);
+	Plan = Made.Creation->PlanUndo();
+	TestTrue(TEXT("Edited corridor file stays"), PlanOf(Plan, ManifestName) && !PlanOf(Plan, ManifestName)->bRemove);
+	Made.Creation->Keep();
+	Made.Clean(*this, Before);
 	return true;
 }
 
@@ -366,8 +438,14 @@ bool FRailwayTerrainLaterTest::RunTest(const FString&)
 			TestTrue(TEXT("Generate: ") + Build->GetError().ToString(), RunBuild(*Build));
 			CheckHeights(*this, Made);
 		}
+		auto& Tile = Manifest->Tiles[0];
+		const FString Hash = Tile.ContentHash;
+		Tile.ContentHash = TEXT("newer import"); // while the window is still open
 		TestTrue(TEXT("Roll back: ") + Error.ToString(), Build->RollBack(Error));
 		RunBuild(*Build);
+		TestTrue(TEXT("The newer import stays"), Tile.ContentHash == TEXT("newer import") && Tile.Generation == ERailwayTileGeneration::NotGenerated && Tile.Blocks.IsEmpty());
+		Tile.ContentHash = Hash;
+		TestTrue(TEXT("Save the manifest"), UEditorLoadingAndSavingUtils::SavePackages({Manifest->GetPackage()}, false));
 		TestTrue(TEXT("Rolled back: ") + Build->GetError().ToString(), Build->WasRolledBack() && Blocks(Made).IsEmpty() && ProxyCount() == 0 && Status(Made).State == ERailwayTerrainState::Planned);
 		const auto After = Content(); // the manifest is written again, with the same meaning
 		for (const auto& File : Before) if (!File.Key.EndsWith(FPaths::GetCleanFilename(ManifestFile))) TestTrue(TEXT("Unchanged ") + File.Key, After.FindRef(File.Key) == File.Value);
@@ -406,17 +484,70 @@ bool FRailwayTerrainLaterTest::RunTest(const FString&)
 	TestTrue(TEXT("A further run changes nothing"), Idle && RunBuild(*Idle) && Idle->Created().IsEmpty());
 	Same(*this, TEXT("Further run"), Complete, Content());
 
+	// The manifest is older than the Landscapes, as after a crash between the two files.
+	Manifest->Tiles[0].Generation = ERailwayTileGeneration::OutOfDate;
+	UEditorLoadingAndSavingUtils::SavePackages({Manifest->GetPackage()}, false);
+	TestTrue(TEXT("Old note is found"), Status(Made).State == ERailwayTerrainState::OutOfDate && Check().bRefresh && !Check().Has(TEXT("Terrain.UpToDate")));
+	auto Note = FRailwayTerrainBuild::Start(*Route, World(), S, Error);
+	TestTrue(TEXT("Old note is corrected: ") + Error.ToString(), Note && RunBuild(*Note) && Note->Created().IsEmpty() && Status(Made).State == ERailwayTerrainState::Generated && !Check().bRefresh);
+
+	// A height layer of the user, which has to survive the replacement
+	auto& Writer = IRailwayLandscapeWriter::Get();
+	const FName Artist = FRailwayLandscapeGenerator::ArtistLayer;
+	const FIntPoint Block = RecordOf(Blocks(Made)[0])->BlockKey;
+	const auto At = [&] { ALandscape* Found = nullptr; for (ALandscape* L : Blocks(Made)) if (RecordOf(L)->BlockKey == Block) Found = L; return Found; };
+	const auto Raised = [&](ALandscape* L)
+	{
+		TArray<double> Z;
+		FString Why;
+		FRailwayLandscapeGenerator::LoadBlocks(World(), {L});
+		return Writer.Read(*L, Artist, Z, Why) && FMath::IsNearlyEqual(Z[Z.Num() / 2] - L->GetActorLocation().Z, 250., 2.);
+	};
+	{
+		ALandscape* L = At();
+		FRailwayLandscapeGenerator::LoadBlocks(World(), {L});
+		TArray<double> Heights;
+		const FIntPoint Size = Writer.Resolution(*L);
+		Heights.Init(L->GetActorLocation().Z + 250, Size.X * Size.Y);
+		FString Why;
+		TestTrue(TEXT("Own layer: ") + Why, Writer.Write(*L, Artist, Heights, Why) && FRailwayLandscapeGenerator::SaveBlocks(World(), {L}, false, Why) && Raised(L));
+	}
+
 	// Another layout needs a confirmation of its own.
 	S = FRailwayTerrainBuild::SettingsFor(*Route, World());
 	TestTrue(TEXT("Settings of the existing terrain"), S.ComponentsPerBlock == 4 && S.WorldPartitionGridSize == 2);
 	S.WorldPartitionGridSize = 1;
+	const auto Painted = Content();
 	TestTrue(TEXT("Replacing needs a consent"), Check().Has(TEXT("Terrain.Replace")) && !FRailwayTerrainBuild::Start(*Route, World(), S, Error).IsValid());
-	Same(*this, TEXT("Refused replacement"), Complete, Content());
+	Same(*this, TEXT("Refused replacement"), Painted, Content());
 	S.bReplaceBlocks = true;
+	{ // Nothing can be saved: the new Landscapes hold the only copy of the layer now.
+		FRailwayLandscapeGenerator::ForceSaveFailure = true;
+		auto Failing = FRailwayTerrainBuild::Start(*Route, World(), S, Error);
+		TestTrue(TEXT("Replacement cannot be saved"), Failing && !RunBuild(*Failing) && !Failing->GetError().IsEmpty() && !Failing->RollBack(Error));
+		FRailwayLandscapeGenerator::ForceSaveFailure = false;
+		TestTrue(TEXT("No Landscape is lost"), Blocks(Made).Num() == 4);
+		if (ALandscape* L = At(); TestNotNull(TEXT("Replaced block"), L)) TestTrue(TEXT("The layer is kept"), Raised(L));
+		TestTrue(TEXT("Not again before the level is saved"), Check().Has(TEXT("Terrain.Unsaved")) && !FRailwayTerrainBuild::Start(*Route, World(), S, Error).IsValid());
+		TestTrue(TEXT("The user saves"), UEditorLoadingAndSavingUtils::SavePackages(RailwayWizard::UnsavedLevelPackages(), true) && RailwayWizard::UnsavedLevelPackages().IsEmpty());
+		if (!Made.Reload(*this)) return false;
+		if (ALandscape* L = At(); TestNotNull(TEXT("Replaced block after opening again"), L)) TestTrue(TEXT("The layer is in the saved file"), Raised(L));
+	}
 	TestTrue(TEXT("Confirmed"), !Check().HasErrors() && Check().Has(TEXT("Terrain.Replacing")));
 	auto Replace = FRailwayTerrainBuild::Start(*Route, World(), S, Error);
 	TestTrue(TEXT("Replaced: ") + Error.ToString(), Replace && RunBuild(*Replace) && Blocks(Made).Num() == 4 && ProxyCount() == 64);
 	TestFalse(TEXT("Older Landscapes cannot come back"), Replace && Replace->RollBack(Error));
+	if (!Made.Reload(*this)) return false;
+	if (ALandscape* L = At(); TestNotNull(TEXT("Block of the layer"), L))
+	{
+		TestTrue(TEXT("The layer is in the saved level"), Raised(L));
+		FString Why;
+		TArray<double> Flat;
+		const FIntPoint Size = Writer.Resolution(*L);
+		Flat.Init(L->GetActorLocation().Z, Size.X * Size.Y);
+		TestTrue(TEXT("Layer is flat again: ") + Why, Writer.Write(*L, Artist, Flat, Why) && FRailwayLandscapeGenerator::SaveBlocks(World(), {L}, false, Why));
+	}
+	S = FRailwayTerrainBuild::SettingsFor(*Route, World());
 	CheckHeights(*this, Made);
 
 	// Orphans
@@ -473,7 +604,7 @@ bool FRailwayEnvironmentTest::RunTest(const FString&)
 	TestTrue(TEXT("Save the sun"), UEditorLoadingAndSavingUtils::SavePackages(RailwayWizard::UnsavedLevelPackages(), true));
 	const auto WithSun = Content();
 	TestTrue(TEXT("Add the rest: ") + Error.ToString(), RailwayEnvironment::Create(World(), Packages, Error));
-	const auto Complete = Content();
+	auto Complete = Content();
 	for (const auto& File : WithSun) TestTrue(TEXT("Not changed: ") + File.Key, Complete.FindRef(File.Key) == File.Value);
 	const auto State = RailwayEnvironment::Inspect(World());
 	TestTrue(TEXT("One sun, the one of the user"), State.Present[0] == TArray<FString>{TEXT("My sun")} && State.Missing().IsEmpty() && Sun->GetComponent()->Intensity == 3.25f);
@@ -486,6 +617,22 @@ bool FRailwayEnvironmentTest::RunTest(const FString&)
 			TestTrue(TEXT("Normal, always loaded engine actor: ") + It->GetActorLabel(), It->GetClass()->GetOutermost()->GetName() == TEXT("/Script/Engine") && !It->GetIsSpatiallyLoaded());
 		}
 	TestEqual(TEXT("Folder"), Added, 4);
+	{ // as from the menu
+		UEditorLoadingAndSavingUtils::SavePackages(RailwayWizard::UnsavedLevelPackages(), true);
+		AActor* Fog = nullptr;
+		for (TActorIterator<AExponentialHeightFog> It(World()); It; ++It) Fog = *It;
+		UPackage* File = Fog->GetPackage();
+		World()->EditorDestroyActor(Fog, false);
+		UEditorLoadingAndSavingUtils::SavePackages({File}, false);
+		{
+			const FScopedTransaction Transaction(INVTEXT("Add Light and Sky"));
+			TestTrue(TEXT("Fog again"), RailwayEnvironment::Create(World(), Packages, Error) && RailwayEnvironment::Inspect(World()).Missing().IsEmpty());
+		}
+		TestTrue(TEXT("Ctrl+Z"), GEditor->UndoTransaction() && RailwayEnvironment::Inspect(World()).Missing() == TArray<EPart>{EPart::Fog});
+		TestTrue(TEXT("Ctrl+Y"), GEditor->RedoTransaction() && RailwayEnvironment::Inspect(World()).Missing().IsEmpty());
+		UEditorLoadingAndSavingUtils::SavePackages(RailwayWizard::UnsavedLevelPackages(), true);
+		Complete = Content();
+	}
 	TestTrue(TEXT("Again: ") + Error.ToString(), RailwayEnvironment::Create(World(), Packages, Error) && Packages.IsEmpty());
 	Same(*this, TEXT("Nothing twice"), Complete, Content());
 
@@ -670,7 +817,12 @@ bool TerrainTour(FAutomationTestBase& Test, const TSharedRef<FTerrainTour>& Run)
 			}
 		T->TestTrue(TEXT("Heights of the saved level"), Hits > 100);
 	});
-	Step([User] { User.Shot(TEXT("50_Reopened"), true); static_cast<const FRailwayEditorExtensions&>(IRailwayEditorExtensions::Get()).FindTool(TEXT("Railway.GenerateLandscape"))->Execute(); }, 1.f);
+	Step([User]
+	{
+		User.Shot(TEXT("50_Reopened"), true);
+		FGlobalTabmanager::Get()->TryInvokeTab(FName("WorldBrowserPartitionEditor"));
+	}, 2.f);
+	Step([User] { User.Shot(TEXT("56_WorldPartition"), true); static_cast<const FRailwayEditorExtensions&>(IRailwayEditorExtensions::Get()).FindTool(TEXT("Railway.GenerateLandscape"))->Execute(); }, 1.f);
 	Step([T, Later]
 	{
 		const auto Window = SRailwayLandscapeWindow::Current();

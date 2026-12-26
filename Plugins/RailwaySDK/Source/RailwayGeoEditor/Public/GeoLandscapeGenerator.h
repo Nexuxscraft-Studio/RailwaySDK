@@ -217,3 +217,12 @@ public:
 };
 
 RAILWAYGEOEDITOR_API void OpenRailwayLandscapeWindow();
+
+/** New actors inside of this scope do not get the data layer or folder that is current in the editor. */
+struct RAILWAYGEOEDITOR_API FRailwayPlainActorScope
+{
+	FRailwayPlainActorScope();
+	~FRailwayPlainActorScope();
+	FRailwayPlainActorScope(const FRailwayPlainActorScope&) = delete;
+	FRailwayPlainActorScope& operator=(const FRailwayPlainActorScope&) = delete;
+};

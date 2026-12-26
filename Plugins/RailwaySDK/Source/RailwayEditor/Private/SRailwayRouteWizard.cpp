@@ -276,9 +276,9 @@ TSharedRef<SWidget> SRailwayRouteWizard::UndoView()
 			Box->AddSlot().AutoHeight().Padding(12, 2)[Paragraph(FText::Format(bRemove ? LOCTEXT("UndoTerrain", "The generated terrain of the level: {0} files{1}") : LOCTEXT("UndoTerrainStays", "The generated terrain of the level: {0} files  ({2})"), Algo::CountIf(Plan, IsTerrain),
 				Plan.ContainsByPredicate([&](const auto& Item) { return IsTerrain(Item) && Item.bUnverified; }) ? LOCTEXT("UndoTerrainUnverified", ", some made by the interrupted step, please check") : FText(), First->Reason), true)];
 		for (const auto& Item : Plan)
-			if (Item.bRemove == bRemove && !Item.bTerrain)
+			if (Item.bRemove == bRemove && (!Item.bTerrain || (bRemove && Item.bUnverified)))
 				Box->AddSlot().AutoHeight().Padding(12, 2)[Paragraph(bRemove && !Item.bUnverified ? FText::FromString(TEXT("/Game/") + Item.File)
-					: FText::Format(LOCTEXT("UndoLine", "/Game/{0}  ({1})"), FText::FromString(Item.File), bRemove ? LOCTEXT("Unverified", "made by the interrupted step, please check") : Item.Reason), true)];
+					: FText::Format(LOCTEXT("UndoLine", "/Game/{0}  ({1})"), FText::FromString(Item.Label.IsEmpty() ? Item.File : Item.File + TEXT("  ") + Item.Label), bRemove ? LOCTEXT("Unverified", "made by the interrupted step, please check") : Item.Reason), true)];
 	};
 	List(true, LOCTEXT("UndoRemove", "These files are deleted. This cannot be undone:"));
 	List(false, LOCTEXT("UndoKeep", "These files stay:"));
@@ -337,7 +337,7 @@ TSharedRef<SWidget> SRailwayRouteWizard::DoneView()
 		Lines.Add(LOCTEXT("DoneLoaded", "The level loads terrain in parts. Around the origin it is loaded now; load other parts in Window > World Partition."));
 		Section(LOCTEXT("DoneTerrain", "Terrain"), Lines);
 	}
-	if (Inputs.bEnvironment) Section(LOCTEXT("DoneEnvironment", "Light and sky"), RailwayEnvironment::Inspect(World).Describe());
+	if (Inputs.bEnvironment) Section(LOCTEXT("DoneEnvironment", "Light and sky"), Creation && !Creation->EnvironmentReport().IsEmpty() ? Creation->EnvironmentReport() : RailwayEnvironment::Inspect(World).DescribePresent());
 	TArray<FText> Missing;
 	if (!bTerrain) Missing.Add(Inputs.Geodata.Elevation.IsEmpty() || !Inputs.Geodata.Reference.IsSet() ? LOCTEXT("MissingHeights", "Terrain: it needs a reference line and elevation data. Add them with Tools > Railway > Import Geodata.")
 		: LOCTEXT("MissingTerrain", "Terrain: generate it with Tools > Railway > Generate Landscape. Line, width and files are already set there."));

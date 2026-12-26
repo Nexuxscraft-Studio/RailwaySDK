@@ -140,12 +140,12 @@ TArray<FText> FRailwayTerrainPlan::Describe(const FRailwayTerrainSettings& Setti
 
 FString FRailwayTerrainBuild::HashOf(const FString& Package) { return LexToString(FMD5Hash::HashFile(*FileOf(Package))); }
 
-FString FRailwayTerrainBuild::GapKey(const URailwayTerrainCorridorAsset& Manifest)
+FString FRailwayTerrainBuild::GapKey(const URailwayTerrainCorridorAsset& Manifest, ERailwayLandscapeNoData Strategy)
 {
 	FString Text;
 	for (const auto& Tile : Manifest.Tiles)
-		if (Tile.Coverage != ERailwayTileCoverage::Full) Text += FString::Printf(TEXT("%s|%d|%lld;"), *Tile.TileId, int32(Tile.Coverage), Tile.MissingSamples);
-	return Text.IsEmpty() ? Text : FMD5::HashAnsiString(*Text);
+		if (Tile.Coverage != ERailwayTileCoverage::Full) Text += FString::Printf(TEXT("%s|%d|%lld|%s;"), *Tile.TileId, int32(Tile.Coverage), Tile.MissingSamples, *Tile.ContentHash);
+	return Text.IsEmpty() ? Text : FMD5::HashAnsiString(*(Text + FString::FromInt(int32(Strategy))));
 }
 
 FRailwayTerrainSettings FRailwayTerrainBuild::SettingsFor(const URailwayRouteDefinition& Route, UWorld* World)
@@ -170,13 +170,29 @@ FRailwayTerrainSettings FRailwayTerrainBuild::SettingsFor(const URailwayRouteDef
 	Out.SectionsPerComponent = First->SectionsPerComponent;
 	Out.WorldPartitionGridSize = First->WorldPartitionGridSize;
 	Out.RuntimeGrid = First->RuntimeGrid;
-	Out.ComponentsPerBlock = 1;
+	int32 Largest = 1;
 	for (const ALandscape* L : Blocks)
 	{
 		const auto* R = RecordOf(L);
-		Out.ComponentsPerBlock = FMath::Max(Out.ComponentsPerBlock, R->ComponentCount.GetMax());
+		Largest = FMath::Max(Largest, R->ComponentCount.GetMax());
 		if (R->NoDataPolicy == TEXT("ClipToValidData")) Out.Gaps = ERailwayLandscapeNoData::ClipToValidData;
 	}
+	// Cut Landscapes are smaller than their layout. Their number on the block lattice tells the size.
+	const auto Fits = [&](int32 Size)
+	{
+		return Size >= Largest && Algo::AllOf(Blocks, [Size](const ALandscape* L)
+		{
+			const auto* R = RecordOf(L);
+			const double Metres = double(R->QuadsPerSection) * R->SectionsPerComponent * R->CellSizeMeters * Size;
+			const FVector2D Middle = (R->MinRouteMeters + FVector2D(.5 * Metres / Size)) / Metres; // inside of the first component
+			return FMath::FloorToInt32(Middle.X) == R->BlockKey.X && FMath::FloorToInt32(Middle.Y) == R->BlockKey.Y;
+		});
+	};
+	const int32 Saved = Out.ComponentsPerBlock;
+	Out.ComponentsPerBlock = Largest;
+	if (Out.Gaps == ERailwayLandscapeNoData::ClipToValidData)
+		for (const int32 Size : {Saved, 4, 2, 1})
+			if (Fits(Size)) { Out.ComponentsPerBlock = Size; break; }
 	return Out;
 }
 
@@ -192,7 +208,7 @@ FRailwayTerrainPlan FRailwayTerrainBuild::CheckCorridor(const URailwayTerrainCor
 		case ERailwayTileCoverage::Missing: ++P.Cost.TilesMissing; P.MissingTiles.Add(Tile.TileId); break;
 		default: ++P.Cost.TilesUnknown; break;
 		}
-	P.GapKey = GapKey(M);
+	P.GapKey = GapKey(M, S.Gaps);
 	P.Cost.TilesToGenerate = P.Cost.TilesFull + P.Cost.TilesPartial;
 	const auto Options = S.Options(P.HasGaps());
 	FString Why;
@@ -298,7 +314,12 @@ FRailwayTerrainPlan FRailwayTerrainBuild::Check(const URailwayRouteDefinition& R
 	P.Proxies = P.Landscapes * FMath::Square(FMath::DivideAndRoundUp(S.ComponentsPerBlock, FMath::Max(1, S.WorldPartitionGridSize)));
 	P.DiskNeeded = New * DiskPerTile;
 	P.MemoryNeeded = Tiles ? MemoryPerTile + Tiles * MemoryKeptPerTile : 0;
-	if (!P.HasErrors() && Cost.TilesToGenerate == 0) Add(Info, TEXT("Terrain.UpToDate"), NAME_None, LOCTEXT("UpToDate", "The terrain is up to date. Nothing has to be generated."), {});
+	P.bRefresh = Cost.TilesToGenerate == 0 && M.Tiles.ContainsByPredicate([](const auto& T)
+	{
+		return T.Coverage != ERailwayTileCoverage::Missing && T.Generation != ERailwayTileGeneration::Generated && T.Generation != ERailwayTileGeneration::Skipped;
+	});
+	if (P.bRefresh) Add(Info, TEXT("Terrain.Refresh"), NAME_None, LOCTEXT("RefreshWhat", "All Landscapes have the present heights, but the corridor file does not know it yet."), LOCTEXT("RefreshFix", "Generate corrects the file. No Landscape is changed."));
+	else if (!P.HasErrors() && Cost.TilesToGenerate == 0) Add(Info, TEXT("Terrain.UpToDate"), NAME_None, LOCTEXT("UpToDate", "The terrain is up to date. Nothing has to be generated."), {});
 	if (!Cost.UpdatedTiles.IsEmpty())
 		Add(Info, TEXT("Terrain.Update"), NAME_None, FText::Format(LOCTEXT("UpdateWhat", "{0} existing {0}|plural(one=tile is,other=tiles are) generated again: {1}. Finished tiles without changes are not touched."), Cost.UpdatedTiles.Num(), FText::FromString(FString::Join(Cost.UpdatedTiles, TEXT(", ")))),
 			LOCTEXT("UpdateFix", "Your own height layers and painted layers stay. The earlier heights of these tiles cannot be restored by a rollback."));
@@ -357,12 +378,15 @@ FRailwayTerrainStatus FRailwayTerrainStatus::Of(const URailwayRouteDefinition& R
 		S.TilesNoData += Tile.Coverage == ERailwayTileCoverage::Missing || Tile.Generation == ERailwayTileGeneration::Skipped;
 		Failed += Tile.Generation == ERailwayTileGeneration::Failed;
 		Old += Tile.Generation == ERailwayTileGeneration::OutOfDate;
+		S.TilesKept += Tile.Generation == ERailwayTileGeneration::OutOfDate && Tile.Coverage != ERailwayTileCoverage::Full;
 		Lost += Tile.Generation == ERailwayTileGeneration::Generated && !bBuilt;
 	}
+	S.TilesOld = Old;
 	FText Why;
 	if (!Geo || !FRailwayTerrainCorridorService::IsCurrent(M, *Geo)) return Finish(ERailwayTerrainState::OutOfDate, S.Blocks ? FText::Format(LOCTEXT("StatusOld", "out of date: the geodata changed after its last check, {0}"), Landscapes) : LOCTEXT("StatusOldEmpty", "the geodata changed after its last check"));
 	if (!FRailwayGeodataImport::IsConsistent(Route, M, Why)) return Finish(ERailwayTerrainState::OutOfDate, LOCTEXT("StatusInconsistent", "inconsistent: terrain settings and elevation data differ"));
 	if (Failed) return Finish(ERailwayTerrainState::Error, FText::Format(LOCTEXT("StatusFailed", "error: {0} of {1} tiles failed"), Failed, S.Tiles));
+	if (Old && Old == S.TilesKept) return Finish(ERailwayTerrainState::OutOfDate, FText::Format(LOCTEXT("StatusKept", "out of date: {0} of {1} tiles have Landscapes, but no complete elevation data any more"), Old, S.Tiles));
 	if (Old) return Finish(ERailwayTerrainState::OutOfDate, FText::Format(LOCTEXT("StatusTilesOld", "out of date: {0} of {1} tiles have newer elevation data"), Old, S.Tiles));
 	if (Lost) return Finish(ERailwayTerrainState::OutOfDate, FText::Format(LOCTEXT("StatusLost", "inconsistent: the Landscapes of {0} tiles are missing in the level"), Lost));
 	if (S.TilesBuilt && S.TilesBuilt == S.Tiles) return Finish(ERailwayTerrainState::Generated, FText::Format(LOCTEXT("StatusDone", "generated: {0} {0}|plural(one=tile,other=tiles), {1}"), S.Tiles, Landscapes));
@@ -406,6 +430,17 @@ bool FRailwayTerrainBuild::Step()
 {
 	if (Phase == EPhase::Done) return false;
 	UWorld* Level = World.Get();
+	if (Phase == EPhase::RollBack)
+	{
+		if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress()) return true; // goes on when the game has ended
+		if (!Level || Level != GEditor->GetEditorWorldContext().World())
+		{
+			Kept.Add(LOCTEXT("RollBackRest", "the rest of the new terrain, because another level was opened").ToString());
+			RestoreManifest();
+			FinishRollBack(FText::Format(LOCTEXT("RollBackPartly", "Not everything could be removed: {0}"), FText::FromString(FString::Join(Kept, TEXT(", ")))));
+			return false;
+		}
+	}
 	if (!Level || Level != GEditor->GetEditorWorldContext().World())
 	{
 		Finish(LOCTEXT("LevelClosed", "Another level was opened. Finished tiles are saved."));
@@ -422,7 +457,7 @@ bool FRailwayTerrainBuild::Step()
 	{
 		FString Why;
 		if (!FRailwayLandscapeGenerator::RemoveOrphans(Level, Orphans, Why)) { Finish(FText::FromString(Why)); return false; }
-		Phase = Total ? EPhase::Tiles : EPhase::Verify;
+		Phase = Total || Before.bRefresh ? EPhase::Tiles : EPhase::Verify;
 		return true;
 	}
 	case EPhase::Tiles: return Generate();
@@ -442,12 +477,17 @@ bool FRailwayTerrainBuild::Generate()
 	FRailwayCorridorRequest Q;
 	FText Why;
 	if (!FRailwayGeodataImport::MakeCorridorRequest(*Route, World.Get(), Q, Why)) return Stop(Why);
-	if (GapKey(*Q.Manifest.Get()) != Before.GapKey) return Stop(LOCTEXT("CorridorChanged", "The corridor was changed during the generation. Finished tiles are saved; look at the new coverage and generate again."));
+	if (GapKey(*Q.Manifest.Get(), Settings.Gaps) != Before.GapKey) return Stop(LOCTEXT("CorridorChanged", "The corridor was changed during the generation. Finished tiles are saved; look at the new coverage and generate again."));
 	Q.Options = Settings.Options(Before.HasGaps());
 	if (Fault && Fault(TEXT("Tile"), Done)) return Stop(LOCTEXT("TestFault", "Test fault"));
 
 	FRailwayCorridorStats One;
-	const bool bOk = FRailwayTerrainCorridorService::Generate(Q, World.Get(), {}, LastReport, &One);
+	const int32 GoneBefore = (int32)Algo::CountIf(OldBlocks, [](const auto& Old) { return !Old.IsValid(); });
+	bool bOk = false;
+	{
+		const FRailwayPlainActorScope Plain; // no data layer that happens to be chosen in the editor
+		bOk = FRailwayTerrainCorridorService::Generate(Q, World.Get(), {}, LastReport, &One);
+	}
 	Figures.GenerateSeconds += One.GenerateSeconds;
 	Figures.SaveSeconds += One.SaveSeconds;
 	Figures.TilesGenerated += One.TilesGenerated;
@@ -455,7 +495,13 @@ bool FRailwayTerrainBuild::Generate()
 	Figures.MaxLoadedBlocks = FMath::Max(Figures.MaxLoadedBlocks, One.MaxLoadedBlocks);
 	Figures.MaxPhysicalBytes = FMath::Max(Figures.MaxPhysicalBytes, One.MaxPhysicalBytes);
 	Figures.RetainedPhysicalBytes = One.RetainedPhysicalBytes;
-	for (const auto& Old : OldBlocks) bReplaced |= !Old.IsValid();
+	const int32 Gone = (int32)Algo::CountIf(OldBlocks, [](const auto& Old) { return !Old.IsValid(); });
+	bReplaced |= Gone > 0;
+	if (!bOk && Gone > GoneBefore)
+	{
+		// The new Landscapes hold the only copy of the user's height layers now.
+		return Stop(FText::Format(LOCTEXT("ReplacedUnsaved", "{0}\nExisting Landscapes were replaced, but not everything could be saved. The new ones contain your height layers and stay in the open level. Do not discard them: solve the cause, save the level with Save All, then generate again."), FText::FromString(LastReport.TrimStartAndEnd())));
+	}
 	if (!bOk)
 	{
 		RemoveUnsaved();
@@ -473,7 +519,8 @@ bool FRailwayTerrainBuild::Verify()
 	const auto Status = FRailwayTerrainStatus::Of(*Route, World.Get());
 	const bool bFiles = Algo::AllOf(Files, [](const auto& File) { return FPackageName::DoesPackageExist(File.Package); });
 	const bool bSaved = UnsavedLevel().IsEmpty();
-	const bool bState = Status.State == ERailwayTerrainState::Generated || (Status.State == ERailwayTerrainState::Partial && Before.HasGaps());
+	const bool bState = Status.State == ERailwayTerrainState::Generated || (Before.HasGaps() && (Status.State == ERailwayTerrainState::Partial
+		|| (Status.State == ERailwayTerrainState::OutOfDate && Status.TilesOld && Status.TilesOld == Status.TilesKept))); // older heights stay where the data are gone
 	if (!bFiles) Finish(LOCTEXT("VerifyFiles", "Not all files of the terrain were found after saving."));
 	else if (!bState) Finish(FText::Format(LOCTEXT("VerifyState", "The generation ended, but the terrain is not complete: {0}."), Status.Text));
 	else if (!bSaved) Finish(LOCTEXT("VerifySaved", "The terrain is generated, but the level has unsaved changes. Save it before you close the editor."));
@@ -590,6 +637,7 @@ bool FRailwayTerrainBuild::RollBack(FText& Why)
 {
 	if (!CanRollBack(Why)) return false;
 	Phase = EPhase::RollBack;
+	Kept.Reset();
 	Done = 0;
 	Total = NewBlocks.Num();
 	return true;
@@ -610,9 +658,14 @@ bool FRailwayTerrainBuild::RemoveNext()
 			return File && File->Hash == HashOf(Package) && !(Loaded && Loaded->IsDirty());
 		});
 		const FString Name = L->GetActorNameOrLabel();
+		const FIntPoint Key = RecordOf(L)->BlockKey;
 		FString Error;
 		if (!bUntouched || !FRailwayLandscapeGenerator::RemoveBlocks(World.Get(), {L}, Error)) Kept.Add(Error.IsEmpty() ? Name : Name + TEXT(": ") + Error);
-		else Files.RemoveAll([&Packages](const auto& File) { return Packages.Contains(File.Package); });
+		else
+		{
+			Files.RemoveAll([&Packages](const auto& File) { return Packages.Contains(File.Package); });
+			Removed.Add(Key);
+		}
 		return true;
 	}
 	FString Error;
@@ -623,27 +676,37 @@ bool FRailwayTerrainBuild::RemoveNext()
 		if (!FRailwayLandscapeGenerator::RemoveEmptyFolder(World.Get(), Path, Error)) Kept.Add(Path.ToString() + TEXT(": ") + Error);
 		else if (!FPackageName::DoesPackageExist(Package)) Files.RemoveAll([&Package](const auto& File) { return File.Package == Package; });
 	}
-	if (auto* Manifest = Before.Request.Manifest.Get())
-	{
-		// Tiles that were updated in place keep their new state; all others are as before the run.
-		TSet<FIntPoint> Present;
-		for (const ALandscape* L : FRailwayLandscapeGenerator::FindBlocks(World.Get(), Route->DefinitionId)) Present.Add(RecordOf(L)->BlockKey);
-		for (auto& Tile : Manifest->Tiles)
-		{
-			const auto* Old = OldManifest->Tiles.FindByPredicate([&Tile](const auto& T) { return T.TileId == Tile.TileId; });
-			if (Old && !Before.Cost.UpdatedTiles.Contains(Tile.TileId) && !Tile.Blocks.ContainsByPredicate([&Present](const FIntPoint Key) { return Present.Contains(Key); })) Tile = *Old;
-		}
-		if (Present.IsEmpty())
-		{
-			Manifest->bHasSeamZ = OldManifest->bHasSeamZ;
-			Manifest->SeamLocationZMeters = OldManifest->SeamLocationZMeters;
-			Manifest->SeamScaleZ = OldManifest->SeamScaleZ;
-		}
-		Manifest->MarkPackageDirty();
-		if (!FRailwayTerrainCorridorService::SaveManifest(*Manifest, Error)) Kept.Add(Error);
-	}
+	RestoreManifest();
 	FinishRollBack(Kept.IsEmpty() ? FText() : FText::Format(LOCTEXT("RollBackPartly", "Not everything could be removed: {0}"), FText::FromString(FString::Join(Kept, TEXT(", ")))));
 	return false;
+}
+
+/** Only what the run has noted about blocks that are gone. Coverage and sources may come from a newer import. */
+void FRailwayTerrainBuild::RestoreManifest()
+{
+	auto* Manifest = Before.Request.Manifest.Get();
+	if (!Manifest) return;
+	bool bAny = false;
+	for (auto& Tile : Manifest->Tiles)
+	{
+		const auto* Old = OldManifest->Tiles.FindByPredicate([&Tile](const auto& T) { return T.TileId == Tile.TileId; });
+		const bool bGone = Algo::AllOf(Tile.Blocks, [this](const FIntPoint Key) { return Removed.Contains(Key); });
+		bAny |= !bGone;
+		if (!Old || Before.Cost.UpdatedTiles.Contains(Tile.TileId) || !bGone) continue; // tiles that were updated in place keep their new state
+		const bool bSame = Old->ContentHash == Tile.ContentHash;
+		Tile.Generation = bSame ? Old->Generation : ERailwayTileGeneration::NotGenerated;
+		Tile.SkippedHash = bSame ? Old->SkippedHash : FString();
+		Tile.Blocks = Old->Blocks;
+		if (bSame) Tile.Diagnostics = Old->Diagnostics;
+	}
+	if (!bAny)
+	{
+		Manifest->bHasSeamZ = OldManifest->bHasSeamZ;
+		Manifest->SeamLocationZMeters = OldManifest->SeamLocationZMeters;
+		Manifest->SeamScaleZ = OldManifest->SeamScaleZ;
+	}
+	Manifest->MarkPackageDirty();
+	if (FString Error; !FRailwayTerrainCorridorService::SaveManifest(*Manifest, Error)) Kept.Add(Error);
 }
 
 void FRailwayTerrainBuild::FinishRollBack(const FText& Why)

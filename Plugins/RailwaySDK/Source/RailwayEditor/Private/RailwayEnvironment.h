@@ -16,11 +16,15 @@ struct FRailwayEnvironmentState
 	TArray<FString> Systems;
 	/** The cloud material of the engine is installed. */
 	bool bCloudMaterial = true;
+	/** Objects that are not loaded and could contain light which their class does not show. */
+	int32 Unsure = 0;
 
 	bool Has(ERailwayEnvironmentPart Part) const { return !Present[int32(Part)].IsEmpty(); }
 	/** What Create would add. */
 	TArray<ERailwayEnvironmentPart> Missing() const;
 	TArray<FText> Describe() const;
+	/** What the level has, without a plan. */
+	TArray<FText> DescribePresent() const;
 };
 
 /**
@@ -32,6 +36,8 @@ namespace RailwayEnvironment
 	inline const FName Folder = TEXT("Environment");
 
 	FText PartName(ERailwayEnvironmentPart Part);
+	/** Name of the actor that Create makes. */
+	const TCHAR* Label(ERailwayEnvironmentPart Part);
 	/** Looks at all actors, also at those that are not loaded. */
 	FRailwayEnvironmentState Inspect(UWorld* World);
 	/** The same for a level that need not be open. Reads only the asset registry. */

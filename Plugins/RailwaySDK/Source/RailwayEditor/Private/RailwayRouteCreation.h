@@ -41,6 +41,7 @@ struct FRailwayCreationJournal
 	UPROPERTY() TArray<FString> NewFolders; // did not exist before; relative, parents first
 	UPROPERTY() TArray<FString> FolderBefore; // files in the target folder before the level was created
 	UPROPERTY() TArray<FString> ActorsBefore; // actor and folder files of the level before Terrain or Environment was started
+	UPROPERTY() bool bWorking = false; // while files of the level are written that are not in Files yet; stays set only after a crash
 	UPROPERTY() TArray<FString> GeodataFiles; // SHA-256 of the files that the user has seen in the check
 };
 
@@ -52,6 +53,7 @@ struct FRailwayUndoItem
 	bool bTerrain = false; // as in FRailwayCreatedFile; the user is asked a second time
 	FString Hash; // content that the user confirms
 	FText Reason; // why it stays
+	FString Label; // name in the Outliner, for files that the user has to check
 	bool operator==(const FRailwayUndoItem& Other) const { return File == Other.File && bRemove == Other.bRemove && bUnverified == Other.bUnverified && Hash == Other.Hash; }
 };
 
@@ -92,6 +94,8 @@ public:
 	const FRailwayCreationJournal& State() const { return Journal; }
 	/** Result of the terrain step in this session. */
 	const TArray<FText>& TerrainReport() const { return TerrainLines; }
+	/** What the environment step has added in this session. */
+	const TArray<FText>& EnvironmentReport() const { return EnvironmentLines; }
 	URailwayRouteDefinition* LoadRoute() const;
 
 	/** Test hook: return true to stop at this point, before or after the work of the step. */
@@ -107,12 +111,14 @@ private:
 	/** One unit of work. bMore: the step is not finished yet. */
 	bool ImportGeodata(bool& bMore, FText& Error);
 	/** One unit of work, as ImportGeodata. */
-	bool GenerateTerrain(bool bInterrupted, bool& bMore, FText& Error);
+	bool GenerateTerrain(bool& bMore, FText& Error);
 	bool NoteTerrain(FText& Error);
 	bool AddEnvironment(FText& Error);
 	bool Verify(FText& Error) const;
-	/** Files that an interrupted Terrain or Environment step may have left. */
-	TArray<FString> UnnotedActors() const;
+	/** Files that a crash in the step Terrain or Environment has left, with their names in the Outliner. Never files of other routes. */
+	TMap<FString, FString> UnnotedActors() const;
+	/** Before a unit of work that writes files of the level; notes what a crash has left. */
+	bool BeginWork(FText& Error);
 	FString ManifestFile() const;
 	/** Files that belong to this creation now: noted ones and those of a step that was interrupted. */
 	TArray<FString> AssetFiles() const;
@@ -129,6 +135,6 @@ private:
 	};
 	TUniquePtr<FGeodataJob> Job; // only while the step runs
 	TUniquePtr<FRailwayTerrainBuild> Build; // the same
-	TArray<FText> TerrainLines;
+	TArray<FText> TerrainLines, EnvironmentLines;
 	TSharedPtr<FRailwayGeodataCheck> Seen; // results of the wizard
 };

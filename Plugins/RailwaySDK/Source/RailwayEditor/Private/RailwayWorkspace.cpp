@@ -1,4 +1,5 @@
 #include "RailwayWorkspace.h"
+#include "ScopedTransaction.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
@@ -113,6 +114,11 @@ void RailwayWorkspace::GenerateLandscape() { SRailwayLandscapeWindow::Open(); }
 
 void RailwayWorkspace::AddEnvironment()
 {
+	if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress())
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("LightPlaying", "Stop Play In Editor first."));
+		return;
+	}
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	const auto Before = RailwayEnvironment::Inspect(World);
 	const FText Lines = FText::Join(INVTEXT("\n\n"), Before.Describe());
@@ -120,7 +126,10 @@ void RailwayWorkspace::AddEnvironment()
 	if (FMessageDialog::Open(EAppMsgType::OkCancel, FText::Format(LOCTEXT("AddLight", "{0}\n\nThe new actors are saved in the folder 'Environment' of the level. They are normal Unreal actors that you can change or delete."), Lines)) != EAppReturnType::Ok) return;
 	TArray<FString> Packages;
 	FText Error;
-	if (!RailwayEnvironment::Create(World, Packages, Error)) FMessageDialog::Open(EAppMsgType::Ok, Error);
+	FScopedTransaction Transaction(LOCTEXT("AddLightUndo", "Add Light and Sky"));
+	if (RailwayEnvironment::Create(World, Packages, Error)) return;
+	Transaction.Cancel();
+	FMessageDialog::Open(EAppMsgType::Ok, Error);
 }
 
 bool RailwayWorkspace::ShowTerrain(FName RouteId, const FVector& Place)

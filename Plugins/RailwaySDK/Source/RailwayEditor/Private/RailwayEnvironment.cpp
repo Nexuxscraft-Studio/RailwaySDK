@@ -45,7 +45,7 @@ UClass* ComponentClass(EPart Part)
 bool IsSystemName(FString Name)
 {
 	Name.ReplaceInline(TEXT("Skyscraper"), TEXT(""));
-	return Name.Contains(TEXT("Sky")) || Name.Contains(TEXT("Weather")) || Name.Contains(TEXT("TimeOfDay")) || Name.Contains(TEXT("DayNight"));
+	return Name.Contains(TEXT("Sky"), ESearchCase::CaseSensitive) || Name.Contains(TEXT("Weather")) || Name.Contains(TEXT("TimeOfDay")) || Name.Contains(TEXT("DayNight"));
 }
 
 /** Actor may be null if it is not loaded; then the components of its class count. */
@@ -55,7 +55,7 @@ void Note(FRailwayEnvironmentState& State, const FTopLevelAssetPath& ClassPath, 
 	const UClass* Class = Actor ? Actor->GetClass() : FindObject<UClass>(ClassPath);
 	const bool bNamed = !bEngine && IsSystemName(ClassPath.GetAssetName().ToString());
 	if (!Class && !bNamed) Class = LoadObject<UClass>(nullptr, *ClassPath.ToString(), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	bool bSky = bNamed;
+	bool bSky = bNamed, bAny = false;
 	for (int32 I = 0; I < PartCount; ++I)
 	{
 		bool bHas = Actor && Actor->FindComponentByClass(ComponentClass(EPart(I)));
@@ -66,10 +66,13 @@ void Note(FRailwayEnvironmentState& State, const FTopLevelAssetPath& ClassPath, 
 			bHas = !Components.IsEmpty();
 		}
 		if (!bHas) continue;
+		bAny = true;
 		State.Present[I].AddUnique(Label);
 		bSky |= !bEngine && EPart(I) != EPart::Sun && EPart(I) != EPart::Fog;
 	}
 	if (bSky && !bEngine) State.Systems.AddUnique(Label);
+	const FString Path = ClassPath.ToString();
+	State.Unsure += !Actor && !bAny && !bSky && (!Path.StartsWith(TEXT("/Script/")) || Path == TEXT("/Script/Engine.Actor") || Path.Contains(TEXT("LevelInstance")));
 }
 
 FString CloudMaterial() { return GetDefault<UVolumetricCloudComponent>()->Material.GetLongPackageName(); }
@@ -102,7 +105,6 @@ void Configure(EPart Part, AActor& Actor)
 		auto* Light = CastChecked<UDirectionalLightComponent>(Actor.FindComponentByClass<UDirectionalLightComponent>());
 		Light->SetMobility(EComponentMobility::Movable);
 		Light->SetAtmosphereSunLight(true);
-		Actor.SetActorLabel(TEXT("Sun"));
 		break;
 	}
 	case EPart::SkyLight:
@@ -110,17 +112,27 @@ void Configure(EPart Part, AActor& Actor)
 		auto* Light = CastChecked<USkyLightComponent>(Actor.FindComponentByClass<USkyLightComponent>());
 		Light->SetMobility(EComponentMobility::Movable);
 		Light->SetRealTimeCaptureEnabled(true); // follows the sun without a build
-		Actor.SetActorLabel(TEXT("SkyLight"));
 		break;
 	}
 	case EPart::Fog:
 		CastChecked<UExponentialHeightFogComponent>(Actor.FindComponentByClass<UExponentialHeightFogComponent>())->SetFogDensity(0.005f); // light haze, a quarter of the engine's value
-		Actor.SetActorLabel(TEXT("HeightFog"));
 		break;
-	case EPart::Atmosphere: Actor.SetActorLabel(TEXT("SkyAtmosphere")); break;
-	default: Actor.SetActorLabel(TEXT("VolumetricClouds")); break;
+	default: break;
 	}
+	Actor.SetActorLabel(RailwayEnvironment::Label(Part));
 }
+}
+
+const TCHAR* RailwayEnvironment::Label(EPart Part)
+{
+	switch (Part)
+	{
+	case EPart::Sun: return TEXT("Sun");
+	case EPart::Atmosphere: return TEXT("SkyAtmosphere");
+	case EPart::SkyLight: return TEXT("SkyLight");
+	case EPart::Clouds: return TEXT("VolumetricClouds");
+	default: return TEXT("HeightFog");
+	}
 }
 
 FText RailwayEnvironment::PartName(EPart Part)
@@ -144,12 +156,19 @@ TArray<EPart> FRailwayEnvironmentState::Missing() const
 	return Parts;
 }
 
+TArray<FText> FRailwayEnvironmentState::DescribePresent() const
+{
+	TArray<FText> Lines;
+	for (int32 I = 0; I < PartCount; ++I)
+		if (!Present[I].IsEmpty()) Lines.Add(FText::Format(LOCTEXT("PresentPart", "{0}: {1}"), RailwayEnvironment::PartName(EPart(I)), FText::FromString(FString::Join(Present[I], TEXT(", ")))));
+	return Lines;
+}
+
 TArray<FText> FRailwayEnvironmentState::Describe() const
 {
-	TArray<FText> Lines, New, Old;
+	TArray<FText> Lines, New;
+	const TArray<FText> Old = DescribePresent();
 	for (const EPart Part : Missing()) New.Add(RailwayEnvironment::PartName(Part));
-	for (int32 I = 0; I < PartCount; ++I)
-		if (!Present[I].IsEmpty()) Old.Add(FText::Format(LOCTEXT("PresentPart", "{0}: {1}"), RailwayEnvironment::PartName(EPart(I)), FText::FromString(FString::Join(Present[I], TEXT(", ")))));
 	const FText Comma = INVTEXT(", ");
 	if (!Systems.IsEmpty())
 		Lines.Add(FText::Format(LOCTEXT("Systems", "The level has its own sky or weather system ({0}). Nothing is added."), FText::FromString(FString::Join(Systems, TEXT(", ")))));
@@ -157,6 +176,7 @@ TArray<FText> FRailwayEnvironmentState::Describe() const
 	else Lines.Add(FText::Format(LOCTEXT("WillAdd", "Will be added: {0}"), FText::Join(Comma, New)));
 	if (!Old.IsEmpty()) Lines.Add(FText::Format(LOCTEXT("Kept", "Already there and not changed: {0}"), FText::Join(INVTEXT("; "), Old)));
 	if (!bCloudMaterial && !Has(EPart::Clouds)) Lines.Add(LOCTEXT("NoCloudMaterial", "Clouds are left out, because the cloud material of the engine is not installed."));
+	if (Unsure && !New.IsEmpty()) Lines.Add(FText::Format(LOCTEXT("Unsure", "{0} {0}|plural(one=object is,other=objects are) not loaded, so light inside of them is not recognised. If the level has light of its own that is not listed here, load it first."), Unsure));
 	return Lines;
 }
 
@@ -208,6 +228,7 @@ bool RailwayEnvironment::Create(UWorld* World, TArray<FString>& Packages, FText&
 		Error = LOCTEXT("NoLevel", "Light and sky can only be added to a saved level with World Partition.");
 		return false;
 	}
+	const FRailwayPlainActorScope Plain; // no data layer that happens to be chosen in the editor
 	const auto Parts = Inspect(World).Missing();
 	const bool bNewFolder = FRailwayLandscapeGenerator::FolderPackage(World, Folder).IsEmpty();
 	TArray<AActor*> Made;

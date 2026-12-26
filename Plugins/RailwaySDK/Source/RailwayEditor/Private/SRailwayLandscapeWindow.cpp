@@ -1,4 +1,5 @@
 #include "SRailwayLandscapeWindow.h"
+#include "ScopedTransaction.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
@@ -257,11 +258,12 @@ void SRailwayLandscapeWindow::Construct(const FArguments&, URailwayRouteDefiniti
 					}, false, LOCTEXT("AlignTip", "Writes line and width of the checked elevation data to the terrain settings of the route."))]]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0)[SNew(SBox).Visibility(When([this] { return !IsBusy(); }))[Button(TEXT("Landscape.Close"), LOCTEXT("Close", "Close"), [this] { RequestClose(); })]]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0)[Button(TEXT("Landscape.Generate"), LOCTEXT("Generate", "Generate"), [this] { Generate(); }, true, LOCTEXT("GenerateTip", "Creates and saves what is listed above. The Undo history of the editor is cleared."),
-					TAttribute<bool>::CreateLambda([this] { return !IsBusy() && ((bTerrain && Plan.TilesToGenerate() > 0) || (bEnvironment && !Sky.Missing().IsEmpty()) || (bTerrain && Plan.Has(TEXT("Terrain.Unsaved")))); }))]
+					TAttribute<bool>::CreateLambda([this] { return !IsBusy() && ((bTerrain && (Plan.TilesToGenerate() > 0 || Plan.bRefresh)) || (bEnvironment && !Sky.Missing().IsEmpty()) || (bTerrain && Plan.Has(TEXT("Terrain.Unsaved")))); }))]
 			]
 		]
 	];
 	Refresh();
+	bTerrain = !Plan.Has(TEXT("Terrain.NotReady")); // light and sky do not need geodata
 }
 
 void SRailwayLandscapeWindow::Refresh()
@@ -295,7 +297,7 @@ void SRailwayLandscapeWindow::Generate()
 	if (IsBusy() || !RailwayWorkspace::AskAboutLevelChanges()) return;
 	Text = {};
 	bFailed = false;
-	if (!bTerrain || (!Plan.HasErrors() && Plan.TilesToGenerate() == 0))
+	if (!bTerrain || (!Plan.HasErrors() && Plan.TilesToGenerate() == 0 && !Plan.bRefresh))
 	{
 		AddEnvironment();
 		Refresh();
@@ -342,7 +344,9 @@ void SRailwayLandscapeWindow::AddEnvironment()
 	if (!bEnvironment) return;
 	TArray<FString> Packages;
 	FText Error;
+	FScopedTransaction Transaction(LOCTEXT("SkyUndo", "Add Light and Sky"));
 	const bool bOk = RailwayEnvironment::Create(GEditor->GetEditorWorldContext().World(), Packages, Error);
+	if (!bOk || Packages.IsEmpty()) Transaction.Cancel();
 	bFailed |= !bOk;
 	const FText Line = !bOk ? Error : Packages.IsEmpty() ? FText() : LOCTEXT("SkyAdded", "Light and sky were added.");
 	if (!Line.IsEmpty()) Text = Text.IsEmpty() ? Line : FText::Format(LOCTEXT("Both", "{0} {1}"), Text, Line);
