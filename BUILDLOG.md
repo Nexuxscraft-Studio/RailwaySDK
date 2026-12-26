@@ -813,5 +813,6 @@ Checks: Development Editor (`-DisableAdaptiveUnity`) and Win64 Shipping built; a
 Three rounds of independent review: no critical, six high findings, all fixed. The end-to-end test found one more: stations a few nanometres apart prevented a mesh; fixed in the mathematics.
 Confirming takes 13 ms with 1000 and up to 144 ms with 10,000 segments in one asset.
 Correction after the first manual check: the construction of laid track. Route Properties now comes to the front when track is selected, the setting for new track is named as such, and simple track with cant can be changed; only the look changes, never the geometry. New regression test `Tracks.Construction`; 157/157 with D3D12, one after another; restart, real data and Shipping passed.
-NOT RUN: complete manual check, packaged game, cook of the new asset, source control, view from above, memory and long tracks.
+Manual check: accepted by the owner on 2026-12-26, after the correction. The single steps were not reported.
+NOT RUN: packaged game, cook of the new asset, source control, view from above, memory and long tracks.
 See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_PLACEMENT_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_07_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_07_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_PLACEMENT_MATHEMATICS.md).

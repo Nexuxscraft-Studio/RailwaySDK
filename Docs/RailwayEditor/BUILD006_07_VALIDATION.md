@@ -1,6 +1,6 @@
 # Build 006.7 — validation
 
-2026-12-26, UE 5.9.0, Win64, D3D12 on an AMD RX 9070 XT. All results come from automated runs. The manual check by the owner is in progress; its first finding is in [its own section](#change-of-the-construction).
+2026-12-26, UE 5.9.0, Win64, D3D12 on an AMD RX 9070 XT. The results below come from automated runs. The owner accepted the manual check on 2026-12-26, after the correction of [one finding](#change-of-the-construction); the single steps were not reported.
 
 ## Results
 
@@ -91,7 +91,7 @@ Further pictures: `Build006_07/`.
 
 ## NOT RUN
 
-- complete manual check by the owner; Play with a player character; several viewports; view from above; scaled display
+- Play with a player character; several viewports; view from above; scaled display
 - packaged game, cook of the new asset type, Shipping at runtime
 - source control, two users on one asset, crash while saving
 - tracks in data layers and Level Instances, moved anchor with a camera at rest
