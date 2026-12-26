@@ -324,8 +324,9 @@ FRailwayTerrainPlan FRailwayTerrainBuild::Check(const URailwayRouteDefinition& R
 			const bool bFull = T.Coverage == ERailwayTileCoverage::Full;
 			const FBox2D Area = FBox2D(T.MinRouteMeters, T.MaxRouteMeters).ExpandBy(-.5 * T.CellSizeMeters);
 			const int32 Count = int32(Algo::CountIf(Present, [&Area](const ALandscape* L) { return Area.Intersect(FRailwayLandscapeGenerator::BlockRouteBox(*L)); }));
-			if (T.Generation == ERailwayTileGeneration::OutOfDate && Count > T.Blocks.Num() && (!bFull || T.Blocks.Num() == PerTile)) (bFull ? Twice : Older).Add(T.TileId);
-			else P.bRefresh |= T.Coverage != ERailwayTileCoverage::Missing && T.Generation != ERailwayTileGeneration::Generated && T.Generation != ERailwayTileGeneration::Skipped;
+			const bool bMissing = T.Coverage == ERailwayTileCoverage::Missing;
+			if (bFull ? Count > PerTile : bMissing ? Count > 0 : T.Generation == ERailwayTileGeneration::OutOfDate && Count > T.Blocks.Num()) (bFull ? Twice : Older).Add(T.TileId);
+			else P.bRefresh |= !bMissing && T.Generation != ERailwayTileGeneration::Generated && T.Generation != ERailwayTileGeneration::Skipped;
 		}
 	}
 	if (!Older.IsEmpty()) Add(Info, TEXT("Terrain.Kept"), NAME_None, FText::Format(LOCTEXT("KeptWhat", "{0} {0}|plural(one=tile keeps,other=tiles keep) Landscapes with older heights, because the elevation data are missing or incomplete now: {1}."), Older.Num(), FText::FromString(FString::Join(Older, TEXT(", ")))), LOCTEXT("KeptFix", "Add the elevation data again, or delete these Landscapes yourself."));

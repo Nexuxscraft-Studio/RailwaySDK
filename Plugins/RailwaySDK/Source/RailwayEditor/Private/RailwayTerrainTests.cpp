@@ -340,6 +340,43 @@ bool FRailwayTerrainInterruptionTest::RunTest(const FString&)
 		if (!UndoAll(*this, *Made.Creation) || !Same(*this, TEXT("Undo after a refusal"), Before, Content())) return false;
 	}
 
+	{ // The user generates in the same level between Stop and Continue, then the run fails.
+		FMade Made;
+		Made.Draft.bTerrain = true;
+		if (!TestTrue(TEXT("Start ") + Made.Error.ToString(), Made.Start(*this, Data, false))) return false;
+		while (Blocks(Made).Num() < 2)
+			if (!TestTrue(TEXT("Runs ") + Made.Error.ToString(), Made.Creation->Run(Made.Error) && !Made.Creation->IsFinished())) return false;
+		Made.Creation.Reset();
+		if (!Made.Reload(*this)) return false;
+		FString Why;
+		ALandscape* Mine = IRailwayLandscapeWriter::Get().Create(*World(), FVector(900000, 900000, 0), FRotator::ZeroRotator, FVector(100, 100, 100), FIntPoint(1, 1), 1, 63, nullptr, 1, Why);
+		if (!TestNotNull(TEXT("Landscape of the user ") + Why, Mine)) return false;
+		Mine->SetActorLabel(TEXT("RailwayTerrain_") + Made.Draft.RouteId + TEXT("_50_50"));
+		TArray<UPackage*> Files = {Mine->GetPackage()};
+		for (TActorIterator<ALandscapeStreamingProxy> It(World()); It; ++It) if (It->GetLandscapeActor() == Mine) Files.Add(It->GetPackage());
+		TestTrue(TEXT("Save the Landscape of the user"), Files.Num() == 2 && UEditorLoadingAndSavingUtils::SavePackages(Files, false));
+		TArray<FString> Names;
+		for (const UPackage* File : Files) Names.Add(FPaths::GetBaseFilename(File->GetName()));
+		Made.Creation = FRailwayRouteCreation::Resume(Made.Draft.Id, Made.Error);
+		if (!TestTrue(TEXT("Resume ") + Made.Error.ToString(), Made.Creation.IsValid())) return false;
+		FRailwayTerrainBuild::Fault = [](FName Stage, int32 Tile) { return Stage == TEXT("Memory") && Tile == 1; };
+		TestFalse(TEXT("Fails after Continue"), RunAll(*Made.Creation, Made.Error));
+		FRailwayTerrainBuild::Fault = nullptr;
+		TestTrue(TEXT("Work of the user is not noted"), !Made.Creation->State().Files.ContainsByPredicate([&Names](const auto& File) { return Names.ContainsByPredicate([&File](const FString& Name) { return File.File.Contains(Name); }); }));
+		// The same after a crash of the continued run
+		auto Crashed = Made.Creation->State();
+		Crashed.bWorking = true;
+		Made.Creation.Reset();
+		FString Text;
+		FJsonObjectConverter::UStructToJsonObjectString(Crashed, Text);
+		FFileHelper::SaveStringToFile(Text, *RailwayDrafts::JournalFile(Made.Draft.Id), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		Made.Creation = FRailwayRouteCreation::Resume(Made.Draft.Id, Made.Error);
+		if (!TestTrue(TEXT("Resume again ") + Made.Error.ToString(), Made.Creation.IsValid())) return false;
+		TestFalse(TEXT("Work of the user is never offered for deletion"), Made.Creation->PlanUndo().ContainsByPredicate([&Names](const auto& Item) { return Names.ContainsByPredicate([&Item](const FString& Name) { return Item.File.Contains(Name); }); }));
+		Made.Creation->Keep();
+		Made.Clean(*this, Before);
+	}
+
 	// Work of the user between Stop and Undo, and a crash while a tile was saved.
 	FMade Made;
 	Made.Draft.bTerrain = true;
@@ -553,7 +590,8 @@ bool FRailwayTerrainLaterTest::RunTest(const FString&)
 		TestTrue(TEXT("The user saves"), UEditorLoadingAndSavingUtils::SavePackages(RailwayWizard::UnsavedLevelPackages(), true) && RailwayWizard::UnsavedLevelPackages().IsEmpty());
 		if (!Made.Reload(*this)) return false;
 		if (ALandscape* L = At(); TestNotNull(TEXT("Replaced block after opening again"), L)) TestTrue(TEXT("The layer is in the saved file"), Raised(L));
-		TestTrue(TEXT("The old Landscapes are gone"), Blocks(Made).Num() == 4 && ProxyCount() == 64);
+		TestEqual(TEXT("One tile is replaced (16 proxies), its old files are gone, three are as before (4 each)"), ProxyCount(), 28);
+		TestEqual(TEXT("Four Landscapes"), Blocks(Made).Num(), 4);
 	}
 	TestTrue(TEXT("Confirmed"), !Check().HasErrors() && Check().Has(TEXT("Terrain.Replacing")));
 	auto Replace = FRailwayTerrainBuild::Start(*Route, World(), S, Error);

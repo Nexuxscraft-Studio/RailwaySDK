@@ -371,8 +371,7 @@ bool FRailwayRouteCreation::Run(FText& Error)
 		if (Step == ERailwayCreationStep::Level) Journal.FolderBefore = FilesIn(RelativeFolder(Journal.Draft.Folder), false);
 		if (Step == ERailwayCreationStep::Terrain || Step == ERailwayCreationStep::Environment)
 		{
-			Journal.ActorsBefore.Reset();
-			for (const FString& Folder : ExternalFolders(RailwayWizard::LevelPackage(Journal.Draft))) Journal.ActorsBefore.Append(FilesIn(Folder, true));
+			NoteUserFiles();
 		}
 		++Journal.Started;
 		if (!Write(Error))
@@ -380,6 +379,12 @@ bool FRailwayRouteCreation::Run(FText& Error)
 			--Journal.Started;
 			return false;
 		}
+	}
+	else if (!bRunning && (Step == ERailwayCreationStep::Terrain || Step == ERailwayCreationStep::Environment))
+	{
+		NoteCrash();
+		NoteUserFiles(); // also what the user has made since the interruption
+		if (!Write(Error)) return false;
 	}
 	if (!bRunning && Stop(false)) return false;
 	if (Step == ERailwayCreationStep::Geodata && !Job)
@@ -604,8 +609,6 @@ bool FRailwayRouteCreation::GenerateTerrain(bool& bMore, FText& Error)
 			Error = LOCTEXT("RouteGone", "The route asset could not be loaded.");
 			return false;
 		}
-		NoteCrash();
-		if (!Write(Error)) return false;
 		TSet<FString> Own; // streaming proxies of a save that was interrupted
 		for (const auto& Orphan : FRailwayLandscapeGenerator::FindOrphans(EditorWorld()))
 			if (Journal.Files.ContainsByPredicate([File = RelativeFile(Orphan.Value, false)](const auto& Noted) { return Noted.File == File && Noted.bUnverified; })) Own.Add(Orphan.Value);
@@ -623,12 +626,25 @@ bool FRailwayRouteCreation::GenerateTerrain(bool& bMore, FText& Error)
 	return Build->Succeeded();
 }
 
+void FRailwayRouteCreation::NoteUserFiles()
+{
+	Journal.ActorsBefore.Reset();
+	for (const FString& Folder : ExternalFolders(RailwayWizard::LevelPackage(Journal.Draft))) Journal.ActorsBefore.Append(FilesIn(Folder, true));
+}
+
 void FRailwayRouteCreation::NoteCrash()
 {
-	if (Journal.bWorking)
+	const bool bCrashed = Journal.bWorking;
+	if (bCrashed)
 		for (const auto& File : UnnotedActors()) Journal.Files.Add({File.Key, HashOf(File.Key), true, Next() == ERailwayCreationStep::Terrain});
 	// The run changes the manifest. A change that is not known yet comes from a crashed run or from the user.
-	if (auto* Note = Journal.Files.FindByPredicate([File = ManifestFile()](const auto& Entry) { return Entry.File == File; }); Note && Next() == ERailwayCreationStep::Terrain && Note->Hash != HashOf(Note->File)) Note->bUnverified = true;
+	if (auto* Note = Journal.Files.FindByPredicate([File = ManifestFile()](const auto& Entry) { return Entry.File == File; }); Note && Next() == ERailwayCreationStep::Terrain && Note->Hash != HashOf(Note->File))
+	{
+		Note->bUnverified = true;
+		if (bCrashed) Note->Hash = HashOf(Note->File); // the crashed run may have written it
+	}
+	for (const auto& Note : Journal.Files)
+		if (Note.bTerrain && Note.bUnverified && FileThere(Note.File) && Note.Hash != HashOf(Note.File)) Edited.Add(Note.File);
 	Journal.bWorking = false;
 }
 
@@ -656,7 +672,7 @@ bool FRailwayRouteCreation::NoteTerrain(FText& Error)
 		for (const auto& File : UnnotedActors()) Journal.Files.Add({File.Key, HashOf(File.Key), true, true});
 	// Landscapes of a crashed run are written again by this one. They stay marked for the user.
 	for (auto& Note : Journal.Files)
-		if (Note.bTerrain && Note.bUnverified && FileThere(Note.File)) Note.Hash = HashOf(Note.File);
+		if (Note.bTerrain && Note.bUnverified && FileThere(Note.File) && !Edited.Contains(Note.File)) Note.Hash = HashOf(Note.File);
 	Journal.bWorking = false;
 	return Write(Error);
 }

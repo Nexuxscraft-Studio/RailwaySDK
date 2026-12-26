@@ -120,6 +120,8 @@ private:
 	/** Before a unit of work that writes files of the level; notes what a crash has left. */
 	bool BeginWork(FText& Error);
 	void NoteCrash();
+	/** Everything that is in the level now and not noted belongs to the user. */
+	void NoteUserFiles();
 	FString ManifestFile() const;
 	/** Files that belong to this creation now: noted ones and those of a step that was interrupted. */
 	TArray<FString> AssetFiles() const;
@@ -137,5 +139,6 @@ private:
 	TUniquePtr<FGeodataJob> Job; // only while the step runs
 	TUniquePtr<FRailwayTerrainBuild> Build; // the same
 	TArray<FText> TerrainLines, EnvironmentLines;
+	TSet<FString> Edited; // noted files of a crash that the user has changed since
 	TSharedPtr<FRailwayGeodataCheck> Seen; // results of the wizard
 };
