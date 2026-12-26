@@ -37,7 +37,7 @@ public:
 	void Update();
 	/** One step of showing the track, once per frame. The editor calls it too, because a level without real-time viewport does not tick. */
 	void Advance();
-	/** View of the editor, for viewports that report none to the level, such as the view from above. */
+	/** Viewport in which the user works; views from above do not report their place to the level. */
 	TOptional<FVector> EditorView;
 
 	virtual void BeginPlay() override;

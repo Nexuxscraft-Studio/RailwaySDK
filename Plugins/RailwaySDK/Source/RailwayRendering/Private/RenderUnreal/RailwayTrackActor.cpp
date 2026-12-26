@@ -156,8 +156,8 @@ FVector ARailwayTrackActor::ViewLocation() const
 			Player->GetPlayerViewPoint(Location, Rotation);
 			return Location;
 		}
-		if (!World->ViewLocationsRenderedLastFrame.IsEmpty()) return World->ViewLocationsRenderedLastFrame[0];
 		if (EditorView) return *EditorView;
+		if (!World->ViewLocationsRenderedLastFrame.IsEmpty()) return World->ViewLocationsRenderedLastFrame[0];
 	}
 	// Nothing was drawn yet: the start of the track, not the anchor, which may be far away.
 	if (const auto Track = Render->GetAlignment())

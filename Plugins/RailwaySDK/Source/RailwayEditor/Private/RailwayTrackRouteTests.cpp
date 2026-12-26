@@ -778,6 +778,16 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 				for (TActorIterator<ARailwayTrackActor> It(Play); It; ++It) Shown += It->Render->GetState() == ERailwayRenderState::Ready && It->Render->GetActiveChunkCount() > 0;
 			TestEqual(TEXT("Tracks are shown after hiding the level"), Shown, 4);
 		});
+		// This viewport draws only on request while the test runs.
+		Step([Tour] { Tour->Look(100, 30, 45, 25); }, 2.5f);
+		Step([Tour] { Tour->Look(100, 30, 45, 25); }, .1f);
+		Step([this]
+		{
+			int32 Drawn = 0;
+			if (UWorld* Play = GEditor->PlayWorld)
+				for (TActorIterator<ARailwayTrackActor> It(Play); It; ++It) Drawn += It->WasRecentlyRendered(3);
+			TestEqual(TEXT("Tracks are drawn while playing"), Drawn, 4);
+		});
 		Shot(TEXT("13_Play"));
 		ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1));

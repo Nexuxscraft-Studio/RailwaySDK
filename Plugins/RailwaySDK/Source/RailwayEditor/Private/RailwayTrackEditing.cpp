@@ -1090,7 +1090,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		if (View && Transform && !View->Points.IsEmpty()) Place = Transform->TransformPosition(View->Points[0] * 100);
 		Issues.Add({Severity, Code, What, Fix, FSoftObjectPath(Asset), Place});
 	};
-	const FText Repair = LOCTEXT("TrackDataFix", "Undo the last change, or delete this track and lay it again.");
+	const FText Repair = LOCTEXT("TrackDataFix", "Undo the last change, or delete this track and lay it again. If deleting is not possible, use an earlier version of the file.");
 	TSet<FName> Ids;
 	for (const auto& Asset : Assets())
 	{

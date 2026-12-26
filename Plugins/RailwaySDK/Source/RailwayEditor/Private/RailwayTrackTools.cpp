@@ -201,10 +201,8 @@ void URailwayLayTrackTool::Render(IToolsContextRenderAPI* API)
 void URailwayLayTrackTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* API)
 {
 	if (!Session || !Session->Preview().bShown || !API->GetSceneView()) return;
-	// Only beside the mouse. While it is in a panel, the focused view shows the values.
-	const auto State = API->GetViewInteractionState();
-	if (EnumHasAnyFlags(State, EViewInteractionState::Hovered)) HoverFrame = GFrameCounter;
-	else if (!EnumHasAnyFlags(State, EViewInteractionState::Focused) || GFrameCounter < HoverFrame + 3) return;
+	// Only beside the mouse. The engine remembers the view while the mouse is in a panel.
+	if (!EnumHasAnyFlags(API->GetViewInteractionState(), EViewInteractionState::Hovered)) return;
 	const auto& Now = Session->Preview();
 	const FLinearColor Color = !Now.bValid ? FLinearColor(1, .35f, .3f) : Now.HasWarnings() ? FLinearColor(1, .85f, .2f) : FLinearColor(.4f, 1, .45f);
 	TArray<FHudLine> Lines{{Session->Summary().ToString(), Color}};
