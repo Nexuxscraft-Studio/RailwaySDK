@@ -755,7 +755,7 @@ Checks that ran, UE 5.9.0:
 
 - Win64 Development Editor and Win64 Shipping built with `-DisableAdaptiveUnity`. After the last Shipping build only a screenshot step of an editor test changed.
 - Automation NullRHI 125/125 without failure; 15 of them only note that external data or a switch is missing.
-- D3D12 on an AMD RX 9070 XT: all `Railway.Editor.Terrain.*` 7/7 (RealRoute without data there); with data or switch: `Terrain.RealRoute` with 250 m and 3000 m,
+- D3D12 on an AMD RX 9070 XT: all `Railway.Editor.Terrain.*` 7/7 (RealRoute without data there); with data or switch: `Terrain.RealRoute` with 250 m and 3000 m, `Geodata.RealRoute`,
   `Railway.Geo.Corridor.{Coverage,Landscape,Regeneration,Gernrode,RealRoute}`, `Railway.Geo.Landscape.{Plan,Generate,Gernrode}`, `Railway.Geo.Raster.Gernrode`.
   `Corridor.Performance` and `Landscape.BlockPerformance` were not run.
 
