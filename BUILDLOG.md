@@ -800,9 +800,9 @@ official data of other providers, corridors longer than 2 km with official data.
 See [quickstart](Docs/RailwayEditor/LANDSCAPE_QUICKSTART.md), [environment](Docs/RailwayEditor/ENVIRONMENT_SETUP.md),
 [workflow and limits](Docs/RailwayEditor/LANDSCAPE_WORKFLOW.md), [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).
 
-## Build 006.7 — RailwayEditor interactive track placement (implemented, in review)
+## Build 006.7 — RailwayEditor interactive track placement (implemented, merged)
 
-Branch `feature/build006-07-interactive-track-placement` from `master` at `207bfa3` (006.4 and 006.5 merged). 006.6 stays deferred and is no prerequisite. Date: 2026-12-26.
+Branch `feature/build006-07-interactive-track-placement` from `master` at `207bfa3` (006.4 and 006.5 merged). 006.6 stays deferred and is no prerequisite. Date: 2026-12-26. Merged on 2026-12-26 in PR 48 (`94bb5aa`).
 
 - New asset `URailwayTrackGeometryDefinition` (RailwayTrack, 18th primary asset type, schema 1) and `ARailwayTrackActor` (RailwayRendering), as approved in ED-O03 and ED-O04. No existing schema or public function was changed.
 - Tools Lay Track, Select Track, Finish Track, Cancel Placement, Show Tracks and the windows Track Placement and Track Snapping: straights, curves, clothoids, automatic transitions, heights, gradient, cant, snap to terrain, ends and grid, parallels, connections, sections, multiple selection, construction, undo.
