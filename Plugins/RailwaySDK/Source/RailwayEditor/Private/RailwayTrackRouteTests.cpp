@@ -1027,7 +1027,18 @@ bool FRailwayTracksConstructionTest::RunTest(const FString&)
 	Expect(TEXT("Before"), {false, false, false});
 	Shot(TEXT("19_Before"));
 
-	// Outliner, one track. Track Placement was in front, as after laying.
+	// Outliner, one track, as after laying: Lay Track is still on, Track Placement is in front and the new track is selected already.
+	Step([this, Run]
+	{
+		Cast<URailwayEditorMode>(GLevelEditorModeTools().GetActiveScriptableMode(URailwayEditorMode::ModeId))->Run(RailwayTools::Lay);
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::PlacementTab);
+		URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Run->Ids[2].ToString()}});
+	});
+	Step([this]
+	{
+		TestTrue(TEXT("Lay Track is on"), URailwayLayTrackTool::Active() && InFront(RailwayWorkspace::PlacementTab));
+		TestTrue(TEXT("Note while Lay Track is on"), ByText(TEXT("Change Selected Track")).IsValid());
+	});
 	Row(TEXT("Track 3"));
 	Choose(Wood);
 	Expect(TEXT("One track"), {false, false, true});

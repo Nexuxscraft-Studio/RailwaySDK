@@ -16,7 +16,7 @@ Status: implemented in Build 006.7.
 
 **Route Properties** shows name, construction and values of the selection. Different values appear as *Multiple Values*. *Track Construction* set there changes all selected tracks in one undo step, or none if it does not fit one of them. Geometry values are read-only until 006.8.
 
-Selecting track in the outliner or with Select Track brings Route Properties to the front, also if the clicked track was selected already. It does not while track is being laid, or if the panel is closed.
+Selecting track in the outliner or with Select Track brings Route Properties to the front, also if the clicked track was selected already. It does not while a chain is being laid, or if the panel is closed. After Finish it does, although Lay Track stays on.
 
 A change of the construction only changes `FRailwayStoredTrack::Visual`. Alignment, IDs, connections, heights, cant and the cant reference width stay as they are.
 

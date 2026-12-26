@@ -56,7 +56,31 @@ New test `Railway.Editor.Tracks.Construction` on its own synthetic route: a trac
 | ![](Build006_07/21_ConstructionOfSeveral.png) three tracks changed | ![](Build006_07/22_PlacementIsForNewTrack.png) settings for new track |
 | ![](Build006_07/23_ConstructionPlaying.png) Simulate | |
 
-**Materials.** `Guide`, `Zinc`, `MI_SYNTH_47_Clip` and `MI_SYNTH_47_Timber` lacked the usage flag for instanced meshes ([found in 005.10](../RailwayGeo/BUILD005_10_VALIDATION.md)), so sleepers and fasteners got the default material with `-game`. The copies saved by the owner contain the flags and are now part of this build. Checked with `-game` and D3D12 on a synthetic route with this construction: 5 warnings "missing usage flag" with the old files, none with the new ones. A packaged game was not tested.
+**Materials.** `Guide`, `Zinc`, `MI_SYNTH_47_Clip` and `MI_SYNTH_47_Timber` lacked the usage flag for instanced meshes ([found in 005.10](../RailwayGeo/BUILD005_10_VALIDATION.md)), so sleepers and fasteners got the default material with `-game`. The copies saved by the owner contain the flags and are now part of this build. Checked with `-game` and D3D12 on a synthetic route with this construction: 5 warnings "missing usage flag" with the old files, none with the new ones. `MI_SYNTH_47_Concrete` had the same defect: default material on 329 sleepers before, none after.
+
+**After the independent review.** With its corrections all checks were repeated: 157 of 157 with D3D12, one after another; restart, real data, Development Editor and Shipping passed; no graphics reset.
+
+## Cook, package and Shipping run
+
+In a disposable copy with an invented route, `Scripts/TrackPackageProbe.cpp` as entry point and the route as start map:
+
+```
+RunUAT BuildCookRun -project=<uproject> -platform=Win64 -clientconfig=Shipping -build -skipbuildeditor -cook
+  -map=<level> -stage -pak -archive -archivedirectory=<folder> -unattended -nop4
+<archive>/RailwaySDK-Win64-Shipping.exe -RenderOffscreen -d3d12 -TrackProbe=<file>
+```
+
+| Check | Result |
+|---|---|
+| Cook and package | successful, 574 packages, 0 errors, 0 warnings |
+| Shipping run, D3D12 | 3 of 3 tracks ready, no error, editor module not loaded |
+| Track with timber construction, set afterwards, 40 mm cant | rails, trackbed, 331 sleepers, 1986 fastener parts, no default material |
+| Track with concrete construction, set afterwards | rails, trackbed, 329 sleepers, 1974 fastener parts, no default material |
+| Track with simple rails | drawn, with the grid material that simple rails always have |
+
+The numbers are the same as with `-game`. The concrete construction is made for 1435 mm and was used on 1000 mm only to check its material. Terrain was not part of this package. The runtime code of the package is that of this branch; the editor corrections of the review came later and are not in a game.
+
+![](Build006_07/24_ShippingPackage.png)
 
 ## Graphics driver reset
 
@@ -92,7 +116,7 @@ Further pictures: `Build006_07/`.
 ## NOT RUN
 
 - Play with a player character; several viewports; view from above; scaled display
-- packaged game, cook of the new asset type, Shipping at runtime
+- packaged game with terrain and track together, frame times in the package, installation on another computer
 - source control, two users on one asset, crash while saving
 - tracks in data layers and Level Instances, moved anchor with a camera at rest
 - random sequences of 100 edits with undo; memory use; corridors above 2 km with track; hitches while flying along long track

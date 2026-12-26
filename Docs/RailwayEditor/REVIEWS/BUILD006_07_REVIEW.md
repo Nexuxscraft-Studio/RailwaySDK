@@ -82,4 +82,18 @@ Asset list, comparison with the gauge, meshes, undo, redo and saving worked befo
 
 The list of constructions is not filtered by gauge: constructions for 1435 mm are offered and accepted on 1000 mm too. Route Validation only warns if the sleepers are unusually long for the gauge (ED-O17); this was not checked for each SDK construction.
 
-These changes were tested, but not reviewed independently.
+## Round 4: review of these corrections
+
+By a separate review agent that only read the code. No case was found in which a change of the construction changes the geometry or leaves an old mesh.
+
+| # | Severity | Finding | Result |
+|---|---|---|---|
+| G1 | medium | F1 was not solved while Lay Track stays on after Finish: no panel, no note | only a running chain counts now; test with the tool switched on |
+| G2 | low | the test did not switch the tool on and could not find G1 | done |
+| G3 | low | changing the construction of a track whose chain is still being laid: the next piece becomes a new, connected track | documented, not changed |
+| G4 | low | a wrong stored reference width was no longer reported | warning above 5 % of the gauge; test |
+| G5 | low | three statements in documents and a comment did not fit the code | corrected |
+| G6 | low | some tests prove less than their name says; none measures the distance of the rails or the angle in the mesh | open |
+| G7 | low | Route Properties docked in the stack of the Route Outliner covers it after the first click; in a sidebar it may not open (suspected) | open; the default layout is not affected |
+
+The corrections of this round were tested, but not reviewed again.

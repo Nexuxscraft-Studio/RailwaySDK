@@ -1105,10 +1105,14 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		if (!Stored || !View.Track) continue;
 		double Width;
 		FText Warn;
-		if (const FText Why = CheckVisualAgain(Stored->Visual, View.Data.GaugeMeters, View.Data.GaugeMeasurementDepthMeters, View.Data.CantReferenceWidthMeters, Width, Warn); !Why.IsEmpty())
+		if (const FText Why = CheckVisualAgain(Stored->Visual, View.Data.GaugeMeters, View.Data.GaugeMeasurementDepthMeters, 0, Width, Warn); !Why.IsEmpty())
 			Report(Error, TEXT("Track.Construction"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Stored->DisplayName, Why), LOCTEXT("ConstructionFix", "Select the track and choose another construction in Properties. The geometry is not affected."), View.Asset.Get(), &View);
 		else if (!Warn.IsEmpty())
 			Report(Warning, TEXT("Track.ConstructionGauge"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Stored->DisplayName, Warn), LOCTEXT("ConstructionGaugeFix", "Check the construction in Properties."), View.Asset.Get(), &View);
+		// Rails of another construction may be a few centimetres nearer. More than that is a wrong value, and the cant gets a wrong angle.
+		else if (FMath::Abs(View.Data.CantReferenceWidthMeters - Width) > .05 * View.Data.GaugeMeters)
+			Report(Warning, TEXT("Track.CantReference"), FText::Format(LOCTEXT("CantReference", "{0}: the cant refers to a width of {1} mm, but the rails are {2} mm apart."), Stored->DisplayName, Metres(View.Data.CantReferenceWidthMeters * 1000, 0), Metres(Width * 1000, 0)),
+				LOCTEXT("CantReferenceFix", "The angle of the cant is probably wrong. Correct the cant reference width in the geometry asset, or lay the track again."), View.Asset.Get(), &View);
 		if (!View.Track->GetCurvatureJumps().empty())
 			Report(Info, TEXT("Track.CurvatureStep"), FText::Format(LOCTEXT("CurvatureStepWhat", "{0} {0}|plural(one=place,other=places) of '{1}' {0}|plural(one=has,other=have) a sudden change of curvature."), int32(View.Track->GetCurvatureJumps().size()), Stored->DisplayName),
 				LOCTEXT("CurvatureStepFix", "This is allowed. Automatic Transition Curves avoid it for new track."), View.Asset.Get(), &View);

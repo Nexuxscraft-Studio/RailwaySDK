@@ -72,7 +72,7 @@ TSharedRef<SWidget> Status()
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 		[
-			SNew(SVerticalBox).Visibility(RailwayUi::When([] { return !Laying() && URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem); }))
+			SNew(SVerticalBox).Visibility(RailwayUi::When([] { return (!Laying() || !Laying()->IsActive()) && URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem); }))
 			+ SVerticalBox::Slot().AutoHeight()
 			[SNew(STextBlock).Tag(TEXT("Lay.NotSelected")).AutoWrapText(true).Text(LOCTEXT("OnlyNew", "These settings are for new track. They do not change the selected track."))]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 0)

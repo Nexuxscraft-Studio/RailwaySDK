@@ -237,6 +237,16 @@ bool FRailwayTracksUndoTest::RunTest(const FString&)
 			TestTrue(TEXT("The geometry is the same"), FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&Asset->FindTrack(First)->Data, &Canted, 0));
 			Undo();
 		}
+		const auto Warns = [&]
+		{
+			TArray<FRailwayEditorIssue> Issues;
+			Editing().Validate(Issues);
+			return Issues.ContainsByPredicate([](const auto& I) { return I.What.ToString().Contains(TEXT("the cant refers to")); });
+		};
+		TestFalse(TEXT("Rails 15 mm nearer are no problem"), Warns());
+		Asset->FindTrack(First)->Data.CantReferenceWidthMeters = 2.065;
+		Asset->MarkChanged();
+		TestTrue(TEXT("A wrong reference width is reported"), Warns());
 		*Asset->FindTrack(First) = Saved;
 		Asset->MarkChanged();
 	}

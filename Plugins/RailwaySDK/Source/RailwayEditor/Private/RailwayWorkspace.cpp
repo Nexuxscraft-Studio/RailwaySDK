@@ -112,7 +112,9 @@ void RailwayWorkspace::ShowPanel(FName Id)
 
 void RailwayWorkspace::ShowSelected()
 {
-	if (URailwayLayTrackTool::Active() || !URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem)) return;
+	// Lay Track stays on after Finish; only a chain that is being laid keeps its settings in front.
+	const auto* Tool = URailwayLayTrackTool::Active();
+	if ((Tool && Tool->Laying() && Tool->Laying()->IsActive()) || !URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem)) return;
 	const auto Tabs = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager();
 	const auto Tab = Tabs ? Tabs->FindExistingLiveTab(PropertiesTab) : nullptr;
 	// The keyboard stays where it is, so that Del and Ctrl + click go on in the viewport or the outliner.
