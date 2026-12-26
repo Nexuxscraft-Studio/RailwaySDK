@@ -11,7 +11,7 @@ The order below was set by the owner in the Build 006.1 brief (2026-12-24) and i
 | 003 | RailwayTrack | functionally complete | Own straight/arc/clothoid, vertical profile, cant, track frame, chaining, projection and debug drawing (sub-builds 003.1–003.10, `Docs/RailwayTrack/IMPLEMENTATION_ROADMAP.md`) | Reference-value tests per sub-build, continuity and projection tests, UE debug view of a synthetic alignment, independent review |
 | 004 | RailwayRendering | functionally complete | Procedural rails and imported 3D rail meshes deformed along the track (004.4, proposed), instanced sleepers/fasteners, trackbed, chunking, LOD and an early preview actor (sub-builds 004.1–004.10, `Docs/RailwayRendering/IMPLEMENTATION_ROADMAP.md`) | Visible synthetic track in Editor and Shipping; geometry agreement with RailwayTrack; seam, determinism and placement tests; independent review |
 | 005 | RailwayGeo | functionally complete | RailwayGeo: CRS and vertical datums, route-frame georeferencing, vector/raster/point-cloud import, Landscape generation, terrain streaming, optional Cesium (sub-builds 005.1–005.10, `Docs/RailwayGeo/IMPLEMENTATION_ROADMAP.md`) | Reference transforms against published values and PROJ, round trips, import and tile seam tests, UE Editor/Shipping evidence per sub-build, independent review |
-| 006 | RailwayEditor | **current** (006.1 to 006.5 merged; 006.7 implemented, draft PR; 006.6 deferred) | Workspace, route creation wizard, guided geodata and Landscape workflow, imagery overlay from Cesium ion on the native Landscape, track placement and editing, height profile, visuals, terrain fitting (sub-builds 006.1–006.10, `Docs/RailwayEditor/IMPLEMENTATION_ROADMAP.md`) | A user creates a route with official terrain and lays, saves and reloads track without internal knowledge; undo tests; Shipping without editor or Cesium code |
+| 006 | RailwayEditor | **current** (006.1 to 006.5 and 006.7 merged; 006.6 deferred) | Workspace, route creation wizard, guided geodata and Landscape workflow, imagery overlay from Cesium ion on the native Landscape, track placement and editing, height profile, visuals, terrain fitting (sub-builds 006.1–006.10, `Docs/RailwayEditor/IMPLEMENTATION_ROADMAP.md`) | A user creates a route with official terrain and lays, saves and reloads track without internal knowledge; undo tests; Shipping without editor or Cesium code |
 | 007 | RailwayMap | planned | Interactive schematic map for the simulator, built on RailwayGeo and RailwayTrack. Never a geometry source and not used by RailwayEditor | Map/world coordinate round trips; no full UI before approval |
 | 008 | Network & TrackRules | planned | Topology, directed traversal, segment rules | Connectivity, rule interval and persistence tests |
 | 009 | RailwayTurnouts | planned | First validated procedural turnout and traversal paths (needs 008) | Both paths traversable, switch state and mesh checks |
@@ -36,7 +36,7 @@ The order below was set by the owner in the Build 006.1 brief (2026-12-24) and i
 | Editor memory growth of about 60 MiB per generated tile (005.8) | about 13 MiB per tile measured in 006.5 with nine tiles; long corridors not measured |
 | 50/100 km corridor with track; real overlaps and NoData | NOT RUN |
 | Baked World Partition track chunks (RR-O07), Nanite and HLOD | deferred |
-| Saved container for track geometry (RailwayTrack O-01) | built in 006.7 (ED-O03), draft PR |
+| Saved container for track geometry (RailwayTrack O-01) | built in 006.7 (ED-O03), merged |
 
 ### Next steps (owner, 2026-12-24)
 
@@ -46,7 +46,7 @@ The order below was set by the owner in the Build 006.1 brief (2026-12-24) and i
 4. The compile test of cesium-native (ED-O18) is postponed by the owner (2026-12-25); nothing was downloaded ([needs](Docs/RailwayEditor/CESIUM_INTEGRATION.md)).
 5. Build 006.4 (automated geodata import) is merged.
 6. Build 006.5 (terrain from the wizard, "Create default environment") is merged.
-7. Build 006.7 ([interactive track placement](Docs/RailwayEditor/INTERACTIVE_TRACK_PLACEMENT.md)) is implemented; the owner's manual check, review and merge are open.
+7. Build 006.7 ([interactive track placement](Docs/RailwayEditor/INTERACTIVE_TRACK_PLACEMENT.md)) is merged; the owner accepted it by hand.
 8. Not started: 006.6 (imagery, deferred by the owner, no prerequisite of 006.7) and 006.8 (editing of values, height profile).
 
 Routes are developed without code; vehicles with Blueprints, data assets and PhysikGraph ([owner decisions](ARCHITECTURE.md#owner-decisions-on-authoring-2026-12-24)).

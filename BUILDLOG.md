@@ -680,9 +680,9 @@ notices new and deleted ones. Development Editor built with `-DisableAdaptiveUni
 `Railway.Editor` 6/6 NullRHI (test extended). A copy of the owner's level shows 4 landscape blocks
 and no issue. NOT RUN: Win64 Shipping (editor module only).
 
-## Build 006.3 — RailwayEditor route creation wizard (implemented, draft PR)
+## Build 006.3 — RailwayEditor route creation wizard (implemented, merged)
 
-2026-12-25, feature/build006-03-route-creation-wizard on f098e07. **New Route** creates route, geo and
+2026-12-25, feature/build006-03-route-creation-wizard on f098e07. Merged on 2026-12-25 in PR 44 (`f4a1ffe`). **New Route** creates route, geo and
 terrain definition, a World Partition level (or uses an existing one) and the route anchor, then opens the
 route in the workspace. Drafts, a journal with continue, undo and keep, CRS search and German presets.
 It uses `IGeoAssetWriter`, `URailwayGeoSubsystem`, the PROJ registry of RailwayGeoImport and the workspace of
@@ -712,9 +712,9 @@ Addition of 2026-12-26 to the manual check of 006.3 (merged in PR 44): the owner
 route, geo and terrain definition, a new World Partition level with anchor, the origin read back from the saved level, 1.000 mm,
 schema 2, and validation with 0 errors, 0 warnings, 1 note. Not all edge cases were tried by hand.
 
-## Build 006.4 — RailwayEditor automated geodata import (implemented, draft PR)
+## Build 006.4 — RailwayEditor automated geodata import (implemented, merged)
 
-2026-12-26, feature/build006-04-automated-geodata-import on f4a1ffe. The owner ended the planned development pause early.
+2026-12-26, feature/build006-04-automated-geodata-import on f4a1ffe. Merged on 2026-12-26 in PR 45 (`f68d4a1`). The owner ended the planned development pause early.
 The pages Reference and Elevation of the wizard check chosen files and import them with the route: line, coordinate and height
 systems, duplicates, coverage per tile, provenance. **Import Geodata** does the same for an existing route; its origin stays locked.
 One service in RailwayGeoEditor (`GeodataImport.h`, `GeoDataRoots.h`) serves both. Readers, transforms, corridor plan and manifest
@@ -741,9 +741,9 @@ schema 2 in an older SDK, packaged run.
 See [quickstart](Docs/RailwayEditor/GEODATA_QUICKSTART.md), [workflow and handover to 006.5](Docs/RailwayEditor/GEODATA_WORKFLOW.md),
 [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).
 
-## Build 006.5 — RailwayEditor terrain generation and default environment (implemented, draft PR)
+## Build 006.5 — RailwayEditor terrain generation and default environment (implemented, merged)
 
-2026-12-26, feature/build006-05-landscape-workflow on f253f6f. **Depends on 006.4 (PR 45), which is not merged**; the PR targets its branch.
+2026-12-26, feature/build006-05-landscape-workflow on f253f6f. Built on the branch of 006.4 (PR 45). Merged on 2026-12-26 in PR 46 and 47 (`207bfa3`).
 The wizard generates native Landscapes from the checked line and heights and adds light and sky on request. **Generate Landscape** and
 **Add Light and Sky** do the same for an open route. One service, `FRailwayTerrainBuild` in RailwayGeoEditor, runs the existing
 `FRailwayTerrainCorridorService` tile by tile with check, consent for gaps, stop, rollback and status. Changed modules: RailwayGeoEditor,
