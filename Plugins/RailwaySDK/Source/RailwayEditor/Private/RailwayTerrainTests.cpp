@@ -340,13 +340,15 @@ bool FRailwayTerrainInterruptionTest::RunTest(const FString&)
 		if (!UndoAll(*this, *Made.Creation) || !Same(*this, TEXT("Undo after a refusal"), Before, Content())) return false;
 	}
 
+	for (const bool bClosed : {false, true}) // the wizard stays open or not
 	{ // The user generates in the same level between Stop and Continue, then the run fails.
 		FMade Made;
 		Made.Draft.bTerrain = true;
 		if (!TestTrue(TEXT("Start ") + Made.Error.ToString(), Made.Start(*this, Data, false))) return false;
 		while (Blocks(Made).Num() < 2)
 			if (!TestTrue(TEXT("Runs ") + Made.Error.ToString(), Made.Creation->Run(Made.Error) && !Made.Creation->IsFinished())) return false;
-		Made.Creation.Reset();
+		if (bClosed) Made.Creation.Reset();
+		else Made.Creation->Pause();
 		if (!Made.Reload(*this)) return false;
 		FString Why;
 		ALandscape* Mine = IRailwayLandscapeWriter::Get().Create(*World(), FVector(900000, 900000, 0), FRotator::ZeroRotator, FVector(100, 100, 100), FIntPoint(1, 1), 1, 63, nullptr, 1, Why);
@@ -357,7 +359,7 @@ bool FRailwayTerrainInterruptionTest::RunTest(const FString&)
 		TestTrue(TEXT("Save the Landscape of the user"), Files.Num() == 2 && UEditorLoadingAndSavingUtils::SavePackages(Files, false));
 		TArray<FString> Names;
 		for (const UPackage* File : Files) Names.Add(FPaths::GetBaseFilename(File->GetName()));
-		Made.Creation = FRailwayRouteCreation::Resume(Made.Draft.Id, Made.Error);
+		if (bClosed) Made.Creation = FRailwayRouteCreation::Resume(Made.Draft.Id, Made.Error);
 		if (!TestTrue(TEXT("Resume ") + Made.Error.ToString(), Made.Creation.IsValid())) return false;
 		FRailwayTerrainBuild::Fault = [](FName Stage, int32 Tile) { return Stage == TEXT("Memory") && Tile == 1; };
 		TestFalse(TEXT("Fails after Continue"), RunAll(*Made.Creation, Made.Error));

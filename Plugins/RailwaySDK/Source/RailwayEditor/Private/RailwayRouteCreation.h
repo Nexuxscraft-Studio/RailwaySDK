@@ -76,6 +76,8 @@ public:
 	bool IsFinished() const { return Next() == ERailwayCreationStep::Count; }
 	/** Runs the next step. After a failure it can be called again. Geodata and terrain need many calls until the step is finished. */
 	bool Run(FText& Error);
+	/** The user has stopped. The next Run looks at the level again, because it can change in between. */
+	void Pause() { Build.Reset(); }
 	/** What a long step is doing and how far it is; empty and 0 for the others. */
 	FText Detail() const;
 	double Fraction() const;

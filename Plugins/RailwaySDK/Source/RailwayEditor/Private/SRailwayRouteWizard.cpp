@@ -865,7 +865,11 @@ void SRailwayRouteWizard::Create()
 bool SRailwayRouteWizard::Step(float)
 {
 	if (State != EPhase::Running) return false;
-	if (bStop) Failure = LOCTEXT("StoppedByUser", "You stopped the creation.");
+	if (bStop)
+	{
+		Failure = LOCTEXT("StoppedByUser", "You stopped the creation.");
+		Creation->Pause();
+	}
 	const int32 Before = Creation->State().Finished;
 	if (bStop || !Creation->Run(Failure))
 	{
