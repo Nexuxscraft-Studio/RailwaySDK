@@ -97,8 +97,6 @@ TArray<FText> DescribeCoverage(const FRailwayGeodataCheck& Check)
 		const int32 Digits = C.Needed.GetSize().GetMax() < 10 ? 4 : 0;
 		Lines.Add(FText::Format(LOCTEXT("NeededLine", "Needed area in {0}: X {1} to {2}, Y {3} to {4}"), FText::FromString(C.Crs), Rounded(C.Needed.Min.X, Digits), Rounded(C.Needed.Max.X, Digits), Rounded(C.Needed.Min.Y, Digits), Rounded(C.Needed.Max.Y, Digits)));
 	}
-	if (C.Cost.TilesToGenerate > 0)
-		Lines.Add(FText::Format(LOCTEXT("CostLine", "Estimate for the terrain later: {0} tiles, up to {1} of memory, about {2} min"), C.Cost.TilesToGenerate, FText::AsMemory(C.Cost.PeakLandscapeBytes), Rounded(FMath::Max(1.0, C.Cost.Seconds / 60))));
 	return Lines;
 }
 }
@@ -642,7 +640,7 @@ bool SRailwayGeodataWindow::Step(float)
 	else
 	{
 		const auto Lines = DescribeCoverage(*Session->Check);
-		Text = FText::Format(LOCTEXT("Imported", "The geodata is saved with the route. {0} The terrain itself is generated in a separate step."), Lines.IsEmpty() ? FText() : FText::Format(LOCTEXT("Sentence", "{0}."), Lines[FMath::Min(1, Lines.Num() - 1)]));
+		Text = FText::Format(LOCTEXT("Imported", "The geodata is saved with the route. {0} Next step: Tools > Railway > Generate Landscape."), Lines.IsEmpty() ? FText() : FText::Format(LOCTEXT("Sentence", "{0}."), Lines[FMath::Min(1, Lines.Num() - 1)]));
 	}
 	URailwayEditorSubsystem::Get()->Refresh();
 	return false;

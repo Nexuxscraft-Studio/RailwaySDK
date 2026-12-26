@@ -119,3 +119,14 @@ The corridor window has its own width field (default 3000 m) and does not read t
 - If the files changed between check and creation, the import stops and asks for a new check.
 - "From KML start" and "From elevation data" on page B are still not offered.
 - A route with a line and without heights is allowed. Heights without a line are not, because the corridor follows the line.
+
+## 11. Changed in 006.5
+
+- Page D has the section **Terrain**: together with the route, or later; gaps and consent; material; advanced layout.
+- Page E has **Create default environment**, preselected for a new level and off for an existing one.
+- New steps after the geodata: **Generate the terrain** (one tile per frame, can be stopped) and **Add light and sky**. Journal format 3; journals of 006.3 and 006.4 are still read.
+- The report names tiles, Landscapes, proxies, left-out areas and what was added or kept of light and sky.
+- While files are written that the journal does not know yet, it says so. Only after a crash in this state does Undo look for further files, and only for those of this route. After a normal Stop nothing unknown is ever counted as own.
+- The eight pages are unchanged. Page F (imagery) stays a note until 006.6.
+
+The route asset gets the reference to its level in the step *Level*, because the level does not exist before. The journal marks the route file before this save and notes the new content after it, so a run that is interrupted in between can continue or be undone; the undo list then shows the file as "please check". A route file that the user changed in the meantime keeps its first note and stays. Verify checks the reference.

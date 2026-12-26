@@ -105,6 +105,42 @@ NOT RUN in 006.4: the native file and folder dialogs; closing the editor during 
 4. Close the editor while a check runs.
 5. Compare the coordinates of the line with an official map.
 
+## 2d. Build 006.5
+
+| Test | Content |
+|---|---|
+| `Railway.Editor.Terrain.Rules` | plan, numbers, layout, material, disk, gaps, consent and when it ends, draft |
+| `Railway.Editor.Terrain.Create` | creation with terrain and light, reload, heights and collision, unload and load, gaps, cut Landscapes, undo |
+| `Railway.Editor.Terrain.Interruption` | errors before, in and after the steps, stop, continue, undo; foreign Landscapes after Stop and after a rebuilt crash journal; edited corridor file |
+| `Railway.Editor.Terrain.Later` | existing route: locks, width mismatch, stop, rollback, failed save, replacement with an artist layer that cannot be saved, orphans |
+| `Railway.Editor.Terrain.Environment` | no duplicates, own sun and sky systems, unloaded actors, errors, Ctrl+Z, reload |
+| `Railway.Editor.Terrain.Window` | the real windows with key and mouse events, from the wizard to the reopened route |
+| `Railway.Editor.RouteLevel` | the wizard sets the level; Open Route from another level; unsaved, missing, wrong and renamed level; later assignment with Yes, No, Cancel, Ctrl+Z; no object of a closed level stays; reload of the route asset |
+| `Railway.Editor.OpenRoute` | MQA-002: from the level of one route to another one: level, Route Outliner, Route Properties, Railway Mode and camera coordinates; unsaved changes with cancel, keep, discard and save. The buttons of the save dialog are pressed by the test, the native window is not shown |
+| `Railway.Editor.RouteLevelUndo` | an edited route keeps its level; crash between saving the level in the route and noting it, then undo or continue |
+| `Railway.Editor.Selection.Rows` | each row of the outliner shows its values in Route Properties, also after a level change |
+| `Railway.Editor.Selection.Mouse` | the same with mouse events, press and release in different frames; mouse capture lost, refresh or a new window in between; Open Route in the asset editor. Needs D3D12 |
+| `Railway.Editor.Selection.Restart` | the editor was started with the level of a route; needs `-RailwayRestartLevel=<level>` and that level as startup map |
+| `Railway.Editor.RouteSchemaMigration` | extended: a file of schema 2 becomes schema 3 with an empty level; the file changes only when it is saved |
+| `Railway.Editor.Terrain.RealRoute` | the same with official files; needs `-RealRouteData=<folder>`, optional `-RealRouteWidth=<m>` |
+
+Heights are read as collision hits in the reloaded level and compared with an independent calculation. For official data a separate Python script reads the GeoTIFF files itself. This is the accuracy of the conversion; the accuracy of the DGM1 survey is a different matter and was not examined.
+
+This is automation, not a test by a person.
+
+NOT RUN in 006.5: native dialogs; killing the editor during the generation; Play In Editor, change of the level or closing the window while terrain is generated or rolled back; read-only files and source control; undo in an existing level with an own light after reopening; current data layer; Level Instances and Blueprints with light components on real assets; full disk; packaged run; official data of other providers.
+
+Also NOT RUN for the level of a route: the native save window with unsaved changes in the open level (choosing a route in the native window was confirmed by the owner with SelkeTest, 2026-12-26); two matching levels for an older route; source control; a cook of a route with its level; a schema 3 file in an older SDK.
+
+### Checks by hand for the owner
+
+0. Open an older route with **Open Route**, accept the level, save, restart the editor, click each row of the Route Outliner.
+1. New Route with KML and DGM folder in the real dialogs, terrain and light, create, close and reopen the editor.
+2. **Generate Landscape** and **Add Light and Sky** for a **copy** of an existing route with own light.
+3. Stop during the generation, then Continue; the same with Undo Creation.
+4. Load and unload regions in World Partition, walk over a block border in Play In Editor.
+5. Compare two or three heights with an official map.
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |

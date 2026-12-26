@@ -12,12 +12,13 @@
 #include "UObject/SavePackage.h"
 #include "UObject/StrongObjectPtr.h"
 
-/** RouteSchema1.uasset was saved by the SDK at commit 88fc466, before schema 2 existed. */
+/** RouteSchema1.uasset was saved by the SDK at commit 88fc466, RouteSchema2.uasset at commit 09240a2. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayRouteSchemaTest, "Railway.Editor.RouteSchemaMigration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FRailwayRouteSchemaTest::RunTest(const FString&)
 {
 	// The linked assets are left out on purpose; the editor may report that when the test saves the route.
-	AddExpectedMessagePlain(TEXT("cannot resolve /Game/Railway/Routes/SYNTH_LegacyRoute/"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, -1);
+	for (const TCHAR* Name : {TEXT("SYNTH_LegacyRoute"), TEXT("SYNTH_SchemaTwo"), TEXT("SYNTH_Level")})
+		AddExpectedMessagePlain(FString::Printf(TEXT("cannot resolve /Game/Railway/Routes/%s/"), Name), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, -1);
 	const FString Fixture = IPluginManager::Get().FindPlugin(TEXT("RailwaySDK"))->GetBaseDir() / TEXT("Tests/RouteSchema/RouteSchema1.uasset");
 	const FString Id = FGuid::NewGuid().ToString();
 	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("RailwayEditor/SchemaTest") / Id) + TEXT("/");
@@ -51,7 +52,7 @@ bool FRailwayRouteSchemaTest::RunTest(const FString&)
 		TestEqual(TEXT("Terrain link"), Route.Terrain.ToSoftObjectPath().GetLongPackageName(), Base + TEXT("_Terrain"));
 		TArray<FText> Errors;
 		TestTrue(TEXT("Valid"), Route.Validate(Errors));
-		TestEqual(TEXT("Current schema"), Route.SchemaVersion, 2);
+		TestEqual(TEXT("Current schema"), Route.SchemaVersion, 3);
 	};
 
 	TArray<uint8> Bytes;
@@ -69,7 +70,7 @@ bool FRailwayRouteSchemaTest::RunTest(const FString&)
 	if (!Old) return false;
 	const FString OldFile = Folder / TEXT("Old.uasset");
 	HasOldContent(*Old);
-	TestTrue(TEXT("Nothing is guessed"), Old->Region.IsEmpty() && Old->Author.IsEmpty() && Old->DefaultGaugeMeters == 0);
+	TestTrue(TEXT("Nothing is guessed"), Old->Level.IsNull() && Old->Region.IsEmpty() && Old->Author.IsEmpty() && Old->DefaultGaugeMeters == 0);
 	TestFalse(TEXT("Loading does not mark the asset as changed"), Old->GetPackage()->IsDirty());
 	TestTrue(TEXT("Loading does not change the file"), FMD5Hash::HashFile(*OldFile) == FMD5Hash::HashFile(*Fixture));
 
@@ -99,6 +100,32 @@ bool FRailwayRouteSchemaTest::RunTest(const FString&)
 	if (!Unset) return false;
 	HasOldContent(*Unset);
 	TestEqual(TEXT("Not set stays not set"), Unset->DefaultGaugeMeters, 0.);
+
+	// Schema 2 has everything but the level.
+	const FString SecondFixture = FPaths::GetPath(Fixture) / TEXT("RouteSchema2.uasset");
+	FFileHelper::LoadFileToArray(Bytes, *SecondFixture);
+	TestTrue(TEXT("The second test file has schema 2"), Contains("DefaultGaugeMeters") && !Contains("Level"));
+	const TStrongObjectPtr<URailwayRouteDefinition> Two(Load(SecondFixture, TEXT("Two")));
+	if (!Two) return false;
+	const auto HasSchemaTwo = [this](const URailwayRouteDefinition& Route)
+	{
+		TestTrue(TEXT("Schema 2 keeps its values"), Route.DefinitionId == TEXT("SYNTH_SchemaTwo") && Route.Region.ToString() == TEXT("Synthetic region") && Route.Author == TEXT("Synthetic author")
+			&& Route.DefaultGaugeMeters == 1.0 && Route.Geo.GetAssetName() == TEXT("SYNTH_SchemaTwo_Geo") && Route.Terrain.GetAssetName() == TEXT("SYNTH_SchemaTwo_Terrain"));
+		TArray<FText> Errors;
+		TestTrue(TEXT("Schema 2 becomes schema 3"), Route.SchemaVersion == 3 && Route.Validate(Errors));
+	};
+	const FString TwoFile = Folder / TEXT("Two.uasset");
+	HasSchemaTwo(*Two);
+	TestTrue(TEXT("Schema 2 has no level, and loading changes nothing"), Two->Level.IsNull() && !Two->GetPackage()->IsDirty() && FMD5Hash::HashFile(*TwoFile) == FMD5Hash::HashFile(*SecondFixture));
+	const FSoftObjectPath Level(TEXT("/Game/Railway/Routes/SYNTH_Level/L_SYNTH.L_SYNTH"));
+	Two->Level = TSoftObjectPtr<UWorld>(Level);
+	FSavePackageArgs Args;
+	Args.TopLevelFlags = RF_Public | RF_Standalone;
+	if (!TestTrue(TEXT("Save schema 3"), UPackage::SavePackage(Two->GetPackage(), nullptr, *TwoFile, Args))) return false;
+	const TStrongObjectPtr<URailwayRouteDefinition> Three(Load(TwoFile, TEXT("Three")));
+	if (!Three) return false;
+	HasSchemaTwo(*Three);
+	TestTrue(TEXT("The level returns as a reference only"), Three->Level.ToSoftObjectPath() == Level && !Three->Level.IsValid());
 	return true;
 }
 #endif

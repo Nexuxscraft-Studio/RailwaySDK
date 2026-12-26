@@ -60,6 +60,8 @@ namespace RailwayWizard
 	bool HasErrors(const TArray<FRailwayWizardIssue>& Issues);
 	FRailwayWizardIssue ToIssue(const FRailwayGeodataProblem& Problem);
 
+	/** Terrain is chosen and can be generated with the chosen files. */
+	bool WantsTerrain(const FRailwayRouteDraft& Draft);
 	/** Takes the width over from the text field. 0 while it is not a number. */
 	void SyncGeodata(FRailwayRouteDraft& Draft);
 	/** Origin and ID for the check of the files. The geo reference is null while the page Origin has errors. */

@@ -1,6 +1,6 @@
 # RailwayEditor — workflows
 
-Status: specification, except §0 (006.3) and §0a (006.4), which work. Step details are in the linked documents.
+Status: specification, except §0 (006.3), §0a (006.4) and §0b (006.5), which work. Step details are in the linked documents.
 
 ## 0. New route today (006.3)
 
@@ -8,7 +8,7 @@ Status: specification, except §0 (006.3) and §0a (006.4), which work. Step det
 2. Enter latitude, longitude, height and where the height comes from. A synthetic route needs none of them.
 3. Reference, elevation, level and imagery can be left as they are.
 4. Check the summary and press **Create Route**. The route opens in the workspace.
-5. Generate terrain with Tools > Railway > Terrain Corridor.
+5. Terrain: §0b.
 
 The default gauge chosen there is a preset for new tracks, not a limit of the route.
 
@@ -17,11 +17,18 @@ Details: [WIZARD_QUICKSTART](WIZARD_QUICKSTART.md).
 ## 0a. Geodata today (006.4)
 
 New route: choose the line on page Reference and the folder on page Elevation; both are checked and imported with the route.
-Existing route: open it, then Tools > Railway > **Import Geodata**. Terrain is still generated with the Terrain Corridor window, where everything is already set.
+Existing route: open it, then Tools > Railway > **Import Geodata**. Then generate the terrain, §0b.
 
 Details: [GEODATA_QUICKSTART](GEODATA_QUICKSTART.md).
 
-## 1. New route with official data (target, 006.5)
+## 0b. Terrain today (006.5)
+
+New route: choose line and folder, keep **Together with the route**, confirm gaps if there are any, **Create Route**. The route opens with Landscape, light and sky.
+Existing route: open it, then **Generate Landscape**; **Add Light and Sky** works without geodata.
+
+Details: [LANDSCAPE_QUICKSTART](LANDSCAPE_QUICKSTART.md), [ENVIRONMENT_SETUP](ENVIRONMENT_SETUP.md).
+
+## 1. New route with official data (target of 006)
 
 1. Railway > New route. Name, real route, gauge.
 2. Choose the KML. The line appears as reference.
@@ -31,7 +38,7 @@ Details: [GEODATA_QUICKSTART](GEODATA_QUICKSTART.md).
 6. New level, summary, Create.
 7. The workspace opens on the route with terrain and reference line.
 
-Target: fewer than 20 inputs and no internal key ([VALIDATION_AND_TESTS §4](VALIDATION_AND_TESTS.md)). Since 006.4 only the terrain needs a second window; origin and direction are still typed.
+Target: fewer than 20 inputs and no internal key ([VALIDATION_AND_TESTS §4](VALIDATION_AND_TESTS.md)). Since 006.5 no second window is needed; origin and direction are still typed.
 
 ## 2. Lay the first track
 

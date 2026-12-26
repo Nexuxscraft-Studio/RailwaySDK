@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GeodataImport.h"
+#include "GeoTerrainBuild.h"
 #include "RailwayRouteDraft.generated.h"
 
 UENUM()
@@ -81,6 +81,9 @@ struct FRailwayRouteDraft
 	UPROPERTY() FString CorridorMeters = TEXT("3000");
 	/** Terrain level of RailwayGeo: sample spacing 4^level m. */
 	UPROPERTY() int32 TerrainLevel = 0;
+	/** Generate the Landscape while the route is created. New drafts set it; older drafts and journals do not have it. */
+	UPROPERTY() bool bTerrain = false;
+	UPROPERTY() FRailwayTerrainSettings Terrain;
 
 	// Level
 	UPROPERTY() bool bNewLevel = true;
@@ -90,6 +93,8 @@ struct FRailwayRouteDraft
 	UPROPERTY() FString WorldX = TEXT("0"); // m
 	UPROPERTY() FString WorldY = TEXT("0");
 	UPROPERTY() FString WorldZ = TEXT("0");
+	/** Add the parts of the default light and sky that the level does not have. As bTerrain. */
+	UPROPERTY() bool bEnvironment = false;
 
 	// Imagery
 	UPROPERTY() ERailwayDraftImagery Imagery = ERailwayDraftImagery::None;

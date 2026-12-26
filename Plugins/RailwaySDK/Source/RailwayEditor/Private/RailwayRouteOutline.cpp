@@ -2,11 +2,14 @@
 #include "Algo/Count.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Editor.h"
 #include "Engine/World.h"
 #include "GeoUnreal/RailwayGeoSubsystem.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
-#include "GeodataImport.h"
+#include "GeoTerrainBuild.h"
+#include "Misc/PackageName.h"
 #include "RailwayDefinitions.h"
+#include "RailwayEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
 
@@ -56,6 +59,7 @@ FRailwayOutlineNodePtr RailwayRouteOutline::Build(const FRailwayRouteContext& Co
 	Root->Object = Context.Route.Get();
 
 	const int32 Anchors = Context.Anchors.Num();
+	UWorld* World = GEditor->GetEditorWorldContext().World();
 	Add(*Root, RailwaySelection::Anchor, TEXT("Anchor"), LOCTEXT("AnchorRow", "Place in level"),
 		Anchors == 0 ? LOCTEXT("AnchorMissing", "not in this level") : Anchors == 1 ? LOCTEXT("AnchorOk", "placed")
 			: FText::Format(LOCTEXT("AnchorMany", "{0} anchors"), Anchors),
@@ -82,12 +86,10 @@ FRailwayOutlineNodePtr RailwayRouteOutline::Build(const FRailwayRouteContext& Co
 		// Terrain is either Landscape in the level (corridor) or a data asset of the terrain definition, or both.
 		FText Status = !Terrain->RuntimeData.IsNull() && !Data ? LOCTEXT("TerrainMissing", "terrain data, asset not found")
 			: Data ? FText::Format(LOCTEXT("TerrainTiles", "{0} {0}|plural(one=tile,other=tiles)"), Data->Records.Num()) : FText();
-		if (Context.TerrainBlocks > 0)
-		{
-			const FText Blocks = FText::Format(LOCTEXT("TerrainBlocks", "{0} landscape {0}|plural(one=block,other=blocks)"), Context.TerrainBlocks);
-			Status = Status.IsEmpty() ? Blocks : FText::Format(LOCTEXT("TerrainBoth", "{0}, {1}"), Status, Blocks);
-		}
-		if (Status.IsEmpty()) Status = LOCTEXT("TerrainEmpty", "no terrain in this level yet");
+		// Without the route in this level, only its assets say something about the terrain.
+		const auto State = FRailwayTerrainStatus::Of(*Route, World);
+		if (Status.IsEmpty()) Status = State.Text;
+		else if (State.State != ERailwayTerrainState::NoGeodata) Status = FText::Format(LOCTEXT("TerrainBoth", "{0}, {1}"), Status, State.Text);
 		const auto Node = Add(*Root, RailwaySelection::Terrain, Terrain->GetPathName(), LOCTEXT("TerrainRow", "Terrain"), Status, TEXT("LevelEditor.LandscapeMode"), Terrain);
 		for (auto* Manifest : FRailwayGeodataImport::FindManifests(Route->DefinitionId))
 		{
@@ -215,18 +217,27 @@ void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<F
 			Report(Error, TEXT("Geodata.LineMissing"), LOCTEXT("LineGone", "The reference line of the corridor could not be loaded."), LOCTEXT("LineGoneFix", "Restore the asset or import the line again with Import Geodata."), Manifest);
 		else if (!FRailwayTerrainCorridorService::IsCurrent(*Manifest, *Context.Geo))
 			Report(Warning, TEXT("Geodata.OutOfDate"), LOCTEXT("OldWhat", "The geodata was changed after its last check."), LOCTEXT("OldFix", "Open Import Geodata, check the files and import them again."), Manifest);
-		else if (const auto* Line = Manifest->Corridor.Reference.Get(); Line && Context.Terrain.IsValid() && Context.Terrain->Corridor.CentrelineSource != Line->DefinitionId
-			// The corridor window never sets the line here. Only the geodata import does.
-			&& (!Context.Terrain->Corridor.CentrelineSource.IsNone() || Line->DefinitionId.ToString().StartsWith(FRailwayGeodataImport::ReferenceId(Route->DefinitionId).ToString())))
-			Report(Warning, TEXT("Geodata.LineMismatch"), LOCTEXT("MismatchWhat", "Terrain settings and elevation data name different reference lines, for example after an interrupted import."),
-				LOCTEXT("MismatchFix", "Open Import Geodata and import once more."), Manifest);
+		else if (FText Why; !FRailwayGeodataImport::IsConsistent(*Route, *Manifest, Why))
+			Report(Error, Manifest->Corridor.Reference->DefinitionId != Context.Terrain->Corridor.CentrelineSource ? TEXT("Geodata.LineMismatch") : TEXT("Geodata.WidthMismatch"), Why,
+				LOCTEXT("MismatchFix", "Open Generate Landscape and take over the values of the elevation data, or import the geodata once more. No terrain is generated until then."), Manifest);
 		else if (!Manifest->SourceSets.IsEmpty() && Full < Tiles)
 			Report(Info, TEXT("Geodata.Gaps"), FText::Format(LOCTEXT("GapsWhat", "The elevation data covers {0} of {1} tiles completely."), Full, Tiles), LOCTEXT("GapsFix", "Add files for the missing area with Import Geodata, or use a narrower corridor."), Manifest);
 	}
 
+	const FString Level = URailwayEditorSubsystem::LevelOf(*Route), OpenLevel = GetNameSafe(GEditor->GetEditorWorldContext().World() ? GEditor->GetEditorWorldContext().World()->GetPackage() : nullptr);
+	if (Level.IsEmpty())
+		Report(Warning, TEXT("Route.NoLevel"), LOCTEXT("NoLevelWhat", "The route has no level, so Open Route cannot open it."),
+			LOCTEXT("NoLevelFix", "Open the level that contains the route, select the route and press 'Use Open Level' in its properties. Then save the route."), Route);
+	else if (!FPackageName::DoesPackageExist(Level))
+		Report(Error, TEXT("Route.LevelMissing"), FText::Format(LOCTEXT("LevelGoneWhat", "The level of the route was not found: {0}."), FText::FromString(Level)),
+			LOCTEXT("LevelGoneFix", "Restore the level, or open the right one and press 'Use Open Level' in the properties of the route."), Route);
+	else if (!Context.Anchors.IsEmpty() && Level != OpenLevel)
+		Report(Warning, TEXT("Route.OtherLevel"), FText::Format(LOCTEXT("OtherLevelWhat", "This level contains the route, but another level is assigned to it: {0}."), FText::FromString(Level)),
+			LOCTEXT("OtherLevelFix", "Open the assigned level with Open Route, or press 'Use Open Level' in the properties of the route."), Route);
 	if (Context.Anchors.IsEmpty())
 		Report(Warning, TEXT("Level.NoAnchor"), LOCTEXT("NoAnchorWhat", "This level does not contain the route."),
-			LOCTEXT("NoAnchorFix", "Open the level of the route, or place a Railway Route Anchor and choose this route in it."), Route);
+			Route->Level.IsNull() || Level == OpenLevel ? LOCTEXT("NoAnchorFix", "Open the level of the route, or place a Railway Route Anchor and choose this route in it.")
+				: LOCTEXT("OpenLevelFix", "Use Open Route to open the level of the route."), Route);
 	for (const auto& Weak : Context.Anchors)
 	{
 		const auto* Anchor = Weak.Get();
@@ -244,11 +255,22 @@ void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<F
 				nullptr, Anchor->GetActorLocation());
 	}
 
+	const auto State = FRailwayTerrainStatus::Of(*Route, GEditor->GetEditorWorldContext().World());
+	const UObject* Shown = Manifests.IsEmpty() ? static_cast<const UObject*>(Context.Terrain.Get()) : Manifests[0];
+	const FText What = FText::Format(LOCTEXT("StateWhat", "Terrain: {0}."), State.Text);
+	const bool bMismatch = Issues.ContainsByPredicate([](const auto& Issue) { return Issue.Code.ToString().StartsWith(TEXT("Geodata.")) && Issue.Severity != Info; });
+	if (State.State == ERailwayTerrainState::Error && !bMismatch)
+		Report(Error, TEXT("Terrain.Failed"), What, LOCTEXT("FailedFix", "Open Generate Landscape and run it again. Finished tiles stay."), Shown);
+	else if (State.State == ERailwayTerrainState::OutOfDate && !bMismatch)
+		Report(Warning, TEXT("Terrain.OutOfDate"), What, LOCTEXT("OutOfDateFix", "Open Generate Landscape to update it."), Shown);
+	else if (State.State == ERailwayTerrainState::Partial && !Context.Anchors.IsEmpty())
+		Report(Info, TEXT("Terrain.Partial"), What, LOCTEXT("PartialFix", "Generate Landscape continues with the open tiles. Tiles without elevation data need more files."), Shown);
+
 	if (const auto* Terrain = Context.Terrain.Get())
 	{
 		if (Terrain->RuntimeData.IsNull() && Context.TerrainBlocks == 0)
 			Report(Info, TEXT("Terrain.Empty"), LOCTEXT("TerrainEmptyWhat", "The route has no terrain in this level yet."),
-				Manifests.IsEmpty() ? LOCTEXT("GeodataFix", "Add elevation data with Import Geodata first.") : LOCTEXT("TerrainEmptyFix", "Use Tools > Railway > Terrain Corridor."), Terrain);
+				Manifests.IsEmpty() ? LOCTEXT("GeodataFix", "Add elevation data with Import Geodata first.") : LOCTEXT("TerrainEmptyFix", "Use Generate Landscape."), Terrain);
 	}
 	else if (Route->Terrain.IsNull())
 		Report(Info, TEXT("Route.NoTerrain"), LOCTEXT("NoTerrainWhat", "The route has no terrain definition."),

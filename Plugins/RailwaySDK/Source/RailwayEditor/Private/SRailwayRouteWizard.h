@@ -32,7 +32,7 @@ public:
 	const FRailwayRouteDraft& Draft() const { return Inputs; }
 	const TArray<FRailwayWizardIssue>& Issues() const { return Found; }
 	const TSharedPtr<FRailwayGeodataSession>& GetGeodata() const { return Geodata; }
-	/** The step with the geodata is running. */
+	/** A long step, geodata or terrain, is running. */
 	bool IsImporting() const { return State == EPhase::Running && Creation && !Creation->Detail().IsEmpty(); }
 
 private:
@@ -75,8 +75,6 @@ private:
 	void ShowIssues();
 	bool HasPageErrors(ERailwayWizardPage Page) const;
 	bool SaveDraft(bool bTell);
-	/** False if the user wants to stay. */
-	bool AskAboutLevelChanges();
 	void RequestClose();
 	/** One step per frame. A core ticker, because Slate timers stop while the window is not drawn. */
 	bool Step(float);
@@ -88,6 +86,8 @@ private:
 	FRailwayRouteDraft Inputs;
 	TSharedPtr<FRailwayGeodataSession> Geodata; // refers to Inputs
 	TSharedPtr<class SRailwayGeodataPanel> GeodataPanel;
+	TSharedPtr<class SRailwayTerrainPanel> TerrainPanel;
+	FRailwayTerrainPlan Terrain; // for the present files and settings; empty without them
 	TArray<FRailwayWizardIssue> Found;
 	TSet<FName> Edited; // on this page
 	TMap<FName, TSharedPtr<SVerticalBox>> IssueBoxes;
@@ -102,5 +102,7 @@ private:
 	bool bStop = false;
 	bool bWasLoading = false;
 	bool bKeptFiles = false;
+	bool bRemoveTerrain = false; // second question of the undo
+	double StepStarted = 0;
 	FDelegateHandle EditorClose;
 };

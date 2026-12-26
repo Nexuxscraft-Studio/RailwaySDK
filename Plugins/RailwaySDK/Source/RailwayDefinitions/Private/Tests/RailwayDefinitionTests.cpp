@@ -67,10 +67,11 @@ bool FRailwayRouteDefinitionTest::RunTest(const FString&)
 	auto* Asset = MakeDefinition<URailwayRouteDefinition>();
 	Asset->Description = FText::FromString(TEXT("Synthetic route"));
 	Asset->Geo = TSoftObjectPtr<URailwayGeoDefinition>(FSoftObjectPath(TEXT("/Game/Test/Geo.Geo")));
-	TestTrue(TEXT("New fields are not set"), Asset->SchemaVersion == 2 && Asset->Region.IsEmpty() && Asset->Author.IsEmpty() && Asset->DefaultGaugeMeters == 0);
+	TestTrue(TEXT("New fields are not set"), Asset->SchemaVersion == 3 && Asset->Level.IsNull() && Asset->Region.IsEmpty() && Asset->Author.IsEmpty() && Asset->DefaultGaugeMeters == 0);
 	CheckRoundTrip(*this, Asset);
 	Asset->Region = FText::FromString(TEXT("Synthetic region"));
 	Asset->Author = TEXT("Synthetic author");
+	Asset->Level = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Test/Level.Level")));
 	for (const double Gauge : {0.1, 0.75, 0.9, 1.0, 1.435, 3.0})
 	{
 		Asset->DefaultGaugeMeters = Gauge;

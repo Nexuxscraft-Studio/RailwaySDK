@@ -181,7 +181,7 @@ bool FRailwayEditorContextTest::RunTest(const FString&)
 	TestTrue(TEXT("Anchor found"), Editor->Context()->Anchor() == Anchor);
 	TestTrue(TEXT("Editable: ") + Why.ToString(), Editor->CanEdit(Why));
 	for (const auto& Issue : Editor->Issues())
-		TestTrue(TEXT("Only notes: ") + Issue.What.ToString(), Issue.Severity == ERailwayIssueSeverity::Info);
+		TestTrue(TEXT("Only notes: ") + Issue.What.ToString(), Issue.Severity == ERailwayIssueSeverity::Info || Issue.Code == TEXT("Route.NoLevel")); // the level of the test is not saved
 	TestEqual(TEXT("Position of the anchor is the origin"), RailwayRouteOutline::DescribePosition(*Editor->Context(), Anchor->GetActorLocation()).ToString(),
 		FString(TEXT("51.000000 N  9.000000 E  H 200.00 m")));
 
@@ -308,13 +308,13 @@ bool FRailwayEditorUpdateTest::RunTest(const FString&)
 	Step([this, Test, Block, TerrainStatus]
 	{
 		TestFalse(TEXT("Generated landscape is noticed"), HasIssue(TEXT("Terrain.Empty")));
-		TestEqual(TEXT("Generated landscape in the outliner"), TerrainStatus(), FString(TEXT("1 landscape block")));
+		TestEqual(TEXT("Generated landscape in the outliner"), TerrainStatus(), FString(TEXT("1 Landscape, made without a corridor")));
 		Test->World->EditorDestroyActor(Block->Get(), true);
 	});
 	Step([this, Test, Editor, TerrainStatus]
 	{
 		TestTrue(TEXT("Deleted landscape is noticed"), HasIssue(TEXT("Terrain.Empty")));
-		TestEqual(TEXT("No terrain in the outliner"), TerrainStatus(), FString(TEXT("no terrain in this level yet")));
+		TestEqual(TEXT("No terrain in the outliner"), TerrainStatus(), FString(TEXT("no geodata")));
 		Test->Terrain->RuntimeData = TSoftObjectPtr<URailwayTerrainDataAsset>(FSoftObjectPath(TEXT("/Game/RailwayMissing/Data.Data")));
 		Test->Terrain->Sources.AddDefaulted_GetRef().Source = TSoftObjectPtr<URailwayGeoSourceDefinition>(FSoftObjectPath(TEXT("/Game/RailwayMissing/Source.Source")));
 		Test->Terrain->Corridor.CentrelineSource = TEXT("RailwayMissingLine");

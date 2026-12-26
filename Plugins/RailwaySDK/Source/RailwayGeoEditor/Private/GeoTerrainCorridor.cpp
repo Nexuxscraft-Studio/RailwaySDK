@@ -1459,6 +1459,8 @@ bool FRailwayTerrainCorridorService::LoadTile(const URailwayTerrainCorridorAsset
 	return true;
 }
 
+bool FRailwayTerrainCorridorService::CheckOptions(const FRailwayCorridorLandscapeOptions& Options, FString& Error) { return CheckLayout(Options, Error); }
+
 void FRailwayTerrainCorridorService::EstimateCost(const FRailwayCorridorLandscapeOptions& Options, FRailwayCorridorEstimate& Out)
 {
 	const auto Spec = Layout(Options);
@@ -1489,8 +1491,9 @@ bool FRailwayTerrainCorridorService::Estimate(const FRailwayCorridorRequest& Q, 
 	FString ZError;
 	const bool bZ = ChooseZ(M, Existing, Q.Options.VerticalHeadroomMeters, E.Z, bNewZ, ZError);
 	int32 Foreign = 0;
-	for (const auto& Tile : M.Tiles)
+	for (int32 T = 0; T < M.Tiles.Num(); ++T)
 	{
+		const auto& Tile = M.Tiles[T];
 		Out.TilesFull += Tile.Coverage == ERailwayTileCoverage::Full;
 		Out.TilesPartial += Tile.Coverage == ERailwayTileCoverage::Partial;
 		Out.TilesMissing += Tile.Coverage == ERailwayTileCoverage::Missing;
@@ -1500,10 +1503,21 @@ bool FRailwayTerrainCorridorService::Estimate(const FRailwayCorridorRequest& Q, 
 		else
 		{
 			++Out.TilesToGenerate;
-			if (!bZ) continue;
-			for (const ALandscape* L : BlocksInTile(Tile, Existing)) Foreign += IsForeign(*L, Tile, E, *Registry);
+			if (!bZ || BlocksInTile(Tile, Existing).IsEmpty()) continue;
+			Out.UpdatedTiles.Add(Tile.TileId);
+			// The same rule as Generate: a block that grows because more data are available is replaced too.
+			FLandscapePlan Plan;
+			const bool bPartial = Tile.Coverage == ERailwayTileCoverage::Partial;
+			if (bPartial)
+			{
+				FRasterGrid Grid;
+				FString Ignored;
+				if (LoadTile(M, *C.Geo, T, Q.Options, Grid, Ignored)) PlanTile(Grid, E, Q.Options.NoData, Plan, Ignored);
+			}
+			Foreign += Classify(Tile, bPartial ? &Plan : nullptr, Existing, E, *Registry).Replaced;
 		}
 	}
+	Out.BlocksReplaced = Foreign;
 	EstimateCost(Q.Options, Out);
 	Report = FString::Printf(TEXT("Tiles: %d full, %d partial, %d missing, %d not analysed. To generate: %d, unchanged: %d.\n"),
 		Out.TilesFull, Out.TilesPartial, Out.TilesMissing, Out.TilesUnknown, Out.TilesToGenerate, Out.TilesUnchanged);
@@ -1709,6 +1723,7 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 		const bool bLimit = Stats.TilesGenerated >= Limit;
 		if (bLimit || (Progress && !Progress(double(K) / Pending.Num(), FString::Printf(TEXT("Landscape for tile %s (%d of %d)"), *Tile.TileId, K + 1, Pending.Num()))))
 		{
+			Stats.TilesRemaining = Pending.Num() - K;
 			const bool bSaved = Flush();
 			Summary(FString::Printf(TEXT("%s %d tile(s) remain; generate again to continue.%s\n"), bLimit ? TEXT("Run limit reached.") : TEXT("Cancelled."),
 				Pending.Num() - K, bSaved ? TEXT("") : *(TEXT(" Saving failed: ") + Error)));
@@ -1781,6 +1796,7 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 		if (!bOk)
 		{
 			const FString TileError = Error;
+			Stats.TilesRemaining = Pending.Num() - K;
 			Tile.Generation = ERailwayTileGeneration::Failed;
 			Tile.Diagnostics.Add(TEXT("Landscape: failed, see the report of the last run"));
 			const bool bSaved = Flush();
@@ -1798,6 +1814,7 @@ bool FRailwayTerrainCorridorService::Generate(const FRailwayCorridorRequest& Q, 
 		++Stats.TilesGenerated;
 		if (BatchTiles.Num() >= Cost.TilesPerBatch && !Flush())
 		{
+			Stats.TilesRemaining = Pending.Num() - K;
 			Summary(TEXT("Stopped. ") + Error + TEXT("\n"));
 			return false;
 		}

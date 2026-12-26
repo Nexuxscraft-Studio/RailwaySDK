@@ -161,7 +161,7 @@ A tile is complete only if every sample has a height. NoData stays NoData. The "
 | new route, stop or error during the import | finished steps stay in the journal; Continue, Undo or Keep. An unfinished manifest is not saved |
 | existing route, cancel or error | all or nothing: new assets are removed, changed ones restored |
 | existing route, user edits the terrain settings or manifest meanwhile | the edit stays, the import is refused |
-| existing route, crash while saving | reference and manifest may be new and the terrain settings old. The route check reports a different or missing line (`Geodata.LineMismatch`), a new import repairs it. If only the width was changed, the difference is not reported |
+| existing route, crash while saving | reference and manifest may be new and the terrain settings old. The route check reports a different or missing line (`Geodata.LineMismatch`), a new import repairs it. Since 006.5 a different width alone is reported too |
 
 Assets without write access or with unsaved changes are refused before anything is written. Raw files are never changed.
 
@@ -195,9 +195,11 @@ It returns false with a text for the user if geodata is missing, out of date, no
 
 006.5 adds a step after "Import and assign the geodata" to the creation journal (`ERailwayCreationStep`) and raises its format number.
 
-### Create default environment (approved for 006.5, not implemented)
+Done in 006.5, see [LANDSCAPE_WORKFLOW §7](LANDSCAPE_WORKFLOW.md). The gap in the table of §9 is closed: a different width alone is now reported and blocks the generation.
 
-An option on the Level page and later in the workspace. It creates Directional Light, Sky Atmosphere, Sky Light, Volumetric Clouds and Exponential Height Fog.
+### Create default environment (implemented in 006.5)
+
+An option on the Level page and a command in the workspace ([ENVIRONMENT_SETUP](ENVIRONMENT_SETUP.md)). It creates Directional Light, Sky Atmosphere, Sky Light, Volumetric Clouds and Exponential Height Fog.
 
 - For each of the five kinds: if the level already has such an actor, nothing is created and nothing is changed.
 - The actors are ordinary, freely editable Unreal actors without link to the SDK.
