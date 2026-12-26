@@ -790,10 +790,11 @@ An independent review found one medium and six low points, all fixed.
 3. **MQA-002, Open Route did not load the level.** The level reference of point 1 solves it. A test of the whole description found one remaining gap: the engine ends every editor mode
    when it loads a level, so the Railway Mode and its camera coordinates disappeared. Open Route now turns the mode on again. Opening a level without Open Route still ends the mode, as for every mode.
    All `Railway.Editor.*` tests ran again with NullRHI, and selection, route level and Open Route with D3D12.
+   The owner then confirmed by hand (2026-12-26) that Open Route works with SelkeTest, an older route without a level, in the native windows: choose the route, accept the level, save.
 
 Independent QA review found two critical points (Undo could delete terrain of others; height layers could be lost in a failed replacement) and further ones.
 All critical and medium points are fixed and were checked again; the two critical ones have regression tests. See [review](Docs/RailwayEditor/REVIEWS/BUILD006_05_REVIEW.md).
-NOT RUN: any check by a person except the two observations above, native dialogs, killing the editor during a run (only a rebuilt journal), Play In Editor or change of the level during a run,
+NOT RUN: any check by a person except the observations and the run of Open Route above, native dialogs, killing the editor during a run (only a rebuilt journal), Play In Editor or change of the level during a run,
 source control and locked files, full disk (only simulated), packaged run (a Shipping build does not prove it), walking over block borders in the game,
 official data of other providers, corridors longer than 2 km with official data.
 See [quickstart](Docs/RailwayEditor/LANDSCAPE_QUICKSTART.md), [environment](Docs/RailwayEditor/ENVIRONMENT_SETUP.md),

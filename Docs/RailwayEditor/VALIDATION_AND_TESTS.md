@@ -130,7 +130,7 @@ This is automation, not a test by a person.
 
 NOT RUN in 006.5: native dialogs; killing the editor during the generation; Play In Editor, change of the level or closing the window while terrain is generated or rolled back; read-only files and source control; undo in an existing level with an own light after reopening; current data layer; Level Instances and Blueprints with light components on real assets; full disk; packaged run; official data of other providers.
 
-Also NOT RUN for the level of a route: the native window for choosing a route and the native save window; two matching levels for an older route; source control; a cook of a route with its level; a schema 3 file in an older SDK.
+Also NOT RUN for the level of a route: the native save window with unsaved changes in the open level (choosing a route in the native window was confirmed by the owner with SelkeTest, 2026-12-26); two matching levels for an older route; source control; a cook of a route with its level; a schema 3 file in an older SDK.
 
 ### Checks by hand for the owner
 
