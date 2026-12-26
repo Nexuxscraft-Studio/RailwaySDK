@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RailwayEditorTypes.h"
+#include "RailwayGeodataSession.h"
 #include "RailwayRouteDraft.h"
 
 /** Pages A to H of ROUTE_CREATION_WIZARD §1. */
@@ -10,6 +11,7 @@ struct FRailwayWizardIssue : FRailwayEditorIssue
 {
 	ERailwayWizardPage Page = ERailwayWizardPage::General;
 	FName Field; // name of the draft member that the message belongs to
+	bool bGeodata = false; // shown by the geodata panel of the page
 };
 
 /** Coordinate systems that a draft stands for. Codes are empty while they are not decided. */
@@ -22,6 +24,7 @@ struct FRailwaySummaryLine
 {
 	FText Topic; // empty: same topic as the line before
 	FText Label, Value;
+	bool bLater = false; // first line of what is not created now
 };
 
 /** Rules of the wizard, free of UI. Everything here only reads; nothing is created. */
@@ -45,6 +48,8 @@ namespace RailwayWizard
 	FName TerrainId(const FRailwayRouteDraft& Draft);
 	/** Long package names of the route set, in the order geo, terrain, route. */
 	TArray<FString> AssetPackages(const FRailwayRouteDraft& Draft);
+	/** Reference line and corridor manifest, if geodata is chosen. */
+	TArray<FString> GeodataPackages(const FRailwayRouteDraft& Draft);
 	FString LevelPackage(const FRailwayRouteDraft& Draft);
 	FString PackageFile(const FString& Package, bool bMap);
 
@@ -53,6 +58,12 @@ namespace RailwayWizard
 	/** Issues of all input pages, errors first. */
 	TArray<FRailwayWizardIssue> CheckAll(const FRailwayRouteDraft& Draft);
 	bool HasErrors(const TArray<FRailwayWizardIssue>& Issues);
+	FRailwayWizardIssue ToIssue(const FRailwayGeodataProblem& Problem);
+
+	/** Takes the width over from the text field. 0 while it is not a number. */
+	void SyncGeodata(FRailwayRouteDraft& Draft);
+	/** Origin and ID for the check of the files. The geo reference is null while the page Origin has errors. */
+	FRailwayGeodataTarget GeodataTarget(const FRailwayRouteDraft& Draft);
 
 	/** Fills templates for the asset writer. The draft must have no errors. */
 	bool MakeDefinitions(const FRailwayRouteDraft& Draft, URailwayGeoDefinition& Geo, URailwayTerrainDefinition& Terrain, URailwayRouteDefinition& Route, FText& Error);

@@ -707,3 +707,36 @@ Manual checks by the owner so far: on 2026-12-25 a route (SelkeTest, 1000 mm, ne
 owner's editor and opened in the workspace with its assets, level and anchor; terrain generation confirmed; the workspace was opened by hand with the
 generated terrain. The absolute geographic accuracy was **not** checked independently.
 See [quickstart](Docs/RailwayEditor/WIZARD_QUICKSTART.md), [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).
+
+Addition of 2026-12-26 to the manual check of 006.3 (merged in PR 44): the owner's route SelkeTest had saved and linked
+route, geo and terrain definition, a new World Partition level with anchor, the origin read back from the saved level, 1.000 mm,
+schema 2, and validation with 0 errors, 0 warnings, 1 note. Not all edge cases were tried by hand.
+
+## Build 006.4 — RailwayEditor automated geodata import (implemented, draft PR)
+
+2026-12-26, feature/build006-04-automated-geodata-import on f4a1ffe. The owner ended the planned development pause early.
+The pages Reference and Elevation of the wizard check chosen files and import them with the route: line, coordinate and height
+systems, duplicates, coverage per tile, provenance. **Import Geodata** does the same for an existing route; its origin stays locked.
+One service in RailwayGeoEditor (`GeodataImport.h`, `GeoDataRoots.h`) serves both. Readers, transforms, corridor plan and manifest
+of 005.3 to 005.10 are reused. Changed modules: RailwayGeoEditor, RailwayEditor. No runtime module, no Build.cs, no asset schema
+changed; the creation journal has format 2.
+Not included: terrain generation and the default environment (006.5), imagery (006.6).
+Checks that ran on the final code, UE 5.9.0:
+
+- Win64 Development Editor and Win64 Shipping built with `-DisableAdaptiveUnity`.
+- Automation NullRHI 118/118 (8 new `Railway.Editor.Geodata.*`). Some tests only note that their external data is missing.
+- `Railway.Editor` with D3D12 24/24, with key and mouse events and pictures.
+- Official data with D3D12: `Railway.Editor.Geodata.RealRoute`, `Railway.Geo.Corridor.RealRoute`, `Railway.Geo.Corridor.Gernrode`,
+  `Railway.Geo.Landscape.Gernrode`, `Railway.Geo.Raster.Gernrode` 5/5.
+
+Gernrode run (provisional origin 51.725 N, 11.135 E, 200 m; self-drawn line of 1.98 km; four DGM1 files, dl-de/by-2-0, not in Git):
+EPSG:25832 from the files, EPSG:7837 from the provider's text after a click. Corridor 3000 m: 56 tiles, 9 complete, 16 partly,
+31 without heights, 27.5 % of the area, complete up to 870 m on each side. Check of the coverage 11 s, creation 1.1 s, longest frame 0.65 s,
+editor process 4.4 GB, at most 4.5 GB. Later import with 250 m: 5 of 5 tiles complete. Route check 0 errors, 0 warnings, 2 notes.
+Independent QA review in two rounds found two blockers and further points; fixed and tested, see
+[review](Docs/RailwayEditor/REVIEWS/BUILD006_04_REVIEW.md). The last fixes were not reviewed again.
+NOT RUN: native file dialogs (the tests call the function behind the button), any check by a person, closing the editor during a later
+import, crash between its saves, source control, symbolic link, `subst` and network path, scaled displays, very large folders,
+schema 2 in an older SDK, packaged run.
+See [quickstart](Docs/RailwayEditor/GEODATA_QUICKSTART.md), [workflow and handover to 006.5](Docs/RailwayEditor/GEODATA_WORKFLOW.md),
+[tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).

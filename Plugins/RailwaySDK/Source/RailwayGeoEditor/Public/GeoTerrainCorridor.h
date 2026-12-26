@@ -125,8 +125,47 @@ struct FRailwayCorridorEstimate
 	double Seconds = 0;
 };
 
+/** What one elevation file contains, for messages. File.Error is empty when it is usable with the settings of the set. */
+struct FRailwayElevationProbe
+{
+	FRailwayTerrainSourceFile File;
+	FString Format;
+	/** "EPSG:n" as written in the file, or empty. */
+	FString EmbeddedHorizontal, EmbeddedVertical;
+	TOptional<double> NoData;
+	bool bDecoded = false;
+};
+
 /** Called between units of work with a 0..1 fraction; return false to cancel. Finished work stays valid. */
 using FRailwayCorridorProgress = TFunction<bool(double Fraction, const FString& What)>;
+
+/**
+ * Plan and coverage of a manifest in small steps, without level or anchor. The manifest may be a transient object, so a corridor
+ * can be checked before any asset exists. Do not change manifest or geo reference while an analysis is running. Game thread.
+ */
+class RAILWAYGEOEDITOR_API FRailwayCorridorAnalysis
+{
+public:
+	FRailwayCorridorAnalysis(URailwayTerrainCorridorAsset& Manifest, const URailwayGeoDefinition& Geo, FName RouteId,
+		const FRailwayCorridorLandscapeOptions& Options = FRailwayCorridorLandscapeOptions());
+	~FRailwayCorridorAnalysis();
+	/** One unit of work: the plan, a few files, the assignment or one tile. False when nothing is left. */
+	bool Step();
+	/** Finished tiles stay valid. */
+	void Cancel();
+	bool IsFinished() const;
+	bool Succeeded() const;
+	bool WasCancelled() const;
+	double Fraction() const;
+	/** Next unit of work; empty for very short ones. */
+	FString What() const;
+	const FString& Report() const;
+	const FRailwayCorridorStats& Stats() const;
+
+private:
+	struct FState;
+	TUniquePtr<FState> State;
+};
 
 /**
  * Corridor terrain workflow on top of the 005.4 vector import, the 005.5 raster readers and the
@@ -136,17 +175,34 @@ using FRailwayCorridorProgress = TFunction<bool(double Fraction, const FString& 
 class RAILWAYGEOEDITOR_API FRailwayTerrainCorridorService
 {
 public:
-	static URailwayTerrainCorridorAsset* CreateManifest(const FString& Folder, FName Name, FString& Error);
+	/** Creates and saves a new manifest, empty or with the content of a template. Never replaces an asset; leaves nothing after a failure. */
+	static URailwayTerrainCorridorAsset* CreateManifest(const FString& Folder, FName Name, FString& Error, const URailwayTerrainCorridorAsset* Template = nullptr);
 	static bool SaveManifest(URailwayTerrainCorridorAsset& Manifest, FString& Error);
 
 	/** Selects the data tiles that intersect the corridor. Keeps results of tiles that stay in the plan. */
 	static bool Plan(const FRailwayCorridorRequest& Request, UWorld* World, FString& Report, FRailwayCorridorStats* Stats = nullptr);
+
+	/** The same without a level. */
+	static bool Plan(URailwayTerrainCorridorAsset& Manifest, const URailwayGeoDefinition& Geo, FName RouteId, FString& Report, FRailwayCorridorStats* Stats = nullptr);
 
 	/** Indexes the elevation files, assigns them by georeferencing and measures the coverage of every changed tile. */
 	static bool Analyze(const FRailwayCorridorRequest& Request, UWorld* World, const FRailwayCorridorProgress& Progress,
 		FString& Report, FRailwayCorridorStats* Stats = nullptr);
 
 	static bool Estimate(const FRailwayCorridorRequest& Request, UWorld* World, FRailwayCorridorEstimate& Out, FString& Report);
+
+	/** Memory and time for Out.TilesToGenerate, from the reference measurement of Build 005.8. */
+	static void EstimateCost(const FRailwayCorridorLandscapeOptions& Options, FRailwayCorridorEstimate& Out);
+
+	/** Reads and checks one file with the readers of the analysis. Known content is hashed, but not decoded again. Thread safe. */
+	static FRailwayElevationProbe ProbeFile(const FRailwayTerrainSourceFile& Listed, const FRailwayTerrainSourceSet& Set, const TArray<FRailwayElevationProbe>& Known);
+	/** Files that the source sets of a manifest select, not read yet. */
+	static bool ListSourceFiles(const URailwayTerrainCorridorAsset& Manifest, TArray<FRailwayTerrainSourceFile>& Out, FString& Error);
+	static bool IsDuplicate(const FRailwayTerrainSourceFile& File);
+	/** False if origin, reference line, width or source sets changed since the last analysis. Changed files on disk are not noticed. */
+	static bool IsCurrent(const URailwayTerrainCorridorAsset& Manifest, const URailwayGeoDefinition& Geo);
+	/** Local cache of resampled heights. Can be deleted at any time. */
+	static FString CacheFolder(FName RouteId);
 
 	/** Generates or updates pending tiles in memory-bounded batches; each batch is saved and unloaded. Resumable. */
 	static bool Generate(const FRailwayCorridorRequest& Request, UWorld* World, const FRailwayCorridorProgress& Progress,

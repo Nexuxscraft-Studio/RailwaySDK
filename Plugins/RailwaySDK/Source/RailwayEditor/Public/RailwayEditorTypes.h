@@ -38,6 +38,7 @@ namespace RailwaySelection
 	inline const FName Reference = TEXT("Reference");
 	inline const FName Terrain = TEXT("Terrain");
 	inline const FName Source = TEXT("Source");
+	inline const FName Corridor = TEXT("Corridor");
 	inline const FName Tracks = TEXT("Tracks");
 }
 

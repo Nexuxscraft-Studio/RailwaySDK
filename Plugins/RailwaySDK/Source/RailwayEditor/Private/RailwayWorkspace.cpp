@@ -10,6 +10,7 @@
 #include "RailwayDefinitions.h"
 #include "RailwayEditorMode.h"
 #include "RailwayEditorSubsystem.h"
+#include "SRailwayGeodataPanel.h"
 #include "SRailwayRouteWizard.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -96,6 +97,7 @@ void RailwayWorkspace::Open()
 }
 
 void RailwayWorkspace::NewRoute() { SRailwayRouteWizard::Open(); }
+void RailwayWorkspace::ImportGeodata() { SRailwayGeodataWindow::Open(); }
 
 void RailwayWorkspace::ChooseRoute()
 {

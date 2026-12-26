@@ -2,9 +2,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
 #include "CrsCatalog.h"
-#include "DesktopPlatformModule.h"
 #include "Editor.h"
-#include "EditorDirectories.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
@@ -19,6 +17,9 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayWorkspace.h"
+#include "RailwayWidgets.h"
+#include "Algo/Count.h"
+#include "SRailwayGeodataPanel.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -32,6 +33,7 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -39,44 +41,12 @@
 
 #define LOCTEXT_NAMESPACE "SRailwayRouteWizard"
 
+using namespace RailwayUi;
+
 namespace
 {
 TWeakPtr<SWindow> OpenWindow;
 TWeakPtr<SRailwayRouteWizard> OpenWizard;
-
-const FSlateBrush* SeverityIcon(ERailwayIssueSeverity Severity)
-{
-	return FAppStyle::GetBrush(Severity == ERailwayIssueSeverity::Error ? "Icons.ErrorWithColor" : Severity == ERailwayIssueSeverity::Warning ? "Icons.WarningWithColor" : "Icons.InfoWithColor");
-}
-
-FText SeverityWord(ERailwayIssueSeverity Severity)
-{
-	return Severity == ERailwayIssueSeverity::Error ? LOCTEXT("Error", "Error") : Severity == ERailwayIssueSeverity::Warning ? LOCTEXT("Warning", "Warning") : LOCTEXT("Note", "Note");
-}
-
-TSharedRef<STextBlock> Paragraph(const FText& Text, bool bSubdued = false)
-{
-	auto Block = SNew(STextBlock).Text(Text).AutoWrapText(true);
-	if (bSubdued) Block->SetColorAndOpacity(FSlateColor::UseSubduedForeground());
-	return Block;
-}
-
-TSharedRef<STextBlock> Title(const FText& Text)
-{
-	return SNew(STextBlock).Text(Text).Font(FAppStyle::GetFontStyle("HeadingSmall")).AutoWrapText(true);
-}
-
-TSharedRef<SButton> Button(FName Id, const FText& Text, TFunction<void()> Run, bool bPrimary = false, const FText& Tip = {}, TAttribute<bool> Enabled = true)
-{
-	return SNew(SButton).Tag(Id).ButtonStyle(FAppStyle::Get(), bPrimary ? "PrimaryButton" : "Button").HAlign(HAlign_Center).VAlign(VAlign_Center).ToolTipText(Tip).IsEnabled(Enabled)
-		.OnClicked_Lambda([Run = MoveTemp(Run)] { Run(); return FReply::Handled(); })
-		[SNew(STextBlock).Text(Text).TextStyle(FAppStyle::Get(), bPrimary ? "PrimaryButtonText" : "ButtonText")];
-}
-
-TAttribute<EVisibility> When(TFunction<bool()> Condition)
-{
-	return TAttribute<EVisibility>::CreateLambda([Condition = MoveTemp(Condition)] { return Condition() ? EVisibility::Visible : EVisibility::Collapsed; });
-}
 
 FText When(int64 Milliseconds)
 {
@@ -87,71 +57,6 @@ FText NameOf(const FRailwayRouteDraft& Draft)
 {
 	return Draft.Name.TrimStartAndEnd().IsEmpty() ? LOCTEXT("Unnamed", "(no name yet)") : FText::FromString(Draft.Name);
 }
-
-/** Search in the coordinate system registry. */
-class SCrsPicker final : public SCompoundWidget
-{
-public:
-	DECLARE_DELEGATE_OneParam(FOnPicked, const FString&);
-	SLATE_BEGIN_ARGS(SCrsPicker) {}
-		SLATE_ARGUMENT(ERailwayCrsKind, Kind)
-		SLATE_EVENT(FOnPicked, OnPicked)
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& Args)
-	{
-		Kind = Args._Kind;
-		OnPicked = Args._OnPicked;
-		ChildSlot
-		[
-			SNew(SBox).WidthOverride(520).HeightOverride(320).Padding(6)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[SNew(SSearchBox).HintText(LOCTEXT("CrsSearch", "Search by country, name or EPSG code")).OnTextChanged(this, &SCrsPicker::Find)]
-				+ SVerticalBox::Slot().FillHeight(1).Padding(0, 6)
-				[
-					SAssignNew(List, SListView<TSharedPtr<Railway::Geo::FCrsListEntry>>).ListItemsSource(&Items).SelectionMode(ESelectionMode::Single)
-					.OnGenerateRow_Lambda([](TSharedPtr<Railway::Geo::FCrsListEntry> Entry, const TSharedRef<STableViewBase>& Owner)
-					{
-						return SNew(STableRow<TSharedPtr<Railway::Geo::FCrsListEntry>>, Owner).Padding(3).ToolTipText(FText::FromString(Entry->Area))
-						[
-							SNew(SVerticalBox)
-							+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::Format(Entry->bSupported ? INVTEXT("{0}  {1}") : LOCTEXT("CrsNotYet", "{0}  {1}  (not supported yet)"), FText::FromString(Entry->Code), FText::FromString(Entry->Name)))]
-							+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Entry->Area)).ColorAndOpacity(FSlateColor::UseSubduedForeground()).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
-						];
-					})
-					.OnSelectionChanged_Lambda([this](TSharedPtr<Railway::Geo::FCrsListEntry> Entry, ESelectInfo::Type How)
-					{
-						if (!Entry || How == ESelectInfo::OnNavigation || How == ESelectInfo::Direct) return;
-						OnPicked.ExecuteIfBound(Entry->Code);
-						FSlateApplication::Get().DismissAllMenus();
-					})
-				]
-				+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] { return Status; }).ColorAndOpacity(FSlateColor::UseSubduedForeground())]
-			]
-		];
-		Find({});
-	}
-
-private:
-	void Find(const FText& Text)
-	{
-		constexpr int32 Limit = 100;
-		const auto Result = Railway::Geo::ListCrs(Kind, Text.ToString(), Limit);
-		Items.Reset();
-		for (const auto& Entry : Result.Value) Items.Add(MakeShared<Railway::Geo::FCrsListEntry>(Entry));
-		Status = Result.Status != Railway::Geo::EGeoImportStatus::Ok ? LOCTEXT("CrsUnavailable", "The database of coordinate systems could not be opened.")
-			: Items.Num() == Limit ? FText::Format(LOCTEXT("CrsMany", "Only the first {0} are shown. Enter more to narrow the search."), Limit)
-			: FText::Format(LOCTEXT("CrsCount", "{0} found"), Items.Num());
-		List->RequestListRefresh();
-	}
-
-	ERailwayCrsKind Kind = ERailwayCrsKind::None;
-	FOnPicked OnPicked;
-	FText Status;
-	TArray<TSharedPtr<Railway::Geo::FCrsListEntry>> Items;
-	TSharedPtr<SListView<TSharedPtr<Railway::Geo::FCrsListEntry>>> List;
-};
 }
 
 TSharedPtr<SRailwayRouteWizard> SRailwayRouteWizard::Current() { return OpenWizard.Pin(); }
@@ -189,6 +94,10 @@ void SRailwayRouteWizard::CloseNow()
 void SRailwayRouteWizard::Construct(const FArguments&)
 {
 	Inputs = RailwayWizard::MakeDraft();
+	Geodata = MakeShared<FRailwayGeodataSession>(Inputs.Geodata);
+	Geodata->OnDone.AddSP(this, &SRailwayRouteWizard::OnGeodata);
+	Geodata->OnInputs.AddSP(this, &SRailwayRouteWizard::OnGeodata);
+	Geodata->OnField.AddSPLambda(this, [this] { if (State == EPhase::Edit) bUnsaved = true; });
 	ChildSlot
 	[
 		SNew(SBorder).BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder")).Padding(0)
@@ -235,6 +144,7 @@ void SRailwayRouteWizard::Show(EPhase Phase)
 	State = Phase;
 	IssueBoxes.Reset();
 	PageIssues.Reset();
+	GeodataPanel.Reset();
 	TSharedRef<SWidget> Content = Phase == EPhase::Start ? StartView() : Phase == EPhase::Edit ? PageView() : Phase == EPhase::Stopped ? StoppedView()
 		: Phase == EPhase::Undo ? UndoView() : Phase == EPhase::Done ? DoneView() : ProgressView();
 	Body->SetContent(
@@ -326,6 +236,13 @@ TSharedRef<SWidget> SRailwayRouteWizard::ProgressView() const
 			[SNew(SBox).WidthOverride(16).HeightOverride(16)[SNew(SImage).Image(FAppStyle::GetBrush(bDone ? "Icons.SuccessWithColor" : bFailed ? "Icons.ErrorWithColor" : bNow ? "Icons.ArrowRight" : "Icons.Minus"))]]
 			+ SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Text(FText::Format(LOCTEXT("StepLine", "{0}: {1}"), FRailwayRouteCreation::StepName(ERailwayCreationStep(I)), Word))]
 		];
+		if (bNow && I == int32(ERailwayCreationStep::Geodata)) // bound, because a rebuild in every frame would swallow clicks
+			Box->AddSlot().AutoHeight().Padding(24, 2)
+			[
+				SNew(SVerticalBox).Visibility(RailwayUi::When([this] { return Creation && !Creation->Detail().IsEmpty(); }))
+				+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] { return Creation ? Creation->Detail() : FText(); }).ColorAndOpacity(FSlateColor::UseSubduedForeground())]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)[SNew(SProgressBar).Percent_Lambda([this] { return TOptional<float>(Creation ? float(Creation->Fraction()) : 0.f); })]
+			];
 	}
 	return Box;
 }
@@ -372,6 +289,7 @@ TSharedRef<SWidget> SRailwayRouteWizard::DoneView()
 	};
 	TArray<FText> Made;
 	for (const FString& Package : RailwayWizard::AssetPackages(Inputs)) Made.Add(FText::FromString(Package));
+	for (const FString& Package : RailwayWizard::GeodataPackages(Inputs)) Made.Add(FText::FromString(Package));
 	Made.Add(FText::Format(Inputs.bNewLevel ? LOCTEXT("MadeLevel", "{0} (new World Partition level)") : LOCTEXT("MadeAnchor", "{0} (existing level, one route anchor added)"), FText::FromString(RailwayWizard::LevelPackage(Inputs))));
 	Section(LOCTEXT("DoneMade", "Created and saved"), Made);
 
@@ -384,18 +302,20 @@ TSharedRef<SWidget> SRailwayRouteWizard::DoneView()
 		for (const auto& Issue : Workspace->Issues()) ++Count[int32(Issue.Severity)];
 		Section(LOCTEXT("DoneCheck", "Route check"), {FText::Format(LOCTEXT("DoneCounts", "{0} {0}|plural(one=error,other=errors), {1} {1}|plural(one=warning,other=warnings), {2} {2}|plural(one=note,other=notes)"), Count[2], Count[1], Count[0])});
 	}
+	if (!Inputs.Geodata.IsEmpty())
+	{
+		TArray<FText> Lines;
+		if (Geodata->IsCurrent()) Lines = RailwayGeodataUi::DescribeCoverage(*Geodata->Check);
+		else // continued after an interruption: this window has not checked the files itself
+			for (const auto* Manifest : FRailwayGeodataImport::FindManifests(FName(Inputs.RouteId)))
+				Lines.Add(FText::Format(LOCTEXT("DoneTiles", "{0} of {1} tiles are complete. Details: Tools > Railway > Import Geodata."), Algo::CountIf(Manifest->Tiles, [](const auto& Tile) { return Tile.Coverage == ERailwayTileCoverage::Full; }), Manifest->Tiles.Num()));
+		Section(LOCTEXT("DoneGeodata", "Geodata, checked and assigned"), Lines);
+	}
 	Section(LOCTEXT("DoneMissing", "Not there yet"), {
-		LOCTEXT("MissingTerrain", "Terrain: only its settings are saved. Import elevation data and generate it with Tools > Railway > Terrain Corridor. That tool asks for the corridor width again."),
-		LOCTEXT("MissingLine", "Reference line: import it with Tools > Railway > Import Geo Vector Reference. Terrain needs it."),
+		Inputs.Geodata.Elevation.IsEmpty() ? LOCTEXT("MissingHeights", "Elevation data: add it with Tools > Railway > Import Geodata. Terrain needs it and a reference line.")
+			: LOCTEXT("MissingTerrain", "Terrain: generate it with Tools > Railway > Terrain Corridor. Line, width and files are already set there."),
 		LOCTEXT("MissingTrack", "Tracks and imagery come with later versions."),
 		Inputs.bNewLevel ? LOCTEXT("MissingLight", "The new level is empty and has no light. Add a sky with Window > Env. Light Mixer.") : LOCTEXT("ExistingSame", "Other content of the existing level was not changed.")});
-	if (!Inputs.ReferenceFiles.IsEmpty() || !Inputs.ElevationFiles.IsEmpty())
-	{
-		TArray<FText> Noted;
-		for (const auto* List : {&Inputs.ReferenceFiles, &Inputs.ElevationFiles})
-			for (const auto& File : *List) Noted.Add(FText::FromString(File.Name));
-		Section(LOCTEXT("DoneNoted", "Files you noted for the import"), Noted);
-	}
 	if (!Failure.IsEmpty()) Box->AddSlot().AutoHeight().Padding(0, 14)[IssueLine({ERailwayIssueSeverity::Warning, NAME_None, Failure, LOCTEXT("OpenByHand", "The route itself is saved. Open it with Open Route.")})];
 	return Box;
 }
@@ -607,7 +527,7 @@ void SRailwayRouteWizard::CrsField(FRow& Page, FName Id, FString FRailwayRouteDr
 			SNew(SComboButton).ButtonContent()[SNew(STextBlock).Text(LOCTEXT("Search", "Search..."))]
 			.OnGetMenuContent_Lambda([this, Id, Member, Kind]
 			{
-				return SNew(SCrsPicker).Kind(ERailwayCrsKind(Kind)).OnPicked_Lambda([this, Id, Member](const FString& Code) { Inputs.*Member = Code; Changed(Id); });
+				return CrsPicker(ERailwayCrsKind(Kind), [this, Id, Member](const FString& Code) { Inputs.*Member = Code; Changed(Id); });
 			})
 		]
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(6, 0)
@@ -619,30 +539,6 @@ void SRailwayRouteWizard::CrsField(FRow& Page, FName Id, FString FRailwayRouteDr
 				return !Code.IsEmpty() && Railway::Geo::MakeCrsReference(Code, Reference) == Railway::Geo::EGeoImportStatus::Ok ? FText::FromString(Reference.CachedName) : FText();
 			})
 		], {}, When([this] { return !Inputs.bUsePreset; }));
-}
-
-void SRailwayRouteWizard::Files(FRow& Page, FName Id, TArray<FRailwayDraftFile> FRailwayRouteDraft::*Member, const FString& Filter)
-{
-	auto List = SNew(SVerticalBox);
-	for (int32 I = 0; I < (Inputs.*Member).Num(); ++I)
-	{
-		const auto& File = (Inputs.*Member)[I];
-		List->AddSlot().AutoHeight().Padding(0, 2)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-			[SNew(STextBlock).Text(FText::Format(LOCTEXT("FileLine", "{0}  ({1}), noted, not imported"), FText::FromString(File.Name), FText::AsMemory(uint64(FMath::Max<int64>(File.SizeBytes, 0))))).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(NAME_None, LOCTEXT("Remove", "Remove"), [this, Id, Member, I]
-			{
-				if (!(Inputs.*Member).IsValidIndex(I)) return;
-				(Inputs.*Member).RemoveAt(I);
-				Changed(Id);
-				Show(EPhase::Edit);
-			})]
-		];
-	}
-	List->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4)[Button(FName(Id.ToString() + TEXT(".Add")), LOCTEXT("AddFiles", "Note files..."), [this, Member, Filter] { ChooseFiles(Member, Filter); }, false, LOCTEXT("AddFilesTip", "Only name and size are noted, so that you can find the files again. They are not opened, copied or imported."))];
-	Field(Page, Id, LOCTEXT("FilesLabel", "Files you already have"), LOCTEXT("FilesTip", "Optional. A reminder for the import after creation."), List);
 }
 
 void SRailwayRouteWizard::General(FRow& Page)
@@ -714,18 +610,19 @@ void SRailwayRouteWizard::Origin(FRow& Page)
 void SRailwayRouteWizard::Reference(FRow& Page)
 {
 	Heading(Page, LOCTEXT("ReferenceTitle", "Do you have a line of the route?"));
-	Help(Page, LOCTEXT("ReferenceHelp", "A line from a map (KML, KMZ, GeoJSON, GPX or CSV) shows where the route runs. Terrain is generated along it. You can skip this page: the import is a separate step after creation, with Tools > Railway > Import Geo Vector Reference."));
-	Files(Page, TEXT("ReferenceFiles"), &FRailwayRouteDraft::ReferenceFiles, TEXT("Reference lines (*.kml;*.kmz;*.geojson;*.json;*.gpx;*.csv)|*.kml;*.kmz;*.geojson;*.json;*.gpx;*.csv"));
+	Help(Page, LOCTEXT("ReferenceHelp", "A line from a map (KML, KMZ, GeoJSON, GPX or CSV) shows where the route runs. Terrain is prepared along it; it never becomes a track. You can skip this page and add the line later with Tools > Railway > Import Geodata."), When([this] { return Inputs.bGeographic; }));
+	Help(Page, LOCTEXT("ReferenceLocal", "A synthetic route has no place on Earth and uses no geodata."), When([this] { return !Inputs.bGeographic; }));
+	if (Inputs.bGeographic || !Inputs.Geodata.IsEmpty()) Add(Page, SAssignNew(GeodataPanel, SRailwayGeodataPanel).Session(Geodata).Reference(true));
 }
 
 void SRailwayRouteWizard::Elevation(FRow& Page)
 {
 	Heading(Page, LOCTEXT("ElevationTitle", "How should the terrain be?"));
-	Help(Page, LOCTEXT("ElevationHelp", "These are only settings. The wizard does not import elevation data and does not generate terrain. Both are separate steps after creation, with Tools > Railway > Terrain Corridor. The standard values fit most routes."));
+	Help(Page, LOCTEXT("ElevationHelp", "Choose the folder with your elevation data. The wizard finds the files that the route needs, checks them and shows which part of the corridor they cover. They are assigned to the route when it is created; the terrain itself is generated in a separate step. The standard values fit most routes."));
 	TextField(Page, TEXT("CorridorMeters"), &FRailwayRouteDraft::CorridorMeters, LOCTEXT("Corridor", "Width on each side"), LOCTEXT("CorridorTip", "Distance from the line to the edge of the terrain. 3000 m shows hills in the distance."), {}, LOCTEXT("Metres", "m"));
 	Field(Page, TEXT("TerrainLevel"), LOCTEXT("Resolution", "Distance of heights"), LOCTEXT("ResolutionTip", "A smaller distance shows more detail and needs more memory."), Choice<int32>(TEXT("TerrainLevel"), &FRailwayRouteDraft::TerrainLevel, {
 		{0, LOCTEXT("Fine", "1 m (standard, for DGM1 data)"), {}}, {1, LOCTEXT("Medium", "4 m (for later versions)"), {}}, {2, LOCTEXT("Coarse", "16 m (for later versions)"), {}}}));
-	Files(Page, TEXT("ElevationFiles"), &FRailwayRouteDraft::ElevationFiles, TEXT("Elevation data (*.tif;*.tiff;*.asc;*.xyz)|*.tif;*.tiff;*.asc;*.xyz"));
+	if (Inputs.bGeographic || !Inputs.Geodata.IsEmpty()) Add(Page, SAssignNew(GeodataPanel, SRailwayGeodataPanel).Session(Geodata).Reference(false));
 }
 
 void SRailwayRouteWizard::Level(FRow& Page)
@@ -780,7 +677,13 @@ void SRailwayRouteWizard::Summary(FRow& Page)
 			[Button(NAME_None, FText::Format(LOCTEXT("GoToPage", "Go to {0}"), RailwayWizard::PageName(Issue.Page)), [this, Target = Issue.Page] { GoTo(Target); })]
 		];
 	}
-	for (const auto& Line : RailwayWizard::Summary(Inputs))
+	auto Lines = RailwayWizard::Summary(Inputs);
+	if (Geodata->IsCurrent() && Geodata->Check->Manifest() && !Inputs.Geodata.IsEmpty())
+	{
+		const int32 At = Lines.IndexOfByPredicate([](const auto& Line) { return Line.bLater; });
+		Lines.Insert({{}, LOCTEXT("SumCoverage", "Coverage"), FText::Join(INVTEXT("\n"), RailwayGeodataUi::DescribeCoverage(*Geodata->Check))}, At == INDEX_NONE ? Lines.Num() : At);
+	}
+	for (const auto& Line : Lines)
 	{
 		if (!Line.Topic.IsEmpty()) Page.AddSlot().AutoHeight().Padding(0, 14, 0, 4)[SNew(STextBlock).Text(Line.Topic).Font(FAppStyle::GetFontStyle("NormalFontBold"))];
 		Page.AddSlot().AutoHeight().Padding(12, 2)
@@ -790,18 +693,6 @@ void SRailwayRouteWizard::Summary(FRow& Page)
 			+ SHorizontalBox::Slot().FillWidth(1)[Paragraph(Line.Value)]
 		];
 	}
-}
-
-TSharedRef<SWidget> SRailwayRouteWizard::IssueLine(const FRailwayEditorIssue& Issue)
-{
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 1, 6, 0)[SNew(SBox).WidthOverride(16).HeightOverride(16)[SNew(SImage).Image(SeverityIcon(Issue.Severity))]]
-		+ SHorizontalBox::Slot().FillWidth(1)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Paragraph(FText::Format(LOCTEXT("IssueText", "{0}: {1}"), SeverityWord(Issue.Severity), Issue.What))]
-			+ SVerticalBox::Slot().AutoHeight()[Paragraph(Issue.Fix, true)]
-		];
 }
 
 // ---------------------------------------------------------------- actions
@@ -816,7 +707,12 @@ void SRailwayRouteWizard::Changed(FName Id)
 
 void SRailwayRouteWizard::Check()
 {
+	RailwayWizard::SyncGeodata(Inputs);
+	Geodata->SetTarget(RailwayWizard::GeodataTarget(Inputs));
 	Found = RailwayWizard::CheckAll(Inputs);
+	for (const auto& Problem : Geodata->Problems()) // results of the file check
+		if (!Found.ContainsByPredicate([&Problem](const auto& Issue) { return Issue.Code == Problem.Code; })) Found.Add(RailwayWizard::ToIssue(Problem));
+	Found.StableSort([](const auto& A, const auto& B) { return A.Severity > B.Severity; });
 	ShowIssues();
 }
 
@@ -831,9 +727,11 @@ void SRailwayRouteWizard::ShowIssues()
 	for (const auto& Box : IssueBoxes) Box.Value->ClearChildren();
 	PageIssues->ClearChildren();
 	const bool bLeftOnce = (Inputs.VisitedPages & (1 << Inputs.Page)) != 0;
+	Geodata->bShowAll = bLeftOnce;
+	if (GeodataPanel) GeodataPanel->ShowProblems();
 	for (const auto& Issue : Found)
 	{
-		if (int32(Issue.Page) != Inputs.Page) continue;
+		if (int32(Issue.Page) != Inputs.Page || (Issue.bGeodata && GeodataPanel)) continue; // the panel shows its own
 		// An empty field on a new page is not a mistake yet.
 		if (!bLeftOnce && Issue.Severity == ERailwayIssueSeverity::Error && !Issue.Field.IsNone() && !Edited.Contains(Issue.Field)) continue;
 		const auto* Box = IssueBoxes.Find(Issue.Field);
@@ -907,8 +805,8 @@ void SRailwayRouteWizard::Create()
 	if (!Creation)
 	{
 		Check();
-		FText Error;
-		if (!RailwayDrafts::Save(Inputs, Error) || !(Creation = FRailwayRouteCreation::Start(Inputs, Error)))
+		FText Error = LOCTEXT("StillErrors", "The route cannot be created yet. The list shows what is missing.");
+		if (RailwayWizard::HasErrors(Found) || !RailwayDrafts::Save(Inputs, Error) || !(Creation = FRailwayRouteCreation::Start(Inputs, Error, &*Geodata->Check)))
 		{
 			Message = Error;
 			Show(EPhase::Edit);
@@ -925,6 +823,7 @@ bool SRailwayRouteWizard::Step(float)
 {
 	if (State != EPhase::Running) return false;
 	if (bStop) Failure = LOCTEXT("StoppedByUser", "You stopped the creation.");
+	const int32 Before = Creation->State().Finished;
 	if (bStop || !Creation->Run(Failure))
 	{
 		Message = {};
@@ -936,7 +835,7 @@ bool SRailwayRouteWizard::Step(float)
 		Finish();
 		return false;
 	}
-	Show(EPhase::Running);
+	if (Creation->State().Finished != Before) Show(EPhase::Running);
 	return true;
 }
 
@@ -971,18 +870,12 @@ void SRailwayRouteWizard::ChooseLevel()
 	Changed(TEXT("ExistingLevel"));
 }
 
-void SRailwayRouteWizard::ChooseFiles(TArray<FRailwayDraftFile> FRailwayRouteDraft::*Member, const FString& Filter)
+void SRailwayRouteWizard::OnGeodata()
 {
-	auto* Platform = FDesktopPlatformModule::Get();
-	TArray<FString> Chosen;
-	const void* Parent = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared());
-	if (!Platform || !Platform->OpenFileDialog(Parent, LOCTEXT("ChooseFiles", "Note files").ToString(), FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_IMPORT), {}, Filter, EFileDialogFlags::Multiple, Chosen) || Chosen.IsEmpty()) return;
-	FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_IMPORT, FPaths::GetPath(Chosen[0]));
-	for (const FString& File : Chosen)
-		if (const FString Name = FPaths::GetCleanFilename(File); !(Inputs.*Member).ContainsByPredicate([&Name](const auto& Noted) { return Noted.Name == Name; }))
-			(Inputs.*Member).Add({Name, IFileManager::Get().FileSize(*File)});
-	Changed(NAME_None);
-	Show(EPhase::Edit);
+	if (State != EPhase::Edit) return;
+	bUnsaved = true; // the only line of a file is chosen by itself
+	Check();
+	if (Inputs.Page == int32(ERailwayWizardPage::Summary)) Show(EPhase::Edit); // its texts depend on the result
 }
 
 #undef LOCTEXT_NAMESPACE

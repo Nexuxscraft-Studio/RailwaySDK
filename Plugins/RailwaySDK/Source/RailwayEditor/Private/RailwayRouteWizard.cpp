@@ -101,7 +101,8 @@ struct FChecker
 		else
 		{
 			const TPair<const UClass*, FName> Definitions[] = {{URailwayRouteDefinition::StaticClass(), FName(Draft.RouteId)},
-				{URailwayGeoDefinition::StaticClass(), RailwayWizard::GeoId(Draft)}, {URailwayTerrainDefinition::StaticClass(), RailwayWizard::TerrainId(Draft)}};
+				{URailwayGeoDefinition::StaticClass(), RailwayWizard::GeoId(Draft)}, {URailwayTerrainDefinition::StaticClass(), RailwayWizard::TerrainId(Draft)},
+				{URailwayGeoSourceDefinition::StaticClass(), FRailwayGeodataImport::ReferenceId(FName(Draft.RouteId))}};
 			for (const auto& Entry : Definitions)
 				if (const FString Other = FindDefinition(Entry.Key, Entry.Value); !Other.IsEmpty())
 				{
@@ -109,6 +110,8 @@ struct FChecker
 						LOCTEXT("IdUsedFix", "Choose another route ID, or open the existing route."));
 					break;
 				}
+			if (!Draft.Geodata.IsEmpty() && !FRailwayGeodataImport::FindManifests(FName(Draft.RouteId)).IsEmpty())
+				Error(TEXT("Route.ManifestLeft"), TEXT("RouteId"), FText::Format(LOCTEXT("ManifestLeft", "There is still a corridor manifest of a route with the ID '{0}'."), FText::FromString(Draft.RouteId)), LOCTEXT("ManifestLeftFix", "Choose another route ID, or delete the old manifest."));
 		}
 
 		if (Draft.Gauge == ERailwayDraftGauge::NotChosen)
@@ -123,7 +126,9 @@ struct FChecker
 				LOCTEXT("FolderFix", "Use a content folder of this project such as /Game/Railway/Routes/MyRoute, without spaces, special characters or a slash at the end."));
 		else if (IsId(Draft.RouteId))
 		{
-			for (const FString& Package : RailwayWizard::AssetPackages(Draft))
+			TArray<FString> Packages = RailwayWizard::AssetPackages(Draft);
+			Packages.Append(RailwayWizard::GeodataPackages(Draft));
+			for (const FString& Package : Packages)
 			{
 				if (IsPackageTaken(Package))
 					Error(TEXT("Asset.Exists"), TEXT("Folder"), FText::Format(LOCTEXT("AssetExists", "{0} already exists. It will not be overwritten."), FText::FromString(Package)),
@@ -255,10 +260,24 @@ struct FChecker
 
 	void Reference() const
 	{
-		if (Draft.ReferenceFiles.IsEmpty())
-			Note(TEXT("Reference.None"), NAME_None, LOCTEXT("ReferenceNone", "No reference line is noted. The route can be created without one."), LOCTEXT("ReferenceNoneFix", "Terrain needs a reference line later. It can be added at any time."));
-		else
-			Note(TEXT("Reference.Later"), NAME_None, LOCTEXT("ReferenceLater", "The files are only noted in the draft. Nothing is imported now."), LOCTEXT("ReferenceLaterFix", "After creation, use Tools > Railway > Import Geo Vector Reference."));
+		if (!Draft.bGeographic) return; // the page says that a synthetic route has no geodata
+		if (!Draft.Geodata.Reference.IsSet())
+			Note(TEXT("Reference.None"), NAME_None, LOCTEXT("ReferenceNone", "No reference line is chosen. The route can be created without one."), LOCTEXT("ReferenceNoneFix", "Terrain needs a reference line later. Add it at any time with Tools > Railway > Import Geodata."));
+		Noted(Draft.ReferenceFiles, !Draft.Geodata.Reference.IsSet());
+		Geodata(true);
+	}
+
+	void Noted(const TArray<FRailwayDraftFile>& Files, bool bOpen) const
+	{
+		if (bOpen && !Files.IsEmpty())
+			Note(TEXT("Geodata.OldNote"), NAME_None, FText::Format(LOCTEXT("OldNote", "An older version noted these files by name only: {0}."), FText::FromString(FString::JoinBy(Files, TEXT(", "), [](const auto& File) { return File.Name; }))),
+				LOCTEXT("OldNoteFix", "Choose them again if you want to import them now."));
+	}
+
+	void Geodata(bool bReference) const
+	{
+		for (const auto& Problem : FRailwayGeodataImport::CheckInputs(Draft.Geodata))
+			if (Problem.bReference == bReference && Problem.Code != TEXT("Corridor.Width")) Issues.Add(RailwayWizard::ToIssue(Problem)); // the width is checked above
 	}
 
 	void Elevation() const
@@ -275,10 +294,10 @@ struct FChecker
 			Error(TEXT("Terrain.Level"), TEXT("TerrainLevel"), LOCTEXT("LevelInvalid", "The terrain resolution is not valid."), LOCTEXT("LevelInvalidFix", "Choose 1, 4 or 16 m."));
 		else if (Draft.TerrainLevel > 0)
 			Warn(TEXT("Terrain.LevelLater"), TEXT("TerrainLevel"), LOCTEXT("LevelLater", "The terrain corridor of this version always generates heights every 1 m."), LOCTEXT("LevelLaterFix", "The value is saved for later. Choose 1 m if you want to generate terrain now."));
-		if (!Draft.ElevationFiles.IsEmpty())
-			Note(TEXT("Terrain.FilesLater"), NAME_None, LOCTEXT("FilesLater", "The files are only noted in the draft. Nothing is imported or checked now."), LOCTEXT("FilesLaterFix", "After creation, use Tools > Railway > Terrain Corridor."));
-		if (!Draft.bGeographic && !Draft.ElevationFiles.IsEmpty())
-			Warn(TEXT("Terrain.NoPlace"), NAME_None, LOCTEXT("NoPlace", "A route without a place on Earth cannot use elevation data."), LOCTEXT("NoPlaceFix", "Choose 'Real place' on the page General, or remove the files."));
+		if (Draft.bGeographic) Noted(Draft.ElevationFiles, Draft.Geodata.Elevation.IsEmpty());
+		if (!Draft.bGeographic && !Draft.Geodata.IsEmpty())
+			Error(TEXT("Terrain.NoPlace"), NAME_None, LOCTEXT("NoPlace", "A route without a place on Earth cannot use geodata."), LOCTEXT("NoPlaceFix", "Choose 'Real place' on the page General, or remove the files."));
+		Geodata(false);
 	}
 
 	void Level() const
@@ -461,6 +480,46 @@ TArray<FString> RailwayWizard::AssetPackages(const FRailwayRouteDraft& Draft)
 	return {Draft.Folder / GeoId(Draft).ToString(), Draft.Folder / TerrainId(Draft).ToString(), Draft.Folder / Draft.RouteId};
 }
 
+TArray<FString> RailwayWizard::GeodataPackages(const FRailwayRouteDraft& Draft)
+{
+	if (Draft.Geodata.IsEmpty()) return {};
+	const FName Id(Draft.RouteId);
+	return {Draft.Folder / FRailwayGeodataImport::ReferenceId(Id).ToString(), Draft.Folder / FRailwayGeodataImport::ManifestName(Id).ToString()};
+}
+
+FRailwayWizardIssue RailwayWizard::ToIssue(const FRailwayGeodataProblem& Problem)
+{
+	FRailwayWizardIssue Issue;
+	Issue.Severity = Problem.Severity == ERailwayGeoDiagnosticSeverity::Error ? ERailwayIssueSeverity::Error : Problem.Severity == ERailwayGeoDiagnosticSeverity::Warning ? ERailwayIssueSeverity::Warning : ERailwayIssueSeverity::Info;
+	Issue.Code = Problem.Code;
+	Issue.What = Problem.What;
+	Issue.Fix = Problem.Fix;
+	Issue.Page = Problem.bReference ? ERailwayWizardPage::Reference : ERailwayWizardPage::Elevation;
+	Issue.Field = Problem.Field;
+	Issue.bGeodata = true;
+	return Issue;
+}
+
+void RailwayWizard::SyncGeodata(FRailwayRouteDraft& Draft)
+{
+	if (!ParseNumber(Draft.CorridorMeters, Draft.Geodata.HalfWidthMeters)) Draft.Geodata.HalfWidthMeters = 0;
+}
+
+FRailwayGeodataTarget RailwayWizard::GeodataTarget(const FRailwayRouteDraft& Draft)
+{
+	FRailwayGeodataTarget Target;
+	Target.RouteId = FName(Draft.RouteId);
+	if (Draft.Geodata.IsEmpty() || !Draft.bGeographic || HasErrors(Check(Draft, ERailwayWizardPage::Origin))) return Target;
+	TStrongObjectPtr Geo(NewObject<URailwayGeoDefinition>());
+	TStrongObjectPtr Terrain(NewObject<URailwayTerrainDefinition>());
+	TStrongObjectPtr Route(NewObject<URailwayRouteDefinition>());
+	FText Ignored;
+	auto Copy = Draft;
+	Copy.CorridorMeters = TEXT("3000"); // the origin does not depend on it
+	if (MakeDefinitions(Copy, *Geo, *Terrain, *Route, Ignored)) Target.Geo.Reset(Geo.Get());
+	return Target;
+}
+
 FString RailwayWizard::LevelPackage(const FRailwayRouteDraft& Draft) { return Draft.bNewLevel ? Draft.Folder / Draft.LevelName : Draft.ExistingLevel; }
 
 FString RailwayWizard::PackageFile(const FString& Package, bool bMap)
@@ -548,6 +607,7 @@ bool RailwayWizard::MakeDefinitions(const FRailwayRouteDraft& Draft, URailwayGeo
 	Terrain.DefinitionId = TerrainId(Draft);
 	Terrain.DisplayName = FText::FromString(Name + TEXT(" - terrain"));
 	Terrain.Corridor.HalfWidthsMeters = {Width};
+	if (Draft.Geodata.Reference.IsSet()) Terrain.Corridor.CentrelineSource = FRailwayGeodataImport::ReferenceId(FName(Draft.RouteId)); // imported in a later step
 	auto& Level = Terrain.Levels.AddDefaulted_GetRef();
 	Level.CellSizeMeters = double(1 << (2 * Draft.TerrainLevel));
 	Level.TileSamples = 1021;
@@ -578,10 +638,7 @@ TArray<FRailwaySummaryLine> RailwayWizard::Summary(const FRailwayRouteDraft& Dra
 	TArray<FRailwaySummaryLine> Lines;
 	const auto Add = [&Lines](const FText& Topic, const FText& Label, const FText& Value) { Lines.Add({Topic, Label, Value}); };
 	const auto Text = [](const FString& Value) { return Value.TrimStartAndEnd().IsEmpty() ? LOCTEXT("NotSet", "not set") : FText::FromString(Value); };
-	const auto Files = [&Text](const TArray<FRailwayDraftFile>& Noted)
-	{
-		return Noted.IsEmpty() ? LOCTEXT("NoFiles", "none") : Text(FString::JoinBy(Noted, TEXT(", "), [](const auto& File) { return File.Name; }));
-	};
+	const auto Source = [](const FRailwayGeodataEntry& Entry) { return Entry.DataRoot.ToString() + (Entry.Path.IsEmpty() ? FString() : TEXT(" / ") + Entry.Path); };
 
 	Add(LOCTEXT("TopicRoute", "Route"), LOCTEXT("SumName", "Name"), Text(Draft.Name));
 	Add({}, LOCTEXT("SumRegion", "Place / region"), Text(Draft.Place));
@@ -605,16 +662,24 @@ TArray<FRailwaySummaryLine> RailwayWizard::Summary(const FRailwayRouteDraft& Dra
 	Add({}, LOCTEXT("SumHeading", "Direction"), FText::Format(LOCTEXT("SumHeadingValue", "{0} degrees clockwise from north"), Text(Draft.Heading)));
 
 	TArray<FString> New;
-	if (!Draft.RouteId.IsEmpty()) New = AssetPackages(Draft);
+	if (!Draft.RouteId.IsEmpty())
+	{
+		New = AssetPackages(Draft);
+		New.Append(GeodataPackages(Draft));
+	}
 	if (Draft.bNewLevel && !Draft.LevelName.IsEmpty()) New.Add(LevelPackage(Draft));
 	Add(LOCTEXT("TopicCreate", "Will be created"), LOCTEXT("SumAssets", "New files"), Text(FString::Join(New, TEXT("\n"))));
 	Add({}, LOCTEXT("SumAnchor", "Route anchor"), FText::Format(LOCTEXT("SumAnchorValue", "in {0}, at X {1} m, Y {2} m, Z {3} m"),
 		Draft.bNewLevel ? LOCTEXT("InNewLevel", "the new World Partition level") : FText::Format(LOCTEXT("InExisting", "the existing level {0}; nothing else in it is changed"), Text(Draft.ExistingLevel)), Text(Draft.WorldX), Text(Draft.WorldY), Text(Draft.WorldZ)));
 
 	Add(LOCTEXT("TopicTerrain", "Prepared settings"), LOCTEXT("SumCorridor", "Terrain corridor"), FText::Format(LOCTEXT("SumCorridorValue", "{0} m on each side, heights every {1}"), Text(Draft.CorridorMeters), Meters(1 << (2 * FMath::Clamp(Draft.TerrainLevel, 0, 2)))));
-	Add(LOCTEXT("TopicLater", "Not created now"), LOCTEXT("SumReference", "Reference files"), Files(Draft.ReferenceFiles));
-	Add({}, LOCTEXT("SumElevation", "Elevation files"), Files(Draft.ElevationFiles));
-	Add({}, LOCTEXT("SumTerrain", "Terrain"), LOCTEXT("SumTerrainValue", "not generated by the wizard; use Tools > Railway > Terrain Corridor afterwards"));
+	Add(LOCTEXT("TopicGeodata", "Geodata"), LOCTEXT("SumReference", "Reference line"), Draft.Geodata.Reference.IsSet() ? FText::Format(LOCTEXT("SumReferenceValue", "{0}, {1} {1}|plural(one=line,other=lines)"), FText::FromString(Source(Draft.Geodata.Reference)), Draft.Geodata.FeatureIds.Num()) : LOCTEXT("NoFiles", "none"));
+	Add({}, LOCTEXT("SumElevation", "Elevation data"), Draft.Geodata.Elevation.IsEmpty() ? LOCTEXT("NoFiles", "none") : FText::FromString(FString::JoinBy(Draft.Geodata.Elevation, TEXT("\n"), Source)));
+	for (const auto* Values : {&Draft.Geodata.ReferenceProvenance, &Draft.Geodata.ElevationProvenance})
+		if (Values == &Draft.Geodata.ReferenceProvenance ? Draft.Geodata.Reference.IsSet() : !Draft.Geodata.Elevation.IsEmpty())
+			Add({}, Values == &Draft.Geodata.ReferenceProvenance ? LOCTEXT("SumLineSource", "Source of the line") : LOCTEXT("SumHeightSource", "Source of the heights"), FText::Format(LOCTEXT("SumSourceValue", "{0}, {1}; licence {2}; {3}"), Text(Values->Provider), Text(Values->ProductName), Text(Values->LicenseId), Text(Values->Attribution)));
+	Add(LOCTEXT("TopicLater", "Not created now"), LOCTEXT("SumTerrain", "Terrain"), LOCTEXT("SumTerrainValue", "not generated by the wizard; use Tools > Railway > Terrain Corridor afterwards"));
+	Lines.Last().bLater = true;
 	Add({}, LOCTEXT("SumTracks", "Tracks"), LOCTEXT("SumTracksValue", "come with a later version"));
 	Add({}, LOCTEXT("SumImagery", "Imagery"), Draft.Imagery == ERailwayDraftImagery::None ? LOCTEXT("ImageryNone", "none") : LOCTEXT("ImageryWanted", "wish noted in the draft; comes with a later version"));
 	return Lines;

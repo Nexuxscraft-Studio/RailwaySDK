@@ -1,6 +1,6 @@
 #pragma once
 
-#include "CoreMinimal.h"
+#include "GeodataImport.h"
 #include "RailwayRouteDraft.generated.h"
 
 UENUM()
@@ -14,7 +14,7 @@ enum class ERailwayDraftImagery : uint8 { None, OwnOrthophotos, CesiumIon, Other
 UENUM()
 enum class ERailwayDraftGauge : uint8 { NotChosen, Mm750, Mm900, Mm1000, Mm1435, Custom };
 
-/** A file the user already has. The folder is not kept, because drafts must not contain local paths. */
+/** A file that a draft of Build 006.3 only noted. Its folder is not known, so it cannot be imported. */
 USTRUCT()
 struct FRailwayDraftFile
 {
@@ -74,6 +74,8 @@ struct FRailwayRouteDraft
 	UPROPERTY() FString EllipsoidalHeightSource;
 
 	// Reference and elevation
+	/** Chosen files with data root and relative path, systems and provenance. HalfWidthMeters follows CorridorMeters. */
+	UPROPERTY() FRailwayGeodataInputs Geodata;
 	UPROPERTY() TArray<FRailwayDraftFile> ReferenceFiles;
 	UPROPERTY() TArray<FRailwayDraftFile> ElevationFiles;
 	UPROPERTY() FString CorridorMeters = TEXT("3000");

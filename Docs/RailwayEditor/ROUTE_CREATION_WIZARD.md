@@ -1,6 +1,6 @@
 # RailwayEditor — route creation wizard
 
-Status: pages A–C, simple D, E, F, G and H are implemented in 006.3 ([quickstart](WIZARD_QUICKSTART.md)). The import on pages C and D follows in 006.4, the full page E in 006.5, page F in 006.6. §9 lists what differs from this specification.
+Status: implemented in 006.3 ([quickstart](WIZARD_QUICKSTART.md)); pages C and D import since 006.4 ([quickstart](GEODATA_QUICKSTART.md)). The full page E follows in 006.5, page F in 006.6. §9 and §10 list what differs from this specification.
 
 ## 1. Pages
 
@@ -108,3 +108,14 @@ The corridor window has its own width field (default 3000 m) and does not read t
 **Limits of undo.** Creating packages and levels is not part of the Unreal transaction system, so Ctrl+Z does not remove a created route. The journal is the way back, and only until the creation is finished or the files are kept; afterwards the route is ordinary content. Undo treats the level files and the asset files as one group each: if one file of a group was changed, contains objects of others or is used elsewhere, the whole group stays. Deleted files do not go to the recycle bin.
 
 **Work of the user during an interruption.** Before a step starts for the first time, its names are checked again; a level or asset that somebody made in the meantime is never taken over. Files that an interrupted step could not note are shown as "please check", also after continuing. In a level that the wizard made, only the actors of an empty level and the own anchor count as its own.
+
+## 10. Changed in 006.4
+
+- Pages C and D check the chosen files while the user works on. Errors block Create Route; gaps in the heights are a warning.
+- Page G shows line, coverage, files and the estimate; page H has the new step **Import and assign the geodata** after the anchor. It shows progress and can be stopped.
+- Steps 3 and 4 of §5 are this one step. They run after the level, because the reference line needs the saved geo asset only. Step 7 is part of the check; step 8 is 006.5.
+- `FRailwayTerrainPreflight` became `FRailwayGeodataCheck` ([GEODATA_WORKFLOW §9](GEODATA_WORKFLOW.md)).
+- The draft keeps data root key and relative path. Journal format is 2; journals of 006.3 are still read.
+- If the files changed between check and creation, the import stops and asks for a new check.
+- "From KML start" and "From elevation data" on page B are still not offered.
+- A route with a line and without heights is allowed. Heights without a line are not, because the corridor follows the line.
