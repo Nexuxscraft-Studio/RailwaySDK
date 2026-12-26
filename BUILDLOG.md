@@ -809,7 +809,7 @@ Branch `feature/build006-07-interactive-track-placement` from `master` at `207bf
 - Reference lines are no target for snapping (ED-B19).
 - Geometry in the engine-free `EditCore/TrackPlacement`; mesh and preview use the existing interfaces.
 
-Checks: Development Editor (`-DisableAdaptiveUnity`) and Win64 Shipping built; automation with D3D12 156/156 without failure, 4 of them only note a missing switch or data; restart in two processes, the tour and the real-route tests with official DGM1 near Gernrode (data not in Git) passed; 14148 standalone checks of the mathematics.
+Checks: Development Editor (`-DisableAdaptiveUnity`) and Win64 Shipping built; automation with D3D12 156/156 without failure, 4 of them only note a missing switch or data. Two of the three groups needed a second run, because the graphics device was reset in two editors at the same moment (cause not known). Restart in two processes, the tour and the real-route tests with official DGM1 near Gernrode (data not in Git) passed; 14148 standalone checks of the mathematics.
 Three rounds of independent review: no critical, six high findings, all fixed. The end-to-end test found one more: stations a few nanometres apart prevented a mesh; fixed in the mathematics.
 Confirming takes 13 ms with 1000 and up to 144 ms with 10,000 segments in one asset.
 NOT RUN: any use by a person, packaged game, cook of the new asset, source control, view from above, memory and long tracks.

@@ -8,10 +8,14 @@
 |---|---|
 | Win64 Development Editor, `-DisableAdaptiveUnity` | succeeded |
 | Win64 Shipping | succeeded (only built, not packaged and not started) |
-| Automation, all `Railway.*`, D3D12, three parallel project copies | 156 of 156 without failure; 4 of them only note a missing switch or data |
+| Automation, all `Railway.*`, D3D12, three parallel project copies | 156 of 156 without failure, two of the three groups only in a second run (see below); 4 tests only note a missing switch or data |
 | of these with their switch or data | `Tracks.Restart` in two processes, `Tracks.Tour`, `Geodata.RealRoute` and `Terrain.RealRoute` with official DGM1: passed |
 | `Railway.Editor.Tracks` with NullRHI | 14 of 14 |
 | Placement cases without the engine | 14148 checks, 0 failed |
+
+The code under test is commit `6f9c92b`; later commits change documents only.
+
+**Graphics device reset.** In the first run on this commit, two editors running at the same time lost the graphics device in the same millisecond (`DXGI_ERROR_DEVICE_RESET`), during `Geodata.Files` and `Terrain.Interruption`. No test had failed until then, but 47 tests of these two groups had no result. The repeat of both groups passed completely (30 and 32), as did the full run on the commit before. Two processes at once point to the graphics card or its driver; the cause is not known.
 
 | Test | Content |
 |---|---|
