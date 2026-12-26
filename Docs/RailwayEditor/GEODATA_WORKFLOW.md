@@ -1,6 +1,6 @@
 # RailwayEditor — geodata workflow
 
-Status: specification. Path rules 1–5 and the messages: small fix before 006.2 (ED-O16), otherwise 006.3. Rule 6 (links) and data roots: 006.3. Folder index and assignment: 006.4. The analysis of the owner's test is based on source code and a probe with the real `FPaths` functions of UE 5.9.
+Status: implemented in 006.4 ([quickstart](GEODATA_QUICKSTART.md)); §9 lists the result and what differs. §1 describes the state before the import fix of 2026-12-24.
 
 ## 1. Owner test of Build 005.10
 
@@ -125,3 +125,81 @@ The UI shows "tiles" for data tiles only. No track tiles are introduced (ED-B07)
 2. All 15 path cases, a file picked with the "…" button, too wide data folders, plus junction, symbolic link, `subst` and network path have an automated test with the expected text.
 3. A second check on unchanged files decodes no file.
 4. **The owner repeats the manual 005.10 check successfully.** (import and terrain: done on 2026-12-24)
+
+## 9. Implemented in 006.4
+
+One service, two users: the wizard (pages Reference and Elevation) and **Import Geodata** for existing routes.
+
+| Part | Where | Task |
+|---|---|---|
+| `FRailwayDataRoots` | RailwayGeoEditor | folder to key and relative path, link check |
+| `FRailwayGeodataCheck` | RailwayGeoEditor | reads files, lists lines, plans the corridor, measures coverage; no asset, no level |
+| `FRailwayGeodataImport` | RailwayGeoEditor | reference asset and corridor manifest from checked inputs |
+| `FRailwayGeodataUpdate` | RailwayGeoEditor | import into an existing route with rollback |
+| `FRailwayGeodataSession`, `SRailwayGeodataPanel` | RailwayEditor | state and user interface |
+
+Readers, coordinate transforms, corridor plan, coverage and manifest are those of 005.3 to 005.10. No GIS or terrain algorithm was added. The corridor window uses the same data roots.
+
+### Coordinate systems
+
+1. The statement in the file wins. A different value of the user is reported as a contradiction and the file is not used.
+2. A missing system must be chosen. A `.meta` file beside the data is shown as a suggestion and used only after a click.
+3. An unknown height system is never assumed.
+4. KML and KMZ are WGS 84. Setting WGS 84 and ETRS89 equal (about 1 m) needs a consent, separately for line and heights.
+
+The list shows for every file whether a system comes from the file or from the user.
+
+### Coverage
+
+A tile is complete only if every sample has a height. NoData stays NoData. The "complete up to" distance is measured from the line to the nearest sample without a height, and is 0 if the line itself has a gap. Edges of gaps are measured at full resolution, their inside at about 10 m.
+
+### Which partial results stay
+
+| Case | Result |
+|---|---|
+| check cancelled or failed | no asset; finished file results are reused by the next check |
+| new route, stop or error during the import | finished steps stay in the journal; Continue, Undo or Keep. An unfinished manifest is not saved |
+| existing route, cancel or error | all or nothing: new assets are removed, changed ones restored |
+| existing route, user edits the terrain settings or manifest meanwhile | the edit stays, the import is refused |
+| existing route, crash while saving | reference and manifest may be new and the terrain settings old. The route check reports a different or missing line (`Geodata.LineMismatch`), a new import repairs it. If only the width was changed, the difference is not reported |
+
+Assets without write access or with unsaved changes are refused before anything is written. Raw files are never changed.
+
+### Differences from the specification
+
+- §5: no size and date shortcut. Every check hashes the files; decoding is skipped for unchanged ones.
+- §5: overlap warnings come from the corridor service and appear in the report only.
+- §6.6: the needed area is shown as coordinates; no tile names of providers are suggested.
+- §3: junctions are tested. Symbolic links, `subst` and network paths use the same check but were NOT RUN.
+- `SampleSourceHeight` ("height from elevation data") is not implemented.
+- Listing a folder runs in one frame. A very large folder can stop the editor for a moment (not measured).
+
+### Provenance
+
+Provider, product, licence, attribution and dates are required before anything is created. The presets hold only facts that were checked: LVermGeo Sachsen-Anhalt DGM1 (dl-de/by-2-0, terms of use 5.0), OpenStreetMap, own line. Dates and reviewer are never filled in. The MIT License does not cover geodata.
+
+## 10. Handover to 006.5
+
+Terrain generation takes the checked geodata without asking again:
+
+```cpp
+FRailwayCorridorRequest Request;
+FText Why;
+if (FRailwayGeodataImport::MakeCorridorRequest(Route, World, Request, Why))
+{
+    // FRailwayTerrainCorridorService: Estimate, Generate, as the corridor window does
+}
+```
+
+It returns false with a text for the user if geodata is missing, out of date, not unique, without any heights, or if the level does not contain exactly one anchor of the route. Contained: anchor, manifest with line, width, sources, CRS, hashes, coverage per tile. Not contained: a consent for tiles with gaps. 006.5 has to ask for it and must not fill gaps.
+
+006.5 adds a step after "Import and assign the geodata" to the creation journal (`ERailwayCreationStep`) and raises its format number.
+
+### Create default environment (approved for 006.5, not implemented)
+
+An option on the Level page and later in the workspace. It creates Directional Light, Sky Atmosphere, Sky Light, Volumetric Clouds and Exponential Height Fog.
+
+- For each of the five kinds: if the level already has such an actor, nothing is created and nothing is changed.
+- The actors are ordinary, freely editable Unreal actors without link to the SDK.
+- They are written to the journal like the anchor, so that Undo removes only own, unchanged ones.
+- It is not a weather or time-of-day system.

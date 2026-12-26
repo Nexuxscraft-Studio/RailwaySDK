@@ -78,6 +78,8 @@ public:
 	static FString ResolveGeoidGrid(const FRailwayVectorSettings& Settings);
 
 	static Railway::Geo::FVectorFileProbe Probe(const FRailwayVectorImportRequest& Request);
+	/** The source as Import would create it, in memory only and without a check of the provenance. Null if the file cannot be used. */
+	static URailwayGeoSourceDefinition* Read(const FRailwayVectorImportRequest& Request, TArray<FRailwayGeoDiagnostic>& OutDiagnostics, FText& OutError);
 	/** Creates and saves a new GeoSource atomically; nothing is written on failure. */
 	static URailwayGeoSourceDefinition* Import(const FRailwayVectorImportRequest& Request,
 		TArray<FRailwayGeoDiagnostic>& OutDiagnostics, FText& OutError);
@@ -100,5 +102,7 @@ public:
 	/** Route ids of anchors in World whose route references the source's GeoDefinition. */
 	static TArray<FName> MatchingRoutes(UWorld* World, const URailwayGeoSourceDefinition& Source);
 
+	/** Path of the import report below the Saved folder. */
+	static FString ReportKey(const FString& PackageName);
 	static FString FormatDiagnostics(const TArray<FRailwayGeoDiagnostic>& Diagnostics);
 };

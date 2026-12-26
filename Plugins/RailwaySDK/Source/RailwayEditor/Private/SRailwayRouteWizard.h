@@ -31,6 +31,9 @@ public:
 	EPhase Phase() const { return State; }
 	const FRailwayRouteDraft& Draft() const { return Inputs; }
 	const TArray<FRailwayWizardIssue>& Issues() const { return Found; }
+	const TSharedPtr<FRailwayGeodataSession>& GetGeodata() const { return Geodata; }
+	/** The step with the geodata is running. */
+	bool IsImporting() const { return State == EPhase::Running && Creation && !Creation->Detail().IsEmpty(); }
 
 private:
 	using FRow = SVerticalBox;
@@ -65,8 +68,6 @@ private:
 	template <class T> struct TOption { T Value; FText Label, Tip; };
 	template <class T> TSharedRef<SWidget> Choice(FName Id, T FRailwayRouteDraft::*Member, const TArray<TOption<T>>& Options);
 	void CrsField(FRow& Page, FName Id, FString FRailwayRouteDraft::*Member, uint8 Kind, const FText& Label, const FText& Tip);
-	void Files(FRow& Page, FName Id, TArray<FRailwayDraftFile> FRailwayRouteDraft::*Member, const FString& Filter);
-	static TSharedRef<SWidget> IssueLine(const FRailwayEditorIssue& Issue);
 
 	// Actions
 	void Changed(FName Field);
@@ -82,9 +83,11 @@ private:
 	EActiveTimerReturnType Watch(double, float);
 	void Finish();
 	void ChooseLevel();
-	void ChooseFiles(TArray<FRailwayDraftFile> FRailwayRouteDraft::*Member, const FString& Filter);
+	void OnGeodata();
 
 	FRailwayRouteDraft Inputs;
+	TSharedPtr<FRailwayGeodataSession> Geodata; // refers to Inputs
+	TSharedPtr<class SRailwayGeodataPanel> GeodataPanel;
 	TArray<FRailwayWizardIssue> Found;
 	TSet<FName> Edited; // on this page
 	TMap<FName, TSharedPtr<SVerticalBox>> IssueBoxes;

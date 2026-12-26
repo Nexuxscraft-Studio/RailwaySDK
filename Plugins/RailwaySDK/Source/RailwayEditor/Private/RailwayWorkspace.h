@@ -23,6 +23,8 @@ namespace RailwayWorkspace
 	void ShowPanel(FName Id);
 	/** Shows the route wizard. */
 	void NewRoute();
+	/** Shows the import of geodata for the open route. */
+	void ImportGeodata();
 	/** Asks for a route asset and opens it. */
 	void ChooseRoute();
 	/** Moves the level viewport to a place, in cm. */

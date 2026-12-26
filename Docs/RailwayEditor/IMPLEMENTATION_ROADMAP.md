@@ -8,9 +8,9 @@ Status: order approved in principle (ED-O15, 2026-12-24). Each sub-build: own br
 |---|---|---|---|---|
 | 006.1 | this specification, probes | — | — | owner decisions |
 | 006.2 | module, mode, tabs, context, extension registry, validation list, settings | 006.1 | ED-O01, O05, O15 | empty but complete workspace with screenshot |
-| 006.3 | wizard A–H, where C, D and F only note what is planned; new or existing level with anchor; CRS search and presets; draft, journal, undo. **Implemented, draft PR** | 006.2 | — | route without terrain in one go |
-| 006.4 | import from the wizard, path rules and automatic data roots (moved from 006.3), folder index, preflight without assets, page D, structured messages | 006.3 | — | **owner's manual import passes** |
-| 006.5 | terrain panel, page E in full, generation from the wizard, stored footprint, memory growth | 006.4 | — | terrain from the wizard |
+| 006.3 | wizard A–H, where C, D and F only note what is planned; new or existing level with anchor; CRS search and presets; draft, journal, undo. **Merged (PR 44)** | 006.2 | — | route without terrain in one go |
+| 006.4 | import from the wizard, path rules and automatic data roots (moved from 006.3), folder index, preflight without assets, page D, structured messages, import for existing routes. **Implemented, draft PR** | 006.3 | — | **owner's manual import passes** |
+| 006.5 | terrain panel, page E in full, generation from the wizard, stored footprint, memory growth, option "Create default environment" ([handover](GEODATA_WORKFLOW.md)) | 006.4 | — | terrain from the wizard |
 | 006.6 | spike for ion access, overlay gates, provider, streaming, page F | 006.2, terrain for tests | ED-O06 to O12, O19 | imagery on the Landscape |
 | 006.7 | geometry asset, track actor, place, extend, split, connect, undo | 006.2 | ED-O02, O03, O04 | laid track is saved |
 | 006.8 | numeric editing of all values, height profile, cant | 006.7 | — | complete geometry |

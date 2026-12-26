@@ -3,7 +3,7 @@
 #include "RailwayRouteWizard.h"
 #include "RailwayRouteCreation.generated.h"
 
-enum class ERailwayCreationStep : uint8 { Assets, Level, Anchor, Verify, Count };
+enum class ERailwayCreationStep : uint8 { Assets, Level, Anchor, Geodata, Verify, Count };
 
 USTRUCT()
 struct FRailwayCreatedFile
@@ -25,7 +25,8 @@ struct FRailwayCreationJournal
 {
 	GENERATED_BODY()
 
-	static constexpr int32 CurrentFormat = 1;
+	/** 2: step Geodata before Verify. A journal of format 1 has no geodata, so its step numbers still fit. */
+	static constexpr int32 CurrentFormat = 2;
 
 	UPROPERTY() int32 Format = CurrentFormat;
 	UPROPERTY() FRailwayRouteDraft Draft;
@@ -37,6 +38,7 @@ struct FRailwayCreationJournal
 	UPROPERTY() FString PreviousLevel; // long package name, empty if it was never saved
 	UPROPERTY() TArray<FString> NewFolders; // did not exist before; relative, parents first
 	UPROPERTY() TArray<FString> FolderBefore; // files in the target folder before the level was created
+	UPROPERTY() TArray<FString> GeodataFiles; // SHA-256 of the files that the user has seen in the check
 };
 
 struct FRailwayUndoItem
@@ -57,7 +59,8 @@ class FRailwayRouteCreation
 {
 public:
 	/** Checks everything again and writes the journal. Creates no asset and no level. Null with a reason if it cannot start. */
-	static TSharedPtr<FRailwayRouteCreation> Start(const FRailwayRouteDraft& Draft, FText& Error);
+	static TSharedPtr<FRailwayRouteCreation> Start(const FRailwayRouteDraft& Draft, FText& Error, const FRailwayGeodataCheck* Checked = nullptr);
+	~FRailwayRouteCreation();
 	static TSharedPtr<FRailwayRouteCreation> Resume(const FGuid& Id, FText& Error);
 	/** Creations that were neither finished nor undone. */
 	static TArray<FRailwayCreationJournal> Interrupted(int32* Unreadable = nullptr);
@@ -65,8 +68,11 @@ public:
 	static FText StepName(ERailwayCreationStep Step);
 	ERailwayCreationStep Next() const { return ERailwayCreationStep(Journal.Finished); }
 	bool IsFinished() const { return Next() == ERailwayCreationStep::Count; }
-	/** Runs the next step. After a failure it can be called again. */
+	/** Runs the next step. After a failure it can be called again. The import of geodata needs many calls until the step is finished. */
 	bool Run(FText& Error);
+	/** What a long step is doing and how far it is; empty and 0 for the others. */
+	FText Detail() const;
+	double Fraction() const;
 	/** All steps are done and the user has seen the result: removes journal and draft. */
 	void Complete();
 	/** Leaves all files as they are and forgets the creation. The draft stays. */
@@ -92,6 +98,8 @@ private:
 	bool CreateAssets(FText& Error);
 	bool OpenLevel(FText& Error);
 	bool PlaceAnchor(FText& Error);
+	/** One unit of work. bMore: the step is not finished yet. */
+	bool ImportGeodata(bool& bMore, FText& Error);
 	bool Verify(FText& Error) const;
 	/** Files that belong to this creation now: noted ones and those of a step that was interrupted. */
 	TArray<FString> AssetFiles() const;
@@ -99,4 +107,13 @@ private:
 	void NoteFiles(bool bInterrupted);
 
 	FRailwayCreationJournal Journal;
+	struct FGeodataJob
+	{
+		FRailwayGeodataCheck Check;
+		TStrongObjectPtr<URailwayTerrainCorridorAsset> Work;
+		TUniquePtr<FRailwayCorridorAnalysis> Analysis;
+		bool bStarted = false, bInterrupted = false;
+	};
+	TUniquePtr<FGeodataJob> Job; // only while the step runs
+	TSharedPtr<FRailwayGeodataCheck> Seen; // results of the wizard
 };

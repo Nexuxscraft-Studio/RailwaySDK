@@ -63,11 +63,13 @@ Build with `-DisableAdaptiveUnity` before a commit. Without it, Unreal compiles 
 | `Railway.Editor.Wizard.Interruption` | the user works on between stop and continue: own level or asset under the planned name, actor in the new level, other assets that use the route (saved and unsaved), half step with a staged file, lost and damaged journal, keep |
 | `Railway.Editor.Wizard.Window` | the real window with key and mouse events: all pages, back, page list, cancel, draft after an interruption, error and undo, stop and continue, handover to the workspace, synthetic route. `-RailwayWizardScreenshots=<folder>` saves pictures |
 
-The tests compare all files of the content folder before and after with hashes. The window test ran with NullRHI and with D3D12 on the graphics card. It is automated. In addition the owner created one route by hand (SelkeTest, 2026-12-25, new level, 1000 mm): assets, level, anchor and workspace were as expected.
+The tests compare all files of the content folder before and after with hashes. The window test ran with NullRHI and with D3D12 on the graphics card. It is automated. In addition the owner created one route by hand (SelkeTest, 2026-12-25, new level, 1000 mm): route, geo and terrain definition, new World Partition level and anchor were saved and linked, the origin was read back from the saved level, the workspace and Route Properties showed the route with 1.000 mm and schema 2, validation gave 0 errors, 0 warnings, 1 note. Not all edge cases were tried by hand.
 
 NOT RUN in 006.3: other ways through the wizard by hand (existing level, drafts, stop and undo); the dialogs for files, levels and unsaved changes (they open system or modal windows); closing the editor during a creation; undo while the editor still reads the project; read-only and source-controlled files; scaled display; junction, symbolic link and network path (moved to 006.4).
 
 The absolute geographic accuracy of the generated terrain was not checked independently. The route near Gernrode uses provisional coordinates; its height system is not confirmed.
+
+Compatibility: a route asset of schema 2 is not guaranteed to load in an SDK from before 006.3.
 
 ### Checks by hand for the owner
 
@@ -77,6 +79,31 @@ The absolute geographic accuracy of the generated terrain was not checked indepe
 4. Change something in an open level, then press Create Route: the editor asks before it leaves the level.
 5. Add a route to an existing World Partition level (use a copy).
 6. Restart the editor and open the route again.
+
+## 2c. Build 006.4
+
+| Test | Content |
+|---|---|
+| `Railway.Editor.Geodata.Paths` | data roots, too wide folders, neighbours, `..`, a junction that leads out, unsafe entries of a draft |
+| `Railway.Editor.Geodata.Files` | formats by content, damaged, empty, packed and LiDAR files, duplicates, wrong, missing and contradictory CRS, missing height system, provider text, provenance and licence, reuse of results |
+| `Railway.Editor.Geodata.Lines` | choice of lines, formats, CSV columns, far lines, approximation |
+| `Railway.Editor.Geodata.Coverage` | full, partial and missing tiles, NoData, small holes, covered width, consent for WGS 84 heights, other place, cancel |
+| `Railway.Editor.Geodata.Create` | creation with geodata, line only, heights removed again, files changed while stopped, stop, error before and after the step, continue, undo, save and reload |
+| `Railway.Editor.Geodata.LaterImport` | existing route, locked origin, read-only and unsaved assets, errors at each stage, cancel, edits during the import, changed line, second import |
+| `Railway.Editor.Geodata.Window` | the real windows with key and mouse events, Stop during the import, workspace, later import |
+| `Railway.Editor.Geodata.RealRoute` | the same with official files; needs `-RealRouteData=<folder>`, otherwise it only notes NOT RUN |
+
+The file dialogs are system windows and are not automated: the tests hand the paths to the function behind the button. This is automation, not a test by a person.
+
+NOT RUN in 006.4: the native file and folder dialogs; closing the editor during a later import; a crash between the saves of a later import (only the report of a mismatch exists); source control prompts; symbolic link, `subst` and network path; scaled displays; folders with thousands of files; official data from other providers; routes longer than 2 km with official data; a schema 2 route in an older SDK.
+
+### Checks by hand for the owner
+
+1. New Route, choose KML and DGM folder with the real dialogs, create, close and reopen the editor.
+2. Import Geodata for a **copy** of an existing route.
+3. Press Stop during the import, then Undo Creation; the Content Browser must be as before.
+4. Close the editor while a check runs.
+5. Compare the coordinates of the line with an official map.
 
 ## 3. NOT RUN in Build 006.1
 

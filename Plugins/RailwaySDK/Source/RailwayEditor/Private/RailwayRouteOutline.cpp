@@ -1,9 +1,11 @@
 #include "RailwayRouteOutline.h"
+#include "Algo/Count.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/World.h"
 #include "GeoUnreal/RailwayGeoSubsystem.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
+#include "GeodataImport.h"
 #include "RailwayDefinitions.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
@@ -87,6 +89,14 @@ FRailwayOutlineNodePtr RailwayRouteOutline::Build(const FRailwayRouteContext& Co
 		}
 		if (Status.IsEmpty()) Status = LOCTEXT("TerrainEmpty", "no terrain in this level yet");
 		const auto Node = Add(*Root, RailwaySelection::Terrain, Terrain->GetPathName(), LOCTEXT("TerrainRow", "Terrain"), Status, TEXT("LevelEditor.LandscapeMode"), Terrain);
+		for (auto* Manifest : FRailwayGeodataImport::FindManifests(Route->DefinitionId))
+		{
+			const int32 Full = Algo::CountIf(Manifest->Tiles, [](const auto& Tile) { return Tile.Coverage == ERailwayTileCoverage::Full; });
+			const int32 Files = Algo::CountIf(Manifest->Files, [](const auto& File) { return File.Error.IsEmpty(); });
+			Add(*Node, RailwaySelection::Corridor, Manifest->GetPathName(), LOCTEXT("CorridorRow", "Elevation data"),
+				Files ? FText::Format(LOCTEXT("CorridorStatus", "{0} {0}|plural(one=file,other=files), {1} of {2} tiles complete"), Files, Full, Manifest->Tiles.Num())
+					: FText::Format(LOCTEXT("CorridorEmpty", "no files yet, {0} tiles needed"), Manifest->Tiles.Num()), TEXT("Icons.Import"), Manifest);
+		}
 		for (const auto& Use : Terrain->Sources)
 		{
 			auto* Source = Use.Source.LoadSynchronous();
@@ -193,6 +203,27 @@ void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<F
 			Report(Warning, TEXT("Terrain.ReferenceMissing"), FText::Format(LOCTEXT("ReferenceGone", "The reference line '{0}' was not found."), FText::FromName(Line)), Fix, Terrain);
 	}
 
+	const auto Manifests = FRailwayGeodataImport::FindManifests(Route->DefinitionId);
+	if (Manifests.Num() > 1)
+		Report(Error, TEXT("Geodata.TwoManifests"), LOCTEXT("ManifestsWhat", "The route has more than one corridor manifest, so it is not clear which elevation data it uses."),
+			LOCTEXT("ManifestsFix", "Delete the manifests that are not needed."), Manifests[1]);
+	else if (Manifests.Num() == 1 && Context.Geo.IsValid())
+	{
+		const auto* Manifest = Manifests[0];
+		const int32 Tiles = Manifest->Tiles.Num(), Full = Algo::CountIf(Manifest->Tiles, [](const auto& Tile) { return Tile.Coverage == ERailwayTileCoverage::Full; });
+		if (!Manifest->Corridor.Reference.IsNull() && !Manifest->Corridor.Reference.LoadSynchronous())
+			Report(Error, TEXT("Geodata.LineMissing"), LOCTEXT("LineGone", "The reference line of the corridor could not be loaded."), LOCTEXT("LineGoneFix", "Restore the asset or import the line again with Import Geodata."), Manifest);
+		else if (!FRailwayTerrainCorridorService::IsCurrent(*Manifest, *Context.Geo))
+			Report(Warning, TEXT("Geodata.OutOfDate"), LOCTEXT("OldWhat", "The geodata was changed after its last check."), LOCTEXT("OldFix", "Open Import Geodata, check the files and import them again."), Manifest);
+		else if (const auto* Line = Manifest->Corridor.Reference.Get(); Line && Context.Terrain.IsValid() && Context.Terrain->Corridor.CentrelineSource != Line->DefinitionId
+			// The corridor window never sets the line here. Only the geodata import does.
+			&& (!Context.Terrain->Corridor.CentrelineSource.IsNone() || Line->DefinitionId.ToString().StartsWith(FRailwayGeodataImport::ReferenceId(Route->DefinitionId).ToString())))
+			Report(Warning, TEXT("Geodata.LineMismatch"), LOCTEXT("MismatchWhat", "Terrain settings and elevation data name different reference lines, for example after an interrupted import."),
+				LOCTEXT("MismatchFix", "Open Import Geodata and import once more."), Manifest);
+		else if (!Manifest->SourceSets.IsEmpty() && Full < Tiles)
+			Report(Info, TEXT("Geodata.Gaps"), FText::Format(LOCTEXT("GapsWhat", "The elevation data covers {0} of {1} tiles completely."), Full, Tiles), LOCTEXT("GapsFix", "Add files for the missing area with Import Geodata, or use a narrower corridor."), Manifest);
+	}
+
 	if (Context.Anchors.IsEmpty())
 		Report(Warning, TEXT("Level.NoAnchor"), LOCTEXT("NoAnchorWhat", "This level does not contain the route."),
 			LOCTEXT("NoAnchorFix", "Open the level of the route, or place a Railway Route Anchor and choose this route in it."), Route);
@@ -217,7 +248,7 @@ void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<F
 	{
 		if (Terrain->RuntimeData.IsNull() && Context.TerrainBlocks == 0)
 			Report(Info, TEXT("Terrain.Empty"), LOCTEXT("TerrainEmptyWhat", "The route has no terrain in this level yet."),
-				LOCTEXT("TerrainEmptyFix", "Use Tools > Railway > Terrain Corridor."), Terrain);
+				Manifests.IsEmpty() ? LOCTEXT("GeodataFix", "Add elevation data with Import Geodata first.") : LOCTEXT("TerrainEmptyFix", "Use Tools > Railway > Terrain Corridor."), Terrain);
 	}
 	else if (Route->Terrain.IsNull())
 		Report(Info, TEXT("Route.NoTerrain"), LOCTEXT("NoTerrainWhat", "The route has no terrain definition."),

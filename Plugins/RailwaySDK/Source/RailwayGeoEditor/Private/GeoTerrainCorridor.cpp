@@ -1,5 +1,6 @@
 #include "GeoTerrainCorridor.h"
 #include "GeoDataSettings.h"
+#include "GeoDataRoots.h"
 #include "GeoRasterOps.h"
 #include "GeoVectorImport.h"
 #include "GeoUnreal/RailwayGeoSubsystem.h"
@@ -7,6 +8,7 @@
 #include "GeoUnreal/RailwayRouteAnchor.h"
 #include "ImportCore/CorridorTiles.h"
 #include "RailwayDefinitions.h"
+#include "UObject/StrongObjectPtr.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -35,6 +37,7 @@ constexpr int32 PlanLevel = 0;            // GEO-D22 L0; coarser levels need an 
 constexpr int32 MaxTiles = 20000;
 constexpr int64 BytesPerSample = 9;       // decoded double plus validity byte
 constexpr uint64 PeakBytesPerVertex = 312; // GEO-PB-07 measurement, see LandscapePlan.cpp
+inline const TCHAR* DuplicateFile = TEXT("Same content as an earlier file; ignored");
 constexpr double SecondsPerTile = 2.0;    // reference machine, BUILD005_08_VALIDATION
 
 static FString Digest(const FString& Text)
@@ -59,6 +62,14 @@ struct FContext
 	FString OriginHash;
 };
 
+static bool CheckManifest(const URailwayTerrainCorridorAsset& M, FName RouteId, FString& Error)
+{
+	const bool bVersion = M.FormatVersion == URailwayTerrainCorridorAsset::CurrentFormatVersion;
+	if (bVersion && (M.RouteDefinitionId.IsNone() || M.RouteDefinitionId == RouteId)) return true;
+	Error = bVersion ? TEXT("This manifest belongs to another route.") : TEXT("Unsupported corridor manifest version.");
+	return false;
+}
+
 static bool Resolve(const FRailwayCorridorRequest& Q, UWorld* World, FContext& C, FString& Error)
 {
 	auto Fail = [&](const TCHAR* Why) { Error = Why; return false; };
@@ -70,9 +81,7 @@ static bool Resolve(const FRailwayCorridorRequest& Q, UWorld* World, FContext& C
 	if (!C.Geo) return Fail(TEXT("The anchor has no route with a GeoDefinition."));
 	C.Manifest = Q.Manifest.LoadSynchronous();
 	if (!C.Manifest) return Fail(TEXT("Create or select a corridor manifest."));
-	if (C.Manifest->FormatVersion != URailwayTerrainCorridorAsset::CurrentFormatVersion) return Fail(TEXT("Unsupported corridor manifest version."));
-	if (!C.Manifest->RouteDefinitionId.IsNone() && C.Manifest->RouteDefinitionId != C.Route->DefinitionId)
-		return Fail(TEXT("This manifest belongs to another route."));
+	if (!CheckManifest(*C.Manifest, C.Route->DefinitionId, Error)) return false;
 	C.OriginHash = C.Geo->ComputeOriginGroupHash();
 	return true;
 }
@@ -161,7 +170,7 @@ static bool ValidateSet(const URailwayTerrainCorridorAsset& M, int32 SetIndex, F
 
 static FString CacheFile(const URailwayTerrainCorridorAsset& M, const FString& InputHash)
 {
-	return FPaths::ProjectSavedDir() / TEXT("RailwayGeo/TileCache") / FPaths::MakeValidFileName(M.RouteDefinitionId.ToString(), '_') / InputHash + TEXT(".tile");
+	return FRailwayTerrainCorridorService::CacheFolder(M.RouteDefinitionId) / InputHash + TEXT(".tile");
 }
 
 static FString HashGrid(const FRasterGrid& G)
@@ -571,6 +580,7 @@ static bool ListFiles(const URailwayTerrainCorridorAsset& M, TArray<FRailwayTerr
 		for (const FString& Path : Paths)
 		{
 			auto& File = Out.AddDefaulted_GetRef();
+			if (!FRailwayDataRoots::IsReallyInside(Root, Root / Path)) File.Error = TEXT("The file is a link to a place outside the data folder");
 			File.SourceSet = S;
 			File.DataRoot = Set.DataRoot;
 			File.Entry.RelativePath = Path;
@@ -581,8 +591,9 @@ static bool ListFiles(const URailwayTerrainCorridorAsset& M, TArray<FRailwayTerr
 }
 
 static void InspectFile(const FString& Path, const FRailwayTerrainSourceSet& Set, const TMap<FString, const FRailwayTerrainSourceFile*>& Known,
-	FRailwayTerrainSourceFile& F, bool& bDecoded)
+	FRailwayTerrainSourceFile& F, bool& bDecoded, FRailwayElevationProbe* Detail = nullptr)
 {
+	if (!F.Error.IsEmpty()) return; // refused while listing
 	const int64 Size = IFileManager::Get().FileSize(*Path);
 	TArray<uint8> Bytes;
 	if (Size <= 0 || Size > RailwayRaster::MaxFileBytes) { F.Error = TEXT("Missing, empty or larger than 256 MiB"); return; }
@@ -607,13 +618,6 @@ static void InspectFile(const FString& Path, const FRailwayTerrainSourceSet& Set
 		if (F.Error.IsEmpty()) F.Error = TEXT("Unreadable elevation grid");
 		return;
 	}
-	F.HorizontalCrs = Set.HorizontalCrs;
-	F.VerticalCrs = Set.VerticalCrs;
-	if (!RailwayRaster::ResolveCrs(F.HorizontalCrs, Grid.HorizontalCrs, false) || !RailwayRaster::ResolveCrs(F.VerticalCrs, Grid.VerticalCrs, true))
-	{
-		F.Error = TEXT("Missing or conflicting CRS. Assign the horizontal CRS and the height datum in the source set.");
-		return;
-	}
 	const auto Bounds = Grid.Bounds();
 	const auto Range = Grid.Range();
 	F.BoundsMin = FVector2D(Bounds.Min.X, Bounds.Min.Y);
@@ -621,6 +625,21 @@ static void InspectFile(const FString& Path, const FRailwayTerrainSourceSet& Set
 	F.Samples = FIntPoint(Grid.Width, Grid.Height);
 	F.CellSize = FMath::Max(std::hypot(Grid.Column.X, Grid.Column.Y), std::hypot(Grid.Row.X, Grid.Row.Y));
 	F.ValidSamples = std::count(Grid.Valid.begin(), Grid.Valid.end(), std::uint8_t(1));
+	if (Detail)
+	{
+		const bool bTiff = Bytes.Num() > 4 && ((Bytes[0] == 'I' && Bytes[1] == 'I') || (Bytes[0] == 'M' && Bytes[1] == 'M'));
+		Detail->Format = bTiff ? FString(TEXT("GeoTIFF")) : FPaths::GetExtension(Path).ToUpper();
+		Detail->EmbeddedHorizontal = UTF8_TO_TCHAR(Grid.HorizontalCrs.c_str());
+		Detail->EmbeddedVertical = UTF8_TO_TCHAR(Grid.VerticalCrs.c_str());
+		if (Grid.NoData) Detail->NoData = *Grid.NoData;
+	}
+	F.HorizontalCrs = Set.HorizontalCrs;
+	F.VerticalCrs = Set.VerticalCrs;
+	if (!RailwayRaster::ResolveCrs(F.HorizontalCrs, Grid.HorizontalCrs, false) || !RailwayRaster::ResolveCrs(F.VerticalCrs, Grid.VerticalCrs, true))
+	{
+		F.Error = TEXT("Missing or conflicting CRS. Assign the horizontal CRS and the height datum in the source set.");
+		return;
+	}
 	if (!Range) { F.Error = TEXT("All samples are NoData"); return; }
 	F.MinHeight = Range->first;
 	F.MaxHeight = Range->second;
@@ -965,7 +984,7 @@ static FBlockMap MapBlocks(const TArray<ALandscape*>& Blocks)
 
 using namespace RailwayCorridor;
 
-URailwayTerrainCorridorAsset* FRailwayTerrainCorridorService::CreateManifest(const FString& Folder, FName Name, FString& Error)
+URailwayTerrainCorridorAsset* FRailwayTerrainCorridorService::CreateManifest(const FString& Folder, FName Name, FString& Error, const URailwayTerrainCorridorAsset* Template)
 {
 	const FString Path = Folder / Name.ToString();
 	FText Reason;
@@ -980,10 +999,24 @@ URailwayTerrainCorridorAsset* FRailwayTerrainCorridorService::CreateManifest(con
 		return nullptr;
 	}
 	UPackage* Package = CreatePackage(*Path);
-	auto* Manifest = NewObject<URailwayTerrainCorridorAsset>(Package, Name, RF_Public | RF_Standalone | RF_Transactional);
-	FAssetRegistryModule::AssetCreated(Manifest);
+	auto* Manifest = Template ? DuplicateObject<URailwayTerrainCorridorAsset>(Template, Package, Name) : NewObject<URailwayTerrainCorridorAsset>(Package, Name);
+	Manifest->ClearFlags(RF_Transient);
+	Manifest->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
 	Manifest->MarkPackageDirty();
-	return SaveManifest(*Manifest, Error) ? Manifest : nullptr;
+	if (SaveManifest(*Manifest, Error))
+	{
+		FAssetRegistryModule::AssetCreated(Manifest);
+		return Manifest;
+	}
+	// Free the name, so that it can be tried again.
+	const FString File = FPackageName::LongPackageNameToFilename(Path, FPackageName::GetAssetPackageExtension());
+	IFileManager::Get().Delete(*File, false, false, true);
+	Package->SetDirtyFlag(false);
+	Manifest->ClearFlags(RF_Public | RF_Standalone);
+	Package->Rename(*(TEXT("/Temp/GeoRollback_") + FGuid::NewGuid().ToString()), nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+	Manifest->MarkAsGarbage();
+	Package->MarkAsGarbage();
+	return nullptr;
 }
 
 bool FRailwayTerrainCorridorService::SaveManifest(URailwayTerrainCorridorAsset& Manifest, FString& Error)
@@ -1032,9 +1065,15 @@ bool FRailwayTerrainCorridorService::CollectLines(const URailwayTerrainCorridorA
 bool FRailwayTerrainCorridorService::Plan(const FRailwayCorridorRequest& Q, UWorld* World, FString& Report, FRailwayCorridorStats* Stats)
 {
 	FContext C;
-	if (!Resolve(Q, World, C, Report)) return false;
+	return Resolve(Q, World, C, Report) && Plan(*C.Manifest, *C.Geo, C.Route->DefinitionId, Report, Stats);
+}
+
+bool FRailwayTerrainCorridorService::Plan(URailwayTerrainCorridorAsset& M, const URailwayGeoDefinition& Geo, FName RouteId, FString& Report, FRailwayCorridorStats* Stats)
+{
+	if (!CheckManifest(M, RouteId, Report)) return false;
+	const FString OriginHash = Geo.ComputeOriginGroupHash();
 	TArray<TArray<FVector2D>> Lines;
-	if (!CollectLines(*C.Manifest, *C.Geo, Lines, Report)) return false;
+	if (!CollectLines(M, Geo, Lines, Report)) return false;
 	const double Start = FPlatformTime::Seconds();
 	std::vector<std::vector<FPlanarPoint>> Planar;
 	for (const auto& Line : Lines)
@@ -1044,7 +1083,6 @@ bool FRailwayTerrainCorridorService::Plan(const FRailwayCorridorRequest& Q, UWor
 	}
 	FCorridorTilePlan Plan;
 	std::string Why;
-	auto& M = *C.Manifest;
 	if (!PlanCorridorTiles(Planar, M.Corridor.HalfWidthMeters, PlanLevel, MaxTiles, Plan, Why))
 	{
 		Report = UTF8_TO_TCHAR(Why.c_str());
@@ -1055,7 +1093,7 @@ bool FRailwayTerrainCorridorService::Plan(const FRailwayCorridorRequest& Q, UWor
 
 	M.Modify();
 	M.Diagnostics.Reset();
-	const bool bNewOrigin = !M.OriginGroupHash.IsEmpty() && M.OriginGroupHash != C.OriginHash;
+	const bool bNewOrigin = !M.OriginGroupHash.IsEmpty() && M.OriginGroupHash != OriginHash;
 	TMap<FString, FRailwayCorridorTile> Old;
 	if (bNewOrigin) M.Diagnostics.Add(TEXT("The route origin changed: all earlier tile results were discarded."));
 	else
@@ -1089,9 +1127,10 @@ bool FRailwayTerrainCorridorService::Plan(const FRailwayCorridorRequest& Q, UWor
 	M.RetiredTiles.Sort([](const FRailwayCorridorTile& A, const FRailwayCorridorTile& B) { return A.Key.Y != B.Key.Y ? A.Key.Y < B.Key.Y : A.Key.X < B.Key.X; });
 	if (!M.RetiredTiles.IsEmpty())
 		M.Diagnostics.Add(FString::Printf(TEXT("%d generated tile(s) left the corridor. Their Landscape blocks stay in the level."), M.RetiredTiles.Num()));
-	M.RouteDefinitionId = C.Route->DefinitionId;
-	M.OriginGroupHash = C.OriginHash;
-	M.PlanHash = PlanHash(M, C.OriginHash);
+	M.RouteDefinitionId = RouteId;
+	M.OriginGroupHash = OriginHash;
+	M.PlanHash = PlanHash(M, OriginHash);
+	if (M.SourceSets.IsEmpty()) M.SourcesHash = SourcesHash(M); // no files to analyse: the plan is all there is
 	M.CentrelineLengthMeters = Plan.CentrelineLengthM;
 	M.MarkPackageDirty();
 	Report = FString::Printf(TEXT("Corridor %.0f m on each side of %d line(s), %.3f km of reference.\n%d data tiles of 1020 m (%.1f km2), %d already known. Planned in %.3f s.\n"),
@@ -1112,162 +1151,297 @@ FString FRailwayTerrainCorridorService::DescribeTile(const URailwayTerrainCorrid
 	return Text;
 }
 
+/** Analyze in small steps. The callers decide how to wait: a modal progress bar or one step per editor frame. */
+struct FRailwayCorridorAnalysis::FState
+{
+	enum class EPhase : uint8 { Plan, Index, Assign, Tiles, Done };
+
+	TStrongObjectPtr<URailwayTerrainCorridorAsset> Manifest;
+	TStrongObjectPtr<const URailwayGeoDefinition> Geo;
+	const FName RouteId;
+	const FRailwayCorridorLandscapeOptions Options;
+	EPhase Phase = EPhase::Plan;
+	bool bSucceeded = false, bCancelled = false;
+	FString Report, OriginHash;
+	FRailwayCorridorStats Stats;
+
+	TArray<FRailwayTerrainSourceFile> Files, OldFiles;
+	TArray<FString> Paths;
+	TMap<FString, const FRailwayTerrainSourceFile*> Known;
+	int32 NextFile = 0, Unusable = 0;
+	TArray<int32> Pending;
+	TArray<FString> Hashes;
+	int32 NextTile = 0;
+	TUniquePtr<FEvaluator> Evaluator;
+
+	FState(URailwayTerrainCorridorAsset& InManifest, const URailwayGeoDefinition& InGeo, FName InRouteId, const FRailwayCorridorLandscapeOptions& InOptions)
+		: Manifest(&InManifest), Geo(&InGeo), RouteId(InRouteId), Options(InOptions) {}
+
+	void Fail(const FString& Text)
+	{
+		if (!Text.IsEmpty()) Report += Text + TEXT("\n");
+		Phase = EPhase::Done;
+	}
+
+	void Plan()
+	{
+		auto& M = *Manifest;
+		if (!FRailwayTerrainCorridorService::Plan(M, *Geo, RouteId, Report, &Stats)) return Fail({});
+		OriginHash = Geo->ComputeOriginGroupHash();
+		if (M.SourceSets.IsEmpty()) return Fail(TEXT("Add at least one elevation source set."));
+		FString Error;
+		if (!ListFiles(M, Files, M.Diagnostics, Error)) return Fail(Error);
+		// Files are hashed every time; only new content is decoded.
+		OldFiles = M.Files;
+		for (const auto& F : OldFiles) if (F.Error.IsEmpty()) Known.Add(F.Entry.Sha256 + F.OptionsHash, &F);
+		for (const auto& F : Files) Paths.Add(URailwayGeoDataSettings::ResolveDataRoot(F.DataRoot) / F.Entry.RelativePath);
+		Phase = EPhase::Index;
+	}
+
+	void Index()
+	{
+		auto& M = *Manifest;
+		const double Start = FPlatformTime::Seconds();
+		if (NextFile < Files.Num())
+		{
+			// Bounded read-ahead. The decoded size is unknown before reading, so assume compressed input.
+			const int32 First = NextFile;
+			const int64 SourceBudget = int64(Options.SourceBudgetMiB) << 20;
+			int64 Bytes = 0;
+			while (NextFile < Files.Num() && NextFile - First < FMath::Min(WorkerCount(Options), 8))
+			{
+				const int64 Size = FMath::Max<int64>(0, IFileManager::Get().FileSize(*Paths[NextFile])) * 6;
+				if (NextFile > First && Bytes + Size > SourceBudget) break;
+				Bytes += Size;
+				++NextFile;
+			}
+			FThreadSafeCounter Decoded;
+			ParallelFor(NextFile - First, [&](int32 K)
+			{
+				bool bDecoded = false;
+				InspectFile(Paths[First + K], M.SourceSets[Files[First + K].SourceSet], Known, Files[First + K], bDecoded);
+				if (bDecoded) Decoded.Increment();
+			}, EParallelForFlags::Unbalanced);
+			Stats.FilesDecoded += Decoded.GetValue();
+			Stats.IndexSeconds += FPlatformTime::Seconds() - Start;
+			if (NextFile < Files.Num()) return;
+		}
+		TSet<FString> Unique;
+		for (auto& F : Files)
+		{
+			if (!F.Error.IsEmpty()) continue;
+			bool bDuplicate = false;
+			Unique.Add(F.Entry.Sha256, &bDuplicate);
+			if (bDuplicate) F.Error = DuplicateFile;
+		}
+		M.SourcesHash.Reset(); // set again when index and assignment are complete
+		M.Files = MoveTemp(Files);
+		for (const auto& F : M.Files)
+		{
+			if (F.Error.IsEmpty()) continue;
+			++Unusable;
+			M.Diagnostics.Add(FString::Printf(TEXT("File %s: %s"), *URailwayGeoDataSettings::Redacted(F.DataRoot, F.Entry.RelativePath), *F.Error));
+		}
+		FString Error;
+		for (int32 S = 0; S < M.SourceSets.Num(); ++S)
+			if (!ValidateSet(M, S, Error)) M.Diagnostics.Add(TEXT("Generation blocked. ") + Error);
+		Stats.FilesReused = M.Files.Num() - Stats.FilesDecoded;
+		Phase = EPhase::Assign;
+	}
+
+	/** Spatial assignment by georeferencing, then the list of tiles whose inputs changed. */
+	void AssignFiles()
+	{
+		auto& M = *Manifest;
+		const double Start = FPlatformTime::Seconds();
+		TArray<TArray<FString>> Sources;
+		FString Error;
+		if (!Assign(M, *Geo, Sources, Error)) return Fail(Error);
+		Stats.AssignSeconds = FPlatformTime::Seconds() - Start;
+		M.SourcesHash = SourcesHash(M);
+		TMap<FString, const FRailwayTerrainSourceFile*> ByHash;
+		for (const auto& F : M.Files) if (F.Error.IsEmpty()) ByHash.Add(F.Entry.Sha256, &F);
+		for (int32 T = 0; T < M.Tiles.Num(); ++T)
+		{
+			auto& Tile = M.Tiles[T];
+			Hashes.Add(InputHash(M, OriginHash, Geo->VerticalCrs, Tile, Sources[T], ByHash));
+			if (Tile.InputHash == Hashes[T] && Tile.Coverage != ERailwayTileCoverage::Unknown) { ++Stats.TilesReused; continue; }
+			Tile.Sources = Sources[T];
+			Tile.InputHash.Reset();
+			Tile.Coverage = ERailwayTileCoverage::Unknown;
+			Pending.Add(T);
+		}
+		// Neighbouring tiles share files: walk bands of four rows so that few files stay decoded.
+		Pending.Sort([&](int32 A, int32 B)
+		{
+			const FIntPoint KA = M.Tiles[A].Key, KB = M.Tiles[B].Key;
+			const int32 BA = FMath::FloorToInt32(KA.Y / 4.0), BB = FMath::FloorToInt32(KB.Y / 4.0);
+			return BA != BB ? BA < BB : KA.X != KB.X ? KA.X < KB.X : KA.Y < KB.Y;
+		});
+		Evaluator = MakeUnique<FEvaluator>(M, *Geo, Options);
+		Phase = EPhase::Tiles;
+		if (Pending.IsEmpty()) Finish();
+	}
+
+	void NextCoverage()
+	{
+		auto& M = *Manifest;
+		const double Start = FPlatformTime::Seconds();
+		const int32 Index = Pending[NextTile++];
+		auto& Tile = M.Tiles[Index];
+		Tile.Diagnostics.Reset();
+		FRasterGrid Grid;
+		FString Error;
+		if (!Evaluator->Evaluate(Tile, Grid, Tile.Diagnostics, Error)) Tile.Diagnostics.Add(Error); // stays "not analysed" and blocks generation
+		else
+		{
+			ApplyGrid(Tile, Grid);
+			Tile.InputHash = Hashes[Index];
+			if (Tile.ValidSamples && !WriteCache(CacheFile(M, Tile.InputHash), Grid))
+				Tile.Diagnostics.Add(TEXT("The local tile cache could not be written; heights are resampled again for the Landscape."));
+			++Stats.TilesEvaluated;
+		}
+		Stats.AnalyzeSeconds += FPlatformTime::Seconds() - Start;
+		if (NextTile == Pending.Num()) Finish();
+	}
+
+	void Finish()
+	{
+		auto& M = *Manifest;
+		Phase = EPhase::Done;
+		Stats.PeakSourceBytes = Evaluator->PeakBytes;
+		Evaluator.Reset();
+		M.MarkPackageDirty();
+		if (!bCancelled)
+		{
+			// Drop cache files that no tile refers to any more.
+			TSet<FString> Used;
+			for (const auto& T : M.Tiles) Used.Add(T.InputHash + TEXT(".tile"));
+			TArray<FString> Present;
+			const FString Folder = FPaths::GetPath(CacheFile(M, TEXT("x")));
+			IFileManager::Get().FindFiles(Present, *(Folder / TEXT("*.tile")), true, false);
+			for (const FString& Name : Present) if (!Used.Contains(Name)) IFileManager::Get().Delete(*(Folder / Name), false, false, true);
+		}
+		int32 Full = 0, Partial = 0, Missing = 0, Unknown = 0;
+		for (const auto& T : M.Tiles)
+		{
+			Full += T.Coverage == ERailwayTileCoverage::Full;
+			Partial += T.Coverage == ERailwayTileCoverage::Partial;
+			Missing += T.Coverage == ERailwayTileCoverage::Missing;
+			Unknown += T.Coverage == ERailwayTileCoverage::Unknown;
+		}
+		Report += FString::Printf(TEXT("%d elevation file(s): %d decoded, %d reused, %d not usable (%.2f s). Assignment %.3f s.\n"),
+			M.Files.Num(), Stats.FilesDecoded, Stats.FilesReused, Unusable, Stats.IndexSeconds, Stats.AssignSeconds);
+		Report += FString::Printf(TEXT("Coverage: %d full, %d partial, %d missing, %d not analysed. %d tile(s) resampled, %d unchanged (%.2f s, up to %lld MiB of decoded files).\n"),
+			Full, Partial, Missing, Unknown, Stats.TilesEvaluated, Stats.TilesReused, Stats.AnalyzeSeconds, Stats.PeakSourceBytes >> 20);
+		for (const FString& D : M.Diagnostics) Report += D + TEXT("\n");
+		for (const auto& T : M.Tiles)
+			if (T.Coverage != ERailwayTileCoverage::Full || !T.Diagnostics.IsEmpty()) Report += FRailwayTerrainCorridorService::DescribeTile(M, T) + TEXT("\n");
+		if (bCancelled) Report += TEXT("Cancelled. Finished tiles are kept; analyse again to continue.\n");
+		bSucceeded = !bCancelled && !Unknown;
+	}
+};
+
+FRailwayCorridorAnalysis::FRailwayCorridorAnalysis(URailwayTerrainCorridorAsset& Manifest, const URailwayGeoDefinition& Geo, FName RouteId,
+	const FRailwayCorridorLandscapeOptions& Options) : State(MakeUnique<FState>(Manifest, Geo, RouteId, Options)) {}
+FRailwayCorridorAnalysis::~FRailwayCorridorAnalysis() = default;
+
+bool FRailwayCorridorAnalysis::Step()
+{
+	check(IsInGameThread());
+	switch (State->Phase)
+	{
+	case FState::EPhase::Plan: State->Plan(); break;
+	case FState::EPhase::Index: State->Index(); break;
+	case FState::EPhase::Assign: State->AssignFiles(); break;
+	case FState::EPhase::Tiles: State->NextCoverage(); break;
+	default: break;
+	}
+	return !IsFinished();
+}
+
+void FRailwayCorridorAnalysis::Cancel()
+{
+	if (IsFinished()) return;
+	State->bCancelled = true;
+	if (State->Phase == FState::EPhase::Tiles) State->Finish();
+	else State->Fail(TEXT("Cancelled. The previous file index is unchanged."));
+}
+
+bool FRailwayCorridorAnalysis::IsFinished() const { return State->Phase == FState::EPhase::Done; }
+bool FRailwayCorridorAnalysis::Succeeded() const { return State->bSucceeded; }
+bool FRailwayCorridorAnalysis::WasCancelled() const { return State->bCancelled; }
+const FString& FRailwayCorridorAnalysis::Report() const { return State->Report; }
+const FRailwayCorridorStats& FRailwayCorridorAnalysis::Stats() const { return State->Stats; }
+
+double FRailwayCorridorAnalysis::Fraction() const
+{
+	return IsFinished() ? 1 : State->Phase == FState::EPhase::Index ? 0.3 * State->NextFile / FMath::Max(1, State->Files.Num())
+		: State->Phase == FState::EPhase::Tiles ? 0.3 + 0.7 * State->NextTile / State->Pending.Num() : State->Phase == FState::EPhase::Assign ? 0.3 : 0;
+}
+
+FString FRailwayCorridorAnalysis::What() const
+{
+	if (State->Phase == FState::EPhase::Index && !State->Files.IsEmpty())
+		return FString::Printf(TEXT("Indexing elevation file %d of %d"), FMath::Min(State->NextFile + 1, State->Files.Num()), State->Files.Num());
+	if (State->Phase == FState::EPhase::Tiles)
+		return FString::Printf(TEXT("Coverage of tile %s (%d of %d)"), *State->Manifest->Tiles[State->Pending[State->NextTile]].TileId, State->NextTile + 1, State->Pending.Num());
+	return {}; // too short to be shown
+}
+
 bool FRailwayTerrainCorridorService::Analyze(const FRailwayCorridorRequest& Q, UWorld* World, const FRailwayCorridorProgress& Progress,
 	FString& Report, FRailwayCorridorStats* OutStats)
 {
-	FRailwayCorridorStats Local;
-	auto& Stats = OutStats ? *OutStats : Local;
-	if (!Plan(Q, World, Report, &Stats)) return false;
 	FContext C;
 	if (!Resolve(Q, World, C, Report)) return false;
-	auto& M = *C.Manifest;
-	auto Step = [&](double Fraction, const FString& What) { return !Progress || Progress(Fraction, What); };
-	if (M.SourceSets.IsEmpty()) { Report += TEXT("Add at least one elevation source set.\n"); return false; }
+	FRailwayCorridorAnalysis Analysis(*C.Manifest, *C.Geo, C.Route->DefinitionId, Q.Options);
+	while (!Analysis.IsFinished())
+	{
+		const FString What = Analysis.What();
+		if (!What.IsEmpty() && Progress && !Progress(Analysis.Fraction(), What)) Analysis.Cancel();
+		else Analysis.Step();
+	}
+	Report = Analysis.Report();
+	if (OutStats) *OutStats = Analysis.Stats();
+	return Analysis.Succeeded();
+}
 
-	// 1. Index. Files are hashed every time; only new content is decoded.
-	double Start = FPlatformTime::Seconds();
-	TArray<FRailwayTerrainSourceFile> Files;
-	FString Error;
-	if (!ListFiles(M, Files, M.Diagnostics, Error)) { Report += Error + TEXT("\n"); return false; }
-	TMap<FString, const FRailwayTerrainSourceFile*> Known;
-	const TArray<FRailwayTerrainSourceFile> OldFiles = M.Files;
-	for (const auto& F : OldFiles) if (F.Error.IsEmpty()) Known.Add(F.Entry.Sha256 + F.OptionsHash, &F);
-	TArray<FString> Paths;
-	for (const auto& F : Files) Paths.Add(URailwayGeoDataSettings::ResolveDataRoot(F.DataRoot) / F.Entry.RelativePath);
-	const int32 Workers = WorkerCount(Q.Options);
-	const int64 SourceBudget = int64(Q.Options.SourceBudgetMiB) << 20;
-	FThreadSafeCounter DecodedFiles;
-	for (int32 First = 0; First < Files.Num();)
-	{
-		if (!Step(0.3 * First / Files.Num(), FString::Printf(TEXT("Indexing elevation file %d of %d"), First + 1, Files.Num())))
-		{
-			Report += TEXT("Cancelled. The previous file index is unchanged.\n");
-			return false;
-		}
-		// Bounded read-ahead. The decoded size is unknown before reading, so assume compressed input.
-		int32 End = First;
-		int64 Bytes = 0;
-		while (End < Files.Num() && End - First < FMath::Min(Workers, 8))
-		{
-			const int64 Size = FMath::Max<int64>(0, IFileManager::Get().FileSize(*Paths[End])) * 6;
-			if (End > First && Bytes + Size > SourceBudget) break;
-			Bytes += Size;
-			++End;
-		}
-		ParallelFor(End - First, [&](int32 K)
-		{
-			bool bDecoded = false;
-			InspectFile(Paths[First + K], M.SourceSets[Files[First + K].SourceSet], Known, Files[First + K], bDecoded);
-			if (bDecoded) DecodedFiles.Increment();
-		}, EParallelForFlags::Unbalanced);
-		First = End;
-	}
-	TSet<FString> Unique;
-	int32 Unusable = 0;
-	for (auto& F : Files)
-	{
-		if (!F.Error.IsEmpty()) continue;
-		bool bDuplicate = false;
-		Unique.Add(F.Entry.Sha256, &bDuplicate);
-		if (bDuplicate) F.Error = TEXT("Same content as an earlier file; ignored");
-	}
-	M.SourcesHash.Reset(); // set again when index and assignment are complete
-	M.Files = MoveTemp(Files);
-	for (const auto& F : M.Files)
-	{
-		if (F.Error.IsEmpty()) continue;
-		++Unusable;
-		M.Diagnostics.Add(FString::Printf(TEXT("File %s: %s"), *URailwayGeoDataSettings::Redacted(F.DataRoot, F.Entry.RelativePath), *F.Error));
-	}
-	for (int32 S = 0; S < M.SourceSets.Num(); ++S)
-		if (!ValidateSet(M, S, Error)) M.Diagnostics.Add(TEXT("Generation blocked. ") + Error);
-	Stats.IndexSeconds = FPlatformTime::Seconds() - Start;
-	Stats.FilesDecoded = DecodedFiles.GetValue();
-	Stats.FilesReused = M.Files.Num() - Stats.FilesDecoded;
+FRailwayElevationProbe FRailwayTerrainCorridorService::ProbeFile(const FRailwayTerrainSourceFile& Listed, const FRailwayTerrainSourceSet& Set,
+	const TArray<FRailwayElevationProbe>& Known)
+{
+	TMap<FString, const FRailwayTerrainSourceFile*> Usable;
+	for (const auto& P : Known) if (P.File.Error.IsEmpty()) Usable.Add(P.File.Entry.Sha256 + P.File.OptionsHash, &P.File);
+	FRailwayElevationProbe Probe;
+	Probe.File = Listed;
+	InspectFile(URailwayGeoDataSettings::ResolveDataRoot(Listed.DataRoot) / Listed.Entry.RelativePath, Set, Usable, Probe.File, Probe.bDecoded, &Probe);
+	if (Probe.bDecoded || !Probe.File.Error.IsEmpty()) return Probe;
+	const auto* Same = Known.FindByPredicate([&Probe](const auto& P) { return P.File.Error.IsEmpty() && P.File.Entry.Sha256 == Probe.File.Entry.Sha256; });
+	Probe.Format = Same->Format;
+	Probe.EmbeddedHorizontal = Same->EmbeddedHorizontal;
+	Probe.EmbeddedVertical = Same->EmbeddedVertical;
+	Probe.NoData = Same->NoData;
+	return Probe;
+}
 
-	// 2. Spatial assignment by georeferencing.
-	Start = FPlatformTime::Seconds();
-	TArray<TArray<FString>> Sources;
-	if (!Assign(M, *C.Geo, Sources, Error)) { Report += Error + TEXT("\n"); return false; }
-	Stats.AssignSeconds = FPlatformTime::Seconds() - Start;
-	M.SourcesHash = SourcesHash(M);
+bool FRailwayTerrainCorridorService::ListSourceFiles(const URailwayTerrainCorridorAsset& Manifest, TArray<FRailwayTerrainSourceFile>& Out, FString& Error)
+{
+	TArray<FString> Notes;
+	return ListFiles(Manifest, Out, Notes, Error);
+}
 
-	// 3. Coverage of tiles whose inputs changed.
-	Start = FPlatformTime::Seconds();
-	TMap<FString, const FRailwayTerrainSourceFile*> ByHash;
-	for (const auto& F : M.Files) if (F.Error.IsEmpty()) ByHash.Add(F.Entry.Sha256, &F);
-	TArray<int32> Pending;
-	TArray<FString> Hashes;
-	for (int32 T = 0; T < M.Tiles.Num(); ++T)
-	{
-		auto& Tile = M.Tiles[T];
-		Hashes.Add(InputHash(M, C.OriginHash, C.Geo->VerticalCrs, Tile, Sources[T], ByHash));
-		if (Tile.InputHash == Hashes[T] && Tile.Coverage != ERailwayTileCoverage::Unknown) { ++Stats.TilesReused; continue; }
-		Tile.Sources = Sources[T];
-		Tile.InputHash.Reset();
-		Tile.Coverage = ERailwayTileCoverage::Unknown;
-		Pending.Add(T);
-	}
-	// Neighbouring tiles share files: walk bands of four rows so that few files stay decoded.
-	Pending.Sort([&](int32 A, int32 B)
-	{
-		const FIntPoint KA = M.Tiles[A].Key, KB = M.Tiles[B].Key;
-		const int32 BA = FMath::FloorToInt32(KA.Y / 4.0), BB = FMath::FloorToInt32(KB.Y / 4.0);
-		return BA != BB ? BA < BB : KA.X != KB.X ? KA.X < KB.X : KA.Y < KB.Y;
-	});
-	FEvaluator Evaluator(M, *C.Geo, Q.Options);
-	bool bCancelled = false;
-	for (int32 K = 0; K < Pending.Num(); ++K)
-	{
-		auto& Tile = M.Tiles[Pending[K]];
-		if (!Step(0.3 + 0.7 * K / Pending.Num(), FString::Printf(TEXT("Coverage of tile %s (%d of %d)"), *Tile.TileId, K + 1, Pending.Num())))
-		{
-			bCancelled = true;
-			break;
-		}
-		Tile.Diagnostics.Reset();
-		FRasterGrid Grid;
-		if (!Evaluator.Evaluate(Tile, Grid, Tile.Diagnostics, Error))
-		{
-			Tile.Diagnostics.Add(Error);
-			continue; // stays "not analysed" and blocks generation
-		}
-		ApplyGrid(Tile, Grid);
-		Tile.InputHash = Hashes[Pending[K]];
-		if (Tile.ValidSamples && !WriteCache(CacheFile(M, Tile.InputHash), Grid))
-			Tile.Diagnostics.Add(TEXT("The local tile cache could not be written; heights are resampled again for the Landscape."));
-		++Stats.TilesEvaluated;
-	}
-	Stats.AnalyzeSeconds = FPlatformTime::Seconds() - Start;
-	Stats.PeakSourceBytes = Evaluator.PeakBytes;
-	M.MarkPackageDirty();
-	if (!bCancelled)
-	{
-		// Drop cache files that no tile refers to any more.
-		TSet<FString> Used;
-		for (const auto& T : M.Tiles) Used.Add(T.InputHash + TEXT(".tile"));
-		TArray<FString> Present;
-		const FString Folder = FPaths::GetPath(CacheFile(M, TEXT("x")));
-		IFileManager::Get().FindFiles(Present, *(Folder / TEXT("*.tile")), true, false);
-		for (const FString& Name : Present) if (!Used.Contains(Name)) IFileManager::Get().Delete(*(Folder / Name), false, false, true);
-	}
-	int32 Full = 0, Partial = 0, Missing = 0, Unknown = 0;
-	for (const auto& T : M.Tiles)
-	{
-		Full += T.Coverage == ERailwayTileCoverage::Full;
-		Partial += T.Coverage == ERailwayTileCoverage::Partial;
-		Missing += T.Coverage == ERailwayTileCoverage::Missing;
-		Unknown += T.Coverage == ERailwayTileCoverage::Unknown;
-	}
-	Report += FString::Printf(TEXT("%d elevation file(s): %d decoded, %d reused, %d not usable (%.2f s). Assignment %.3f s.\n"),
-		M.Files.Num(), Stats.FilesDecoded, Stats.FilesReused, Unusable, Stats.IndexSeconds, Stats.AssignSeconds);
-	Report += FString::Printf(TEXT("Coverage: %d full, %d partial, %d missing, %d not analysed. %d tile(s) resampled, %d unchanged (%.2f s, up to %lld MiB of decoded files).\n"),
-		Full, Partial, Missing, Unknown, Stats.TilesEvaluated, Stats.TilesReused, Stats.AnalyzeSeconds, Stats.PeakSourceBytes >> 20);
-	for (const FString& D : M.Diagnostics) Report += D + TEXT("\n");
-	for (const auto& T : M.Tiles)
-		if (T.Coverage != ERailwayTileCoverage::Full || !T.Diagnostics.IsEmpty()) Report += DescribeTile(M, T) + TEXT("\n");
-	if (bCancelled) Report += TEXT("Cancelled. Finished tiles are kept; analyse again to continue.\n");
-	return !bCancelled && !Unknown;
+bool FRailwayTerrainCorridorService::IsDuplicate(const FRailwayTerrainSourceFile& File) { return File.Error == DuplicateFile; }
+
+bool FRailwayTerrainCorridorService::IsCurrent(const URailwayTerrainCorridorAsset& M, const URailwayGeoDefinition& Geo)
+{
+	const FString OriginHash = Geo.ComputeOriginGroupHash();
+	return M.OriginGroupHash == OriginHash && M.PlanHash == PlanHash(M, OriginHash) && M.SourcesHash == SourcesHash(M);
+}
+
+FString FRailwayTerrainCorridorService::CacheFolder(FName RouteId)
+{
+	FString Name = FPaths::MakeValidFileName(RouteId.ToString(), '_');
+	Name.ReplaceCharInline('.', '_'); // never a parent folder: the cache is deleted with its content
+	return FPaths::ProjectSavedDir() / TEXT("RailwayGeo/TileCache") / Name;
 }
 
 bool FRailwayTerrainCorridorService::LoadTile(const URailwayTerrainCorridorAsset& M, const URailwayGeoDefinition& Geo, int32 Index,
@@ -1283,6 +1457,20 @@ bool FRailwayTerrainCorridorService::LoadTile(const URailwayTerrainCorridorAsset
 	if (HashGrid(Out) != Tile.ContentHash) { Error = TEXT("Resampled heights differ from the analysis. Analyse the coverage again."); return false; }
 	WriteCache(CacheFile(M, Tile.InputHash), Out);
 	return true;
+}
+
+void FRailwayTerrainCorridorService::EstimateCost(const FRailwayCorridorLandscapeOptions& Options, FRailwayCorridorEstimate& Out)
+{
+	const auto Spec = Layout(Options);
+	const int64 PerAxis = TerrainTileQuads / Spec.BlockQuads();
+	const int64 VerticesPerTile = PerAxis * PerAxis * FMath::Square<int64>(Spec.BlockQuads() + 1);
+	const uint64 PerTile = uint64(VerticesPerTile) * PeakBytesPerVertex;
+	Out.Vertices = VerticesPerTile * Out.TilesToGenerate;
+	Out.TilesPerBatch = int32(FMath::Min<uint64>((uint64(Options.LandscapeBudgetMiB) << 20) / PerTile, 64));
+	if (Options.bKeepLoaded) Out.TilesPerBatch = FMath::Min(Out.TilesPerBatch, 1);
+	Out.UnboundedPeakBytes = PerTile * Out.TilesToGenerate;
+	Out.PeakLandscapeBytes = Options.bKeepLoaded ? Out.UnboundedPeakBytes : PerTile * FMath::Min(Out.TilesPerBatch, Out.TilesToGenerate);
+	Out.Seconds = SecondsPerTile * Out.TilesToGenerate;
 }
 
 bool FRailwayTerrainCorridorService::Estimate(const FRailwayCorridorRequest& Q, UWorld* World, FRailwayCorridorEstimate& Out, FString& Report)
@@ -1316,15 +1504,7 @@ bool FRailwayTerrainCorridorService::Estimate(const FRailwayCorridorRequest& Q, 
 			for (const ALandscape* L : BlocksInTile(Tile, Existing)) Foreign += IsForeign(*L, Tile, E, *Registry);
 		}
 	}
-	const int64 PerAxis = TerrainTileQuads / E.Layout.BlockQuads();
-	const int64 VerticesPerTile = PerAxis * PerAxis * FMath::Square<int64>(E.Layout.BlockQuads() + 1);
-	const uint64 PerTile = uint64(VerticesPerTile) * PeakBytesPerVertex;
-	Out.Vertices = VerticesPerTile * Out.TilesToGenerate;
-	Out.TilesPerBatch = int32(FMath::Min<uint64>((uint64(Q.Options.LandscapeBudgetMiB) << 20) / PerTile, 64));
-	if (Q.Options.bKeepLoaded) Out.TilesPerBatch = FMath::Min(Out.TilesPerBatch, 1);
-	Out.UnboundedPeakBytes = PerTile * Out.TilesToGenerate;
-	Out.PeakLandscapeBytes = Q.Options.bKeepLoaded ? Out.UnboundedPeakBytes : PerTile * FMath::Min(Out.TilesPerBatch, Out.TilesToGenerate);
-	Out.Seconds = SecondsPerTile * Out.TilesToGenerate;
+	EstimateCost(Q.Options, Out);
 	Report = FString::Printf(TEXT("Tiles: %d full, %d partial, %d missing, %d not analysed. To generate: %d, unchanged: %d.\n"),
 		Out.TilesFull, Out.TilesPartial, Out.TilesMissing, Out.TilesUnknown, Out.TilesToGenerate, Out.TilesUnchanged);
 	Report += FString::Printf(TEXT("%.1f million vertices, %d tile(s) per batch, about %.1f GiB peak Landscape memory (%.1f GiB without batches).\n"),

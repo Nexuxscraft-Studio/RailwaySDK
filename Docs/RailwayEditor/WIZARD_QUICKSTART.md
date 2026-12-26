@@ -1,4 +1,4 @@
-# Streckenassistent – Kurzanleitung (Build 006.3)
+# Streckenassistent – Kurzanleitung (Build 006.3, ergänzt in 006.4)
 
 Der Assistent legt eine Strecke mit allen nötigen Dateien und einem Level an. Von Hand muss nichts erstellt werden. Gelände, Gleise und Luftbilder erzeugt er noch nicht.
 
@@ -12,8 +12,8 @@ Der Assistent legt eine Strecke mit allen nötigen Dateien und einem Level an. V
 |---|---|
 | 1 General | Name und Art: echter Ort oder synthetische Teststrecke. ID und Ordner ergeben sich aus dem Namen. Standardspurweite wählen. Ort/Region und Autor sind freiwillig |
 | 2 Origin | Breite, Länge, Höhe und Herkunft der Höhe. Dezimalzahlen mit Punkt |
-| 3 Reference | nichts nötig. Dateien lassen sich als Merkhilfe notieren |
-| 4 Elevation | nichts nötig. Breite des Geländes je Seite, Standard 3000 m |
+| 3 Reference | freiwillig: Datei mit dem Streckenverlauf ([Geodaten](GEODATA_QUICKSTART.md)) |
+| 4 Elevation | freiwillig: Ordner mit Höhendaten. Breite des Geländes je Seite, Standard 3000 m |
 | 5 Level | nichts nötig. Standard ist ein neues World-Partition-Level |
 | 6 Imagery | nichts nötig. Nur eine Notiz für später |
 | 7 Summary | prüfen, dann **Create Route** |
@@ -59,8 +59,8 @@ Der Autor steht im Strecken-Asset und ist für alle lesbar, die die Strecke beko
 Die Strecke ist im Arbeitsbereich geöffnet, die Kamera steht beim Ursprung.
 
 1. Ein neues Level ist leer und dunkel: **Window > Env. Light Mixer** legt Himmel und Licht an.
-2. Referenzlinie: **Tools > Railway > Import Geo Vector Reference**.
-3. Gelände: **Tools > Railway > Terrain Corridor**. Dieses Fenster fragt die Breite noch einmal ab.
+2. Geodaten nachträglich: **Tools > Railway > Import Geodata...**.
+3. Gelände: **Tools > Railway > Terrain Corridor**. Linie, Breite und Dateien sind dort schon eingetragen.
 
 ![Arbeitsbereich nach dem Erstellen](Build006_03/09_Workspace.png)
 

@@ -2,7 +2,7 @@
 
 Reusable C++ railway simulation SDK and Unreal Engine 5 development/test host. The separate HSB Simulator (Selketalbahn, historic T1 / 187 001) is the first planned consumer, not a dependency of the SDK.
 
-**Status:** Builds 001–005 (Core, Definitions, Track, Rendering, Geo) are functionally complete, with [open points](ROADMAP.md#open-points-of-001005). Build 006 RailwayEditor is in progress: specification ([Docs/RailwayEditor](Docs/RailwayEditor/ARCHITECTURE.md)) the workspace ([quickstart](Docs/RailwayEditor/WORKSPACE_QUICKSTART.md)) and the route wizard ([quickstart](Docs/RailwayEditor/WIZARD_QUICKSTART.md)). Target: Unreal Engine 5.9, Win64. There is no vehicle or physics simulation yet.
+**Status:** Builds 001–005 (Core, Definitions, Track, Rendering, Geo) are functionally complete, with [open points](ROADMAP.md#open-points-of-001005). Build 006 RailwayEditor is in progress: specification ([Docs/RailwayEditor](Docs/RailwayEditor/ARCHITECTURE.md)), workspace ([quickstart](Docs/RailwayEditor/WORKSPACE_QUICKSTART.md)), route wizard ([quickstart](Docs/RailwayEditor/WIZARD_QUICKSTART.md)) and geodata import ([quickstart](Docs/RailwayEditor/GEODATA_QUICKSTART.md)). Target: Unreal Engine 5.9, Win64. There is no vehicle or physics simulation yet.
 
 ## Getting started
 
@@ -20,6 +20,8 @@ Codex: `.codex/config.toml`, `.codex/agents/`; Claude Code: `CLAUDE.md`, `.claud
 This repository is public. Do not commit credentials, proprietary Unreal Engine source, unlicensed assets or restricted data.
 
 ## License
+
+Geodata that you import keeps the licence of its provider; the MIT License does not cover it.
 
 RailwaySDK is open source under the [MIT License](LICENSE). Third-party parts keep their own licences and copyright notices, see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). Unreal Engine is subject to the Unreal Engine EULA.
 

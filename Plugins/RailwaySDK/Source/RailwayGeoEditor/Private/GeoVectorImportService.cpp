@@ -206,14 +206,13 @@ Railway::Geo::FVectorFileProbe FGeoVectorImportService::Probe(const FRailwayVect
 	return Railway::Geo::ProbeVectorFile(Absolute, Request.Settings);
 }
 
-URailwayGeoSourceDefinition* FGeoVectorImportService::Import(const FRailwayVectorImportRequest& Request,
+URailwayGeoSourceDefinition* FGeoVectorImportService::Read(const FRailwayVectorImportRequest& Request,
 	TArray<FRailwayGeoDiagnostic>& OutDiagnostics, FText& OutError)
 {
 	OutDiagnostics.Reset();
 	const URailwayGeoDefinition* Geo = ResolveGeo(Request, OutError);
 	FString Absolute, Relative;
 	if (!Geo || !ResolveInputFile(Request.DataRoot, Request.File.FilePath, Absolute, Relative, OutError)) return nullptr;
-	const FString Folder = Request.DestinationFolder.TrimStartAndEnd();
 	const auto Out = Railway::Geo::ImportVectorFile(Absolute, Request.Settings, *Geo, ResolveGeoidGrid(Request.Settings));
 	OutDiagnostics = Out.Diagnostics;
 	if (Out.Status != Railway::Geo::EGeoImportStatus::Ok)
@@ -228,6 +227,16 @@ URailwayGeoSourceDefinition* FGeoVectorImportService::Import(const FRailwayVecto
 	Template->Provenance = Request.Provenance;
 	Template->DataRoot = Request.DataRoot;
 	ApplyOutput(*Template, Out, Request.Settings, Relative);
+	return Template;
+}
+
+URailwayGeoSourceDefinition* FGeoVectorImportService::Import(const FRailwayVectorImportRequest& Request,
+	TArray<FRailwayGeoDiagnostic>& OutDiagnostics, FText& OutError)
+{
+	auto* Template = Read(Request, OutDiagnostics, OutError);
+	if (!Template) return nullptr;
+	const FString Folder = Request.DestinationFolder.TrimStartAndEnd();
+	const FString Relative = Template->Files[0].RelativePath;
 	TArray<FText> Errors;
 	if (!Template->Validate(Errors))
 	{
@@ -464,6 +473,8 @@ void FGeoVectorImportService::ClearDrawing(UWorld* World)
 	FlushPersistentDebugLines(World);
 	FlushDebugStrings(World);
 }
+
+FString FGeoVectorImportService::ReportKey(const FString& PackageName) { return ReportKeyFor(PackageName); }
 
 FString FGeoVectorImportService::FormatDiagnostics(const TArray<FRailwayGeoDiagnostic>& Diagnostics)
 {

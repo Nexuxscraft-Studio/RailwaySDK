@@ -5,6 +5,7 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayWorkspace.h"
+#include "SRailwayGeodataPanel.h"
 #include "SRailwayRouteWizard.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
@@ -49,13 +50,22 @@ void RegisterBuiltIn()
 	Tool.Execute = [] { RailwayWorkspace::ChooseRoute(); };
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
+	Tool.Id = TEXT("Railway.ImportGeodata");
+	Tool.Name = LOCTEXT("Geodata", "Import Geodata");
+	Tool.Tooltip = LOCTEXT("GeodataTip", "Add a reference line and elevation data to the open route. The files are checked first.");
+	Tool.Icon = Icon("Icons.Import");
+	Tool.CanRun = WithRoute;
+	Tool.Execute = [] { RailwayWorkspace::ImportGeodata(); };
+	Tool.Order = 2;
+	Extensions.RegisterTool(BuiltInOwner, Tool);
+
 	Tool.Id = TEXT("Railway.CloseRoute");
 	Tool.Name = LOCTEXT("Close", "Close Route");
 	Tool.Tooltip = LOCTEXT("CloseTip", "Close the route. Assets and level stay as they are.");
 	Tool.Icon = Icon("Icons.X");
 	Tool.CanRun = WithRoute;
 	Tool.Execute = [] { URailwayEditorSubsystem::Get()->CloseRoute(); };
-	Tool.Order = 2;
+	Tool.Order = 3;
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Id = TEXT("Railway.Panels");
@@ -64,7 +74,7 @@ void RegisterBuiltIn()
 	Tool.Icon = Icon("Icons.Layout");
 	Tool.CanRun = Always;
 	Tool.Execute = [] { RailwayWorkspace::ShowPanels(); };
-	Tool.Order = 3;
+	Tool.Order = 4;
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Area = TEXT("Validation");
@@ -103,6 +113,9 @@ class FRailwayEditorModule final : public IModuleInterface
 			Section.AddMenuEntry("RailwayNewRoute", LOCTEXT("NewRouteMenu", "New Route..."),
 				LOCTEXT("NewRouteMenuTip", "Create a route with its assets and level, step by step."), Icon("Icons.Plus"),
 				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::NewRoute))).InsertPosition = FToolMenuInsert("RailwayWorkspace", EToolMenuInsertType::After);
+			Section.AddMenuEntry("RailwayImportGeodata", LOCTEXT("GeodataMenu", "Import Geodata..."),
+				LOCTEXT("GeodataMenuTip", "Add a reference line and elevation data to the open route."), Icon("Icons.Import"),
+				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::ImportGeodata))).InsertPosition = FToolMenuInsert("RailwayNewRoute", EToolMenuInsertType::After);
 		}));
 	}
 
@@ -112,6 +125,7 @@ class FRailwayEditorModule final : public IModuleInterface
 		if (!LayoutHandle.IsValid()) return;
 		if (auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor")) LevelEditor->OnRegisterLayoutExtensions().Remove(LayoutHandle);
 		SRailwayRouteWizard::CloseNow();
+		SRailwayGeodataWindow::CloseNow();
 		if (FSlateApplication::IsInitialized()) RailwayWorkspace::UnregisterTabs();
 		if (UObjectInitialized() && UToolMenus::TryGet())
 		{

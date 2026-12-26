@@ -29,7 +29,7 @@ struct FRailwayEditorIssue
 template <class T> struct TRailwayEditorResult { TOptional<T> Value; TArray<FRailwayEditorIssue> Issues; };
 ```
 
-Existing services return report strings. RailwayEditor wraps them; structured issues are added to the corridor service in 006.4. Tokens and absolute paths never enter an issue.
+Existing services return report strings. RailwayEditor wraps them; the geodata check of 006.4 reports structured problems (`FRailwayGeodataProblem`) with stable codes. Tokens and absolute paths never enter an issue.
 
 ## 2. Route context
 
@@ -106,10 +106,11 @@ RailwayMarkers, Turnouts and later modules add their editor parts here. `IRailwa
 | Import a reference line | `FGeoVectorImportService::Probe/Import` (**exists**) |
 | Tiles, coverage, estimate, generation | `FRailwayTerrainCorridorService` (**exists**) |
 | CRS search and origin check | `SuggestCrs`, `ListCrs`, `CrsPresets`, `MakeCrsReference`, `ValidateOrigin` in `CrsCatalog.h` of RailwayGeoImport (**exists** since 006.3) |
-| Index a folder without a manifest | `ProbeElevationFolder` (new in RailwayGeoEditor, 006.4) |
-| Plan, coverage and estimate without assets and level | `FRailwayTerrainPreflight` (new in RailwayGeoEditor, 006.4) |
-| Height at one point from source files | `SampleSourceHeight` (new, 006.4) |
-| Data root for a folder | `FRailwayDataRoots::FindOrAdd(Folder, Consent)` (moved out of the corridor window, 006.4) |
+| Check files, plan, coverage and estimate without assets and level | `FRailwayGeodataCheck` in `GeodataImport.h` of RailwayGeoEditor (**exists** since 006.4). It replaces the planned `ProbeElevationFolder` and `FRailwayTerrainPreflight` |
+| Assets from checked geodata, new or existing route | `FRailwayGeodataImport`, `FRailwayGeodataUpdate` (**exist** since 006.4) |
+| Checked geodata for the terrain generation | `FRailwayGeodataImport::MakeCorridorRequest` (**exists** since 006.4, for 006.5; [handover](GEODATA_WORKFLOW.md)) |
+| Height at one point from source files | `SampleSourceHeight` (planned, not in 006.4) |
+| Data root for a folder | `FRailwayDataRoots::Find/FindOrAdd` (**exists** since 006.4). The caller shows the folder and asks |
 | Place, author, default gauge | `Region`, `Author`, `DefaultGaugeMeters` in `URailwayRouteDefinition`, schema 2 (**exists** since 006.3). 0 m: not set. Track tools take it as the start value of a new track and must also work without it |
 | Level and anchor, journal, undo | `FRailwayRouteCreation` (**exists** since 006.3, private to RailwayEditor). It replaces the planned `FRailwayLevelService`, because level, anchor and journal belong to one run |
 
