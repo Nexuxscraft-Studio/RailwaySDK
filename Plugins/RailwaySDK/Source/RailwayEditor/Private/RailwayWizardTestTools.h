@@ -57,6 +57,7 @@ using enum ERailwayWizardPage;
 inline FRailwayRouteDraft Gernrode()
 {
 	auto Draft = RailwayWizard::MakeDraft();
+	Draft.bTerrain = Draft.bEnvironment = false; // tests of Build 006.5 turn them on
 	RailwayWizard::SetName(Draft, TEXT("Wizard Test ") + FGuid::NewGuid().ToString().Left(8));
 	Draft.Latitude = TEXT("51.730031");
 	Draft.Longitude = TEXT("11.149353");

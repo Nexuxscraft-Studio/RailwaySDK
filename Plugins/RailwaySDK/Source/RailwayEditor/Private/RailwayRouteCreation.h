@@ -3,7 +3,7 @@
 #include "RailwayRouteWizard.h"
 #include "RailwayRouteCreation.generated.h"
 
-enum class ERailwayCreationStep : uint8 { Assets, Level, Anchor, Geodata, Verify, Count };
+enum class ERailwayCreationStep : uint8 { Assets, Level, Anchor, Geodata, Terrain, Environment, Verify, Count };
 
 USTRUCT()
 struct FRailwayCreatedFile
@@ -14,6 +14,8 @@ struct FRailwayCreatedFile
 	UPROPERTY() FString Hash;
 	/** The step was interrupted before the file was noted, so the user may have changed it in between. */
 	UPROPERTY() bool bUnverified = false;
+	/** Part of the generated Landscape. */
+	UPROPERTY() bool bTerrain = false;
 };
 
 /**
@@ -25,8 +27,8 @@ struct FRailwayCreationJournal
 {
 	GENERATED_BODY()
 
-	/** 2: step Geodata before Verify. A journal of format 1 has no geodata, so its step numbers still fit. */
-	static constexpr int32 CurrentFormat = 2;
+	/** 2: step Geodata before Verify. 3: steps Terrain and Environment before Verify. Resume converts older step numbers. */
+	static constexpr int32 CurrentFormat = 3;
 
 	UPROPERTY() int32 Format = CurrentFormat;
 	UPROPERTY() FRailwayRouteDraft Draft;
@@ -38,6 +40,7 @@ struct FRailwayCreationJournal
 	UPROPERTY() FString PreviousLevel; // long package name, empty if it was never saved
 	UPROPERTY() TArray<FString> NewFolders; // did not exist before; relative, parents first
 	UPROPERTY() TArray<FString> FolderBefore; // files in the target folder before the level was created
+	UPROPERTY() TArray<FString> ActorsBefore; // actor and folder files of the level before Terrain or Environment was started
 	UPROPERTY() TArray<FString> GeodataFiles; // SHA-256 of the files that the user has seen in the check
 };
 
@@ -46,6 +49,7 @@ struct FRailwayUndoItem
 	FString File; // as in FRailwayCreatedFile
 	bool bRemove = false;
 	bool bUnverified = false; // as in FRailwayCreatedFile
+	bool bTerrain = false; // as in FRailwayCreatedFile; the user is asked a second time
 	FString Hash; // content that the user confirms
 	FText Reason; // why it stays
 	bool operator==(const FRailwayUndoItem& Other) const { return File == Other.File && bRemove == Other.bRemove && bUnverified == Other.bUnverified && Hash == Other.Hash; }
@@ -68,7 +72,7 @@ public:
 	static FText StepName(ERailwayCreationStep Step);
 	ERailwayCreationStep Next() const { return ERailwayCreationStep(Journal.Finished); }
 	bool IsFinished() const { return Next() == ERailwayCreationStep::Count; }
-	/** Runs the next step. After a failure it can be called again. The import of geodata needs many calls until the step is finished. */
+	/** Runs the next step. After a failure it can be called again. Geodata and terrain need many calls until the step is finished. */
 	bool Run(FText& Error);
 	/** What a long step is doing and how far it is; empty and 0 for the others. */
 	FText Detail() const;
@@ -86,6 +90,8 @@ public:
 	bool Undo(const TArray<FRailwayUndoItem>& Confirmed, FText& Error);
 
 	const FRailwayCreationJournal& State() const { return Journal; }
+	/** Result of the terrain step in this session. */
+	const TArray<FText>& TerrainReport() const { return TerrainLines; }
 	URailwayRouteDefinition* LoadRoute() const;
 
 	/** Test hook: return true to stop at this point, before or after the work of the step. */
@@ -100,7 +106,14 @@ private:
 	bool PlaceAnchor(FText& Error);
 	/** One unit of work. bMore: the step is not finished yet. */
 	bool ImportGeodata(bool& bMore, FText& Error);
+	/** One unit of work, as ImportGeodata. */
+	bool GenerateTerrain(bool bInterrupted, bool& bMore, FText& Error);
+	bool NoteTerrain(FText& Error);
+	bool AddEnvironment(FText& Error);
 	bool Verify(FText& Error) const;
+	/** Files that an interrupted Terrain or Environment step may have left. */
+	TArray<FString> UnnotedActors() const;
+	FString ManifestFile() const;
 	/** Files that belong to this creation now: noted ones and those of a step that was interrupted. */
 	TArray<FString> AssetFiles() const;
 	TArray<FString> LevelFiles() const;
@@ -115,5 +128,7 @@ private:
 		bool bStarted = false, bInterrupted = false;
 	};
 	TUniquePtr<FGeodataJob> Job; // only while the step runs
+	TUniquePtr<FRailwayTerrainBuild> Build; // the same
+	TArray<FText> TerrainLines;
 	TSharedPtr<FRailwayGeodataCheck> Seen; // results of the wizard
 };

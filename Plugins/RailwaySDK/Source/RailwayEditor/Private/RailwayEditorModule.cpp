@@ -6,6 +6,7 @@
 #include "RailwayRouteOutline.h"
 #include "RailwayWorkspace.h"
 #include "SRailwayGeodataPanel.h"
+#include "SRailwayLandscapeWindow.h"
 #include "SRailwayRouteWizard.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
@@ -59,13 +60,31 @@ void RegisterBuiltIn()
 	Tool.Order = 2;
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
+	Tool.Id = TEXT("Railway.GenerateLandscape");
+	Tool.Name = LOCTEXT("Landscape", "Generate Landscape");
+	Tool.Tooltip = LOCTEXT("LandscapeTip", "Generate or update the terrain of the open route from its elevation data. You see the extent first.");
+	Tool.Icon = Icon("LevelEditor.LandscapeMode");
+	Tool.CanRun = WithRoute;
+	Tool.Execute = [] { RailwayWorkspace::GenerateLandscape(); };
+	Tool.Order = 3;
+	Extensions.RegisterTool(BuiltInOwner, Tool);
+
+	Tool.Id = TEXT("Railway.AddEnvironment");
+	Tool.Name = LOCTEXT("Environment", "Add Light and Sky");
+	Tool.Tooltip = LOCTEXT("EnvironmentTip", "Add the parts of a simple light and sky that the open level does not have. Existing actors are not changed.");
+	Tool.Icon = Icon("ClassIcon.DirectionalLight");
+	Tool.CanRun = Always;
+	Tool.Execute = [] { RailwayWorkspace::AddEnvironment(); };
+	Tool.Order = 4;
+	Extensions.RegisterTool(BuiltInOwner, Tool);
+
 	Tool.Id = TEXT("Railway.CloseRoute");
 	Tool.Name = LOCTEXT("Close", "Close Route");
 	Tool.Tooltip = LOCTEXT("CloseTip", "Close the route. Assets and level stay as they are.");
 	Tool.Icon = Icon("Icons.X");
 	Tool.CanRun = WithRoute;
 	Tool.Execute = [] { URailwayEditorSubsystem::Get()->CloseRoute(); };
-	Tool.Order = 3;
+	Tool.Order = 5;
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Id = TEXT("Railway.Panels");
@@ -74,7 +93,7 @@ void RegisterBuiltIn()
 	Tool.Icon = Icon("Icons.Layout");
 	Tool.CanRun = Always;
 	Tool.Execute = [] { RailwayWorkspace::ShowPanels(); };
-	Tool.Order = 4;
+	Tool.Order = 6;
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Tool.Area = TEXT("Validation");
@@ -116,6 +135,12 @@ class FRailwayEditorModule final : public IModuleInterface
 			Section.AddMenuEntry("RailwayImportGeodata", LOCTEXT("GeodataMenu", "Import Geodata..."),
 				LOCTEXT("GeodataMenuTip", "Add a reference line and elevation data to the open route."), Icon("Icons.Import"),
 				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::ImportGeodata))).InsertPosition = FToolMenuInsert("RailwayNewRoute", EToolMenuInsertType::After);
+			Section.AddMenuEntry("RailwayGenerateLandscape", LOCTEXT("LandscapeMenu", "Generate Landscape..."),
+				LOCTEXT("LandscapeMenuTip", "Generate or update the terrain of the open route from its elevation data."), Icon("LevelEditor.LandscapeMode"),
+				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::GenerateLandscape))).InsertPosition = FToolMenuInsert("RailwayImportGeodata", EToolMenuInsertType::After);
+			Section.AddMenuEntry("RailwayAddEnvironment", LOCTEXT("EnvironmentMenu", "Add Light and Sky..."),
+				LOCTEXT("EnvironmentMenuTip", "Add the parts of a simple light and sky that the open level does not have."), Icon("ClassIcon.DirectionalLight"),
+				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::AddEnvironment))).InsertPosition = FToolMenuInsert("RailwayGenerateLandscape", EToolMenuInsertType::After);
 		}));
 	}
 
@@ -126,6 +151,7 @@ class FRailwayEditorModule final : public IModuleInterface
 		if (auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor")) LevelEditor->OnRegisterLayoutExtensions().Remove(LayoutHandle);
 		SRailwayRouteWizard::CloseNow();
 		SRailwayGeodataWindow::CloseNow();
+		SRailwayLandscapeWindow::CloseNow();
 		if (FSlateApplication::IsInitialized()) RailwayWorkspace::UnregisterTabs();
 		if (UObjectInitialized() && UToolMenus::TryGet())
 		{

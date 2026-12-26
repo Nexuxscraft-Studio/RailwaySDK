@@ -548,7 +548,7 @@ bool FRailwayWizardInterruptionTest::RunTest(const FString&)
 		TestEqual(TEXT("The new journal is found"), FRailwayRouteCreation::Interrupted().Num(), 1);
 		const auto Before = Content();
 		int32 Unreadable = 0;
-		for (const FString& Bad : {Text.Left(Text.Len() / 2), Text.Replace(TEXT("\"anchorPackage\": \"\""), TEXT("\"anchorPackage\": \"/Game/NewMap\"")), Text.Replace(TEXT("\"format\": 2"), TEXT("\"format\": 99"))})
+		for (const FString& Bad : {Text.Left(Text.Len() / 2), Text.Replace(TEXT("\"anchorPackage\": \"\""), TEXT("\"anchorPackage\": \"/Game/NewMap\"")), Text.Replace(TEXT("\"format\": 3"), TEXT("\"format\": 99"))})
 		{
 			TestNotEqual(TEXT("The text was changed"), Bad, Text);
 			FFileHelper::SaveStringToFile(Bad, *Journal);

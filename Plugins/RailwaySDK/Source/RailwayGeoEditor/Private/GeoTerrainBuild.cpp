@@ -35,7 +35,7 @@ namespace
 {
 constexpr uint64 MiB = 1 << 20;
 constexpr int32 TileQuads = 1020;               // GEO-D22
-constexpr uint64 DiskPerTile = 12 * MiB;        // measured in Build 006.5 with DGM1 data, rounded up
+constexpr uint64 DiskPerTile = 8 * MiB;         // Build 006.5: 5.3 MiB with DGM1 heights and no painted layers; the rest is reserve
 constexpr uint64 MemoryPerTile = 330 * MiB;     // while a tile is generated, GEO-PB-07
 constexpr uint64 MemoryKeptPerTile = 60 * MiB;  // growth of the editor per tile, Build 005.8
 constexpr uint64 MemoryReserve = 1024 * MiB;    // for the rest of the editor and the computer
@@ -127,13 +127,13 @@ bool FRailwayTerrainPlan::Has(FName Code) const { return Issues.ContainsByPredic
 TArray<FText> FRailwayTerrainPlan::Describe(const FRailwayTerrainSettings& Settings) const
 {
 	TArray<FText> Lines;
-	const int32 Tiles = Cost.TilesFull + Cost.TilesPartial + Cost.TilesMissing + Cost.TilesUnknown;
-	Lines.Add(FText::Format(LOCTEXT("PlanTiles", "{0} of {1} tiles of 1 km get terrain{2}"), TilesToGenerate() + Cost.TilesUnchanged, Tiles,
-		Cost.TilesUnchanged ? FText::Format(LOCTEXT("PlanUnchanged", ", {0} of them are finished already"), Cost.TilesUnchanged) : FText()));
+	const int32 Tiles = Cost.TilesFull + Cost.TilesPartial + Cost.TilesMissing + Cost.TilesUnknown, Finished = FMath::Max(0, Cost.TilesUnchanged - TilesLeftOutBefore);
+	Lines.Add(FText::Format(LOCTEXT("PlanTiles", "{0} of {1} tiles of 1 km get terrain{2}"), TilesToGenerate() + Finished, Tiles,
+		Finished ? FText::Format(LOCTEXT("PlanUnchanged", ", {0} of them are finished already"), Finished) : FText()));
 	if (HasGaps())
 		Lines.Add(FText::Format(LOCTEXT("PlanGaps", "Elevation data: {0} tiles complete, {1} partly covered, {2} without data"), Cost.TilesFull, Cost.TilesPartial, Cost.TilesMissing));
-	Lines.Add(FText::Format(LOCTEXT("PlanActors", "Up to {0} new {0}|plural(one=Landscape,other=Landscapes) with {1} streaming proxies, heights every 1 m"), Landscapes, Proxies));
-	Lines.Add(FText::Format(LOCTEXT("PlanResources", "About {0} on disk ({1} free) and {2} memory ({3} free)"), Size(DiskNeeded), Size(DiskFree), Size(MemoryNeeded), Size(MemoryFree)));
+	if (TilesToGenerate()) Lines.Add(FText::Format(LOCTEXT("PlanActors", "Up to {0} new {0}|plural(one=Landscape,other=Landscapes) with {1} streaming proxies, heights every 1 m"), Landscapes, Proxies));
+	if (TilesToGenerate()) Lines.Add(FText::Format(LOCTEXT("PlanResources", "About {0} on disk ({1} free) and {2} memory ({3} free)"), Size(DiskNeeded), Size(DiskFree), Size(MemoryNeeded), Size(MemoryFree)));
 	Lines.Add(Settings.Material.IsNull() ? LOCTEXT("PlanNoMaterial", "Material: default of the engine, can be changed later") : FText::Format(LOCTEXT("PlanMaterial", "Material: {0}"), FText::FromString(Settings.Material.GetLongPackageName())));
 	return Lines;
 }
@@ -290,6 +290,8 @@ FRailwayTerrainPlan FRailwayTerrainBuild::Check(const URailwayRouteDefinition& R
 	P.Cost = Cost;
 	// Partial tiles that an earlier run has left out count as unchanged.
 	P.TilesLeftOut = LeftOut ? FMath::Min<int32>(LeftOut, int32(Algo::CountIf(M.Tiles, [](const auto& T) { return T.Coverage == ERailwayTileCoverage::Partial && T.SkippedHash.IsEmpty(); }))) : 0;
+	if (S.Gaps == ERailwayLandscapeNoData::SkipIncompleteBlocks)
+		P.TilesLeftOutBefore = FMath::Min<int32>(Cost.TilesUnchanged, int32(Algo::CountIf(M.Tiles, [](const auto& T) { return T.Coverage == ERailwayTileCoverage::Partial && !T.SkippedHash.IsEmpty(); })));
 	const int32 Tiles = P.TilesToGenerate(), New = FMath::Max(0, Tiles - Cost.UpdatedTiles.Num());
 	const int32 PerTile = FMath::Square(TileQuads / (S.QuadsPerSection * S.SectionsPerComponent * S.ComponentsPerBlock));
 	P.Landscapes = New * PerTile;
@@ -563,7 +565,7 @@ TArray<FText> FRailwayTerrainBuild::Report() const
 	const int32 Other = (int32)Algo::CountIf(Files, [this](const auto& File) { return Algo::AnyOf(Folders, [&](const FName Path) { return FRailwayLandscapeGenerator::FolderPackage(World.Get(), Path) == File.Package; }); });
 	const auto Seconds = [](double Value) { return FText::FromString(FString::Printf(TEXT("%.1f s"), Value)); };
 	if (Route && World.IsValid()) Lines.Add(FText::Format(LOCTEXT("ReportState", "Terrain: {0}"), FRailwayTerrainStatus::Of(*Route, World.Get()).Text));
-	Lines.Add(FText::Format(LOCTEXT("ReportTiles", "This run: {0} {0}|plural(one=tile,other=tiles) with terrain, {1} unchanged, {2} left out because of missing heights"), Figures.TilesGenerated, Before.Cost.TilesUnchanged, FMath::Max(0, Done - Figures.TilesGenerated) + Before.Cost.TilesMissing));
+	Lines.Add(FText::Format(LOCTEXT("ReportTiles", "This run: {0} {0}|plural(one=tile,other=tiles) with terrain, {1} unchanged, {2} left out because of missing heights"), Figures.TilesGenerated, Before.Cost.TilesUnchanged - Before.TilesLeftOutBefore, FMath::Max(0, Done - Figures.TilesGenerated) + Before.TilesLeftOutBefore + Before.Cost.TilesMissing));
 	Lines.Add(FText::Format(LOCTEXT("ReportActors", "{0} new {0}|plural(one=Landscape,other=Landscapes) with {1} streaming proxies, {2} on disk"), Landscapes, FMath::Max(0, Files.Num() - Landscapes - Other), Size(Bytes)));
 	Lines.Add(FText::Format(LOCTEXT("ReportTime", "Time {0}: Landscape with collision {1}, saving {2}. Editor memory {3} before, {4} at most"), Seconds(ElapsedSeconds()), Seconds(Figures.GenerateSeconds), Seconds(Figures.SaveSeconds),
 		Size(Figures.StartPhysicalBytes), Size(FMath::Max(Figures.MaxPhysicalBytes, Figures.StartPhysicalBytes))));

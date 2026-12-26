@@ -36,7 +36,7 @@ struct RAILWAYGEOEDITOR_API FRailwayTerrainSettings
 };
 
 /** What a run would do, found without changing anything. */
-struct FRailwayTerrainPlan
+struct RAILWAYGEOEDITOR_API FRailwayTerrainPlan
 {
 	/** Errors prevent the run. Field names the setting that solves it, if there is one. */
 	TArray<FRailwayGeodataProblem> Issues;
@@ -44,6 +44,8 @@ struct FRailwayTerrainPlan
 	FRailwayCorridorEstimate Cost;
 	/** Of the tiles to generate: they get no terrain, because the chosen strategy leaves incomplete blocks out. */
 	int32 TilesLeftOut = 0;
+	/** Of the unchanged tiles: an earlier run has left them out. */
+	int32 TilesLeftOutBefore = 0;
 	/** Upper bound; blocks at gaps may be left out or smaller. */
 	int32 Landscapes = 0, Proxies = 0;
 	int32 ExistingBlocks = 0;

@@ -15,11 +15,13 @@
 #include "Misc/Paths.h"
 #include "RailwayDefinitions.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayEnvironment.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayWorkspace.h"
 #include "RailwayWidgets.h"
 #include "Algo/Count.h"
 #include "SRailwayGeodataPanel.h"
+#include "SRailwayLandscapeWindow.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -145,6 +147,7 @@ void SRailwayRouteWizard::Show(EPhase Phase)
 	IssueBoxes.Reset();
 	PageIssues.Reset();
 	GeodataPanel.Reset();
+	TerrainPanel.Reset();
 	TSharedRef<SWidget> Content = Phase == EPhase::Start ? StartView() : Phase == EPhase::Edit ? PageView() : Phase == EPhase::Stopped ? StoppedView()
 		: Phase == EPhase::Undo ? UndoView() : Phase == EPhase::Done ? DoneView() : ProgressView();
 	Body->SetContent(
@@ -236,11 +239,14 @@ TSharedRef<SWidget> SRailwayRouteWizard::ProgressView() const
 			[SNew(SBox).WidthOverride(16).HeightOverride(16)[SNew(SImage).Image(FAppStyle::GetBrush(bDone ? "Icons.SuccessWithColor" : bFailed ? "Icons.ErrorWithColor" : bNow ? "Icons.ArrowRight" : "Icons.Minus"))]]
 			+ SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Text(FText::Format(LOCTEXT("StepLine", "{0}: {1}"), FRailwayRouteCreation::StepName(ERailwayCreationStep(I)), Word))]
 		];
-		if (bNow && I == int32(ERailwayCreationStep::Geodata)) // bound, because a rebuild in every frame would swallow clicks
+		if (bNow && (I == int32(ERailwayCreationStep::Geodata) || I == int32(ERailwayCreationStep::Terrain))) // bound, because a rebuild in every frame would swallow clicks
 			Box->AddSlot().AutoHeight().Padding(24, 2)
 			[
 				SNew(SVerticalBox).Visibility(RailwayUi::When([this] { return Creation && !Creation->Detail().IsEmpty(); }))
-				+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] { return Creation ? Creation->Detail() : FText(); }).ColorAndOpacity(FSlateColor::UseSubduedForeground())]
+				+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Tag(TEXT("Wizard.Detail")).AutoWrapText(true).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text_Lambda([this]
+				{
+					return Creation ? FText::Format(LOCTEXT("StepTime", "{0}\nTime so far: {1}"), Creation->Detail(), FText::AsTimespan(FTimespan::FromSeconds(FMath::FloorToDouble(FPlatformTime::Seconds() - StepStarted)))) : FText();
+				})]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)[SNew(SProgressBar).Percent_Lambda([this] { return TOptional<float>(Creation ? float(Creation->Fraction()) : 0.f); })]
 			];
 	}
@@ -265,15 +271,26 @@ TSharedRef<SWidget> SRailwayRouteWizard::UndoView()
 	{
 		if (!Plan.ContainsByPredicate([bRemove](const auto& Item) { return Item.bRemove == bRemove; })) return;
 		Box->AddSlot().AutoHeight().Padding(0, 8, 0, 4)[SNew(STextBlock).Text(Text).AutoWrapText(true)];
+		const auto IsTerrain = [bRemove](const auto& Item) { return Item.bRemove == bRemove && Item.bTerrain; };
+		if (const auto* First = Plan.FindByPredicate(IsTerrain))
+			Box->AddSlot().AutoHeight().Padding(12, 2)[Paragraph(FText::Format(bRemove ? LOCTEXT("UndoTerrain", "The generated terrain of the level: {0} files{1}") : LOCTEXT("UndoTerrainStays", "The generated terrain of the level: {0} files  ({2})"), Algo::CountIf(Plan, IsTerrain),
+				Plan.ContainsByPredicate([&](const auto& Item) { return IsTerrain(Item) && Item.bUnverified; }) ? LOCTEXT("UndoTerrainUnverified", ", some made by the interrupted step, please check") : FText(), First->Reason), true)];
 		for (const auto& Item : Plan)
-			if (Item.bRemove == bRemove)
+			if (Item.bRemove == bRemove && !Item.bTerrain)
 				Box->AddSlot().AutoHeight().Padding(12, 2)[Paragraph(bRemove && !Item.bUnverified ? FText::FromString(TEXT("/Game/") + Item.File)
 					: FText::Format(LOCTEXT("UndoLine", "/Game/{0}  ({1})"), FText::FromString(Item.File), bRemove ? LOCTEXT("Unverified", "made by the interrupted step, please check") : Item.Reason), true)];
 	};
 	List(true, LOCTEXT("UndoRemove", "These files are deleted. This cannot be undone:"));
 	List(false, LOCTEXT("UndoKeep", "These files stay:"));
 	if (Plan.IsEmpty()) Box->AddSlot().AutoHeight()[Paragraph(LOCTEXT("UndoNothing", "No file was created. Only the note about this creation is removed."))];
-	if (!Inputs.bNewLevel) Box->AddSlot().AutoHeight().Padding(0, 12)[Paragraph(LOCTEXT("UndoExisting", "The existing level only loses the route anchor that the wizard added."))];
+	if (!Inputs.bNewLevel) Box->AddSlot().AutoHeight().Padding(0, 12)[Paragraph(LOCTEXT("UndoExisting", "The existing level only loses the actors that the wizard added."))];
+	if (Plan.ContainsByPredicate([](const auto& Item) { return Item.bRemove && Item.bTerrain; }))
+		Box->AddSlot().AutoHeight().Padding(0, 8)
+		[
+			SNew(SCheckBox).Tag(TEXT("Wizard.RemoveTerrain")).IsChecked_Lambda([this] { return bRemoveTerrain ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState Checked) { bRemoveTerrain = Checked == ECheckBoxState::Checked; })
+			[Paragraph(LOCTEXT("UndoTerrainConfirm", "Delete the generated terrain as well. To keep it, go back and choose Keep Files."))]
+		];
 	Box->AddSlot().AutoHeight().Padding(0, 12)[Paragraph(LOCTEXT("UndoDraft", "Your inputs stay as a draft."))];
 	if (!Failure.IsEmpty()) Box->AddSlot().AutoHeight()[IssueLine({ERailwayIssueSeverity::Error, NAME_None, Failure, {}})];
 	return Box;
@@ -290,7 +307,7 @@ TSharedRef<SWidget> SRailwayRouteWizard::DoneView()
 	TArray<FText> Made;
 	for (const FString& Package : RailwayWizard::AssetPackages(Inputs)) Made.Add(FText::FromString(Package));
 	for (const FString& Package : RailwayWizard::GeodataPackages(Inputs)) Made.Add(FText::FromString(Package));
-	Made.Add(FText::Format(Inputs.bNewLevel ? LOCTEXT("MadeLevel", "{0} (new World Partition level)") : LOCTEXT("MadeAnchor", "{0} (existing level, one route anchor added)"), FText::FromString(RailwayWizard::LevelPackage(Inputs))));
+	Made.Add(FText::Format(Inputs.bNewLevel ? LOCTEXT("MadeLevel", "{0} (new World Partition level)") : LOCTEXT("MadeAnchor", "{0} (existing level, actors added)"), FText::FromString(RailwayWizard::LevelPackage(Inputs))));
 	Section(LOCTEXT("DoneMade", "Created and saved"), Made);
 
 	const auto* Workspace = URailwayEditorSubsystem::Get();
@@ -311,11 +328,23 @@ TSharedRef<SWidget> SRailwayRouteWizard::DoneView()
 				Lines.Add(FText::Format(LOCTEXT("DoneTiles", "{0} of {1} tiles are complete. Details: Tools > Railway > Import Geodata."), Algo::CountIf(Manifest->Tiles, [](const auto& Tile) { return Tile.Coverage == ERailwayTileCoverage::Full; }), Manifest->Tiles.Num()));
 		Section(LOCTEXT("DoneGeodata", "Geodata, checked and assigned"), Lines);
 	}
-	Section(LOCTEXT("DoneMissing", "Not there yet"), {
-		Inputs.Geodata.Elevation.IsEmpty() ? LOCTEXT("MissingHeights", "Elevation data: add it with Tools > Railway > Import Geodata. Terrain needs it and a reference line.")
-			: LOCTEXT("MissingTerrain", "Terrain: generate it with Tools > Railway > Terrain Corridor. Line, width and files are already set there."),
-		LOCTEXT("MissingTrack", "Tracks and imagery come with later versions."),
-		Inputs.bNewLevel ? LOCTEXT("MissingLight", "The new level is empty and has no light. Add a sky with Window > Env. Light Mixer.") : LOCTEXT("ExistingSame", "Other content of the existing level was not changed.")});
+	const bool bTerrain = RailwayWizard::WantsTerrain(Inputs);
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (bTerrain)
+	{
+		TArray<FText> Lines = Creation ? Creation->TerrainReport() : TArray<FText>();
+		if (const auto* Context = Workspace->Context(); Lines.IsEmpty() && Context && Context->Route.IsValid()) Lines.Add(FRailwayTerrainStatus::Of(*Context->Route, World).Text);
+		Lines.Add(LOCTEXT("DoneLoaded", "The level loads terrain in parts. Around the origin it is loaded now; load other parts in Window > World Partition."));
+		Section(LOCTEXT("DoneTerrain", "Terrain"), Lines);
+	}
+	if (Inputs.bEnvironment) Section(LOCTEXT("DoneEnvironment", "Light and sky"), RailwayEnvironment::Inspect(World).Describe());
+	TArray<FText> Missing;
+	if (!bTerrain) Missing.Add(Inputs.Geodata.Elevation.IsEmpty() || !Inputs.Geodata.Reference.IsSet() ? LOCTEXT("MissingHeights", "Terrain: it needs a reference line and elevation data. Add them with Tools > Railway > Import Geodata.")
+		: LOCTEXT("MissingTerrain", "Terrain: generate it with Tools > Railway > Generate Landscape. Line, width and files are already set there."));
+	Missing.Add(LOCTEXT("MissingTrack", "Tracks and imagery come with later versions."));
+	if (!Inputs.bEnvironment && Inputs.bNewLevel) Missing.Add(LOCTEXT("MissingLight", "The new level has no light. Add it with Tools > Railway > Add Light and Sky."));
+	if (!Inputs.bNewLevel) Missing.Add(LOCTEXT("ExistingSame", "Other content of the existing level was not changed."));
+	Section(LOCTEXT("DoneMissing", "Not there yet"), Missing);
 	if (!Failure.IsEmpty()) Box->AddSlot().AutoHeight().Padding(0, 14)[IssueLine({ERailwayIssueSeverity::Warning, NAME_None, Failure, LOCTEXT("OpenByHand", "The route itself is saved. Open it with Open Route.")})];
 	return Box;
 }
@@ -344,7 +373,7 @@ TSharedRef<SWidget> SRailwayRouteWizard::Footer()
 		break;
 	case EPhase::Running:
 		Fill();
-		Put(Button(TEXT("Wizard.Stop"), LOCTEXT("Stop", "Stop"), [this] { bStop = true; Message = LOCTEXT("Stopping", "Stopping after this step..."); }, false, LOCTEXT("StopTip", "Stops after the step that is running.")));
+		Put(Button(TEXT("Wizard.Stop"), LOCTEXT("Stop", "Stop"), [this] { bStop = true; Message = LOCTEXT("Stopping", "Stopping at the next safe point..."); }, false, LOCTEXT("StopTip", "Stops after the step or the tile that is running. Finished tiles are saved.")));
 		break;
 	case EPhase::Stopped:
 		Put(Button(TEXT("Wizard.Cancel"), LOCTEXT("Later", "Decide Later"), [this] { RequestClose(); }));
@@ -355,6 +384,7 @@ TSharedRef<SWidget> SRailwayRouteWizard::Footer()
 			if (!FRailwayRouteCreation::CanPlanUndo(Message)) return;
 			Failure = Message = {};
 			Plan = Creation->PlanUndo();
+			bRemoveTerrain = false;
 			Show(EPhase::Undo);
 		}));
 		Put(Button(TEXT("Wizard.Continue"), LOCTEXT("Continue", "Continue"), [this] { Create(); }, true));
@@ -364,7 +394,7 @@ TSharedRef<SWidget> SRailwayRouteWizard::Footer()
 		Put(Button(TEXT("Wizard.UndoBack"), LOCTEXT("Back", "Back"), [this] { Failure = LOCTEXT("NothingRemoved", "The creation is not finished."); Show(EPhase::Stopped); }));
 		Put(Button(TEXT("Wizard.UndoNow"), Plan.ContainsByPredicate([](const auto& Item) { return Item.bRemove; }) ? LOCTEXT("UndoNow", "Delete These Files") : LOCTEXT("UndoClose", "Finish"), [this]
 		{
-			if (!AskAboutLevelChanges()) return;
+			if (!RailwayWorkspace::AskAboutLevelChanges()) return;
 			if (Creation->Undo(Plan, Failure))
 			{
 				Creation.Reset();
@@ -375,8 +405,9 @@ TSharedRef<SWidget> SRailwayRouteWizard::Footer()
 				return;
 			}
 			Plan = Creation->PlanUndo();
+			bRemoveTerrain = false;
 			Show(EPhase::Undo);
-		}, true));
+		}, true, {}, TAttribute<bool>::CreateLambda([this] { return bRemoveTerrain || !Plan.ContainsByPredicate([](const auto& Item) { return Item.bRemove && Item.bTerrain; }); })));
 		break;
 	case EPhase::Done:
 		Fill();
@@ -618,11 +649,18 @@ void SRailwayRouteWizard::Reference(FRow& Page)
 void SRailwayRouteWizard::Elevation(FRow& Page)
 {
 	Heading(Page, LOCTEXT("ElevationTitle", "How should the terrain be?"));
-	Help(Page, LOCTEXT("ElevationHelp", "Choose the folder with your elevation data. The wizard finds the files that the route needs, checks them and shows which part of the corridor they cover. They are assigned to the route when it is created; the terrain itself is generated in a separate step. The standard values fit most routes."));
+	Help(Page, LOCTEXT("ElevationHelp", "Choose the folder with your elevation data. The wizard finds the files that the route needs, checks them and shows which part of the corridor they cover. They are assigned to the route when it is created. If you want, the terrain is generated at the same time. The standard values fit most routes."));
 	TextField(Page, TEXT("CorridorMeters"), &FRailwayRouteDraft::CorridorMeters, LOCTEXT("Corridor", "Width on each side"), LOCTEXT("CorridorTip", "Distance from the line to the edge of the terrain. 3000 m shows hills in the distance."), {}, LOCTEXT("Metres", "m"));
 	Field(Page, TEXT("TerrainLevel"), LOCTEXT("Resolution", "Distance of heights"), LOCTEXT("ResolutionTip", "A smaller distance shows more detail and needs more memory."), Choice<int32>(TEXT("TerrainLevel"), &FRailwayRouteDraft::TerrainLevel, {
 		{0, LOCTEXT("Fine", "1 m (standard, for DGM1 data)"), {}}, {1, LOCTEXT("Medium", "4 m (for later versions)"), {}}, {2, LOCTEXT("Coarse", "16 m (for later versions)"), {}}}));
 	if (Inputs.bGeographic || !Inputs.Geodata.IsEmpty()) Add(Page, SAssignNew(GeodataPanel, SRailwayGeodataPanel).Session(Geodata).Reference(false));
+	if (!Inputs.bGeographic) return;
+	Add(Page, SNew(SBox).Padding(0, 18, 0, 6)[Title(LOCTEXT("TerrainTitle", "Terrain"))]);
+	Field(Page, TEXT("bTerrain"), LOCTEXT("TerrainWhen", "Generate Landscape"), LOCTEXT("TerrainWhenTip", "A native Unreal Landscape with streaming and collision. It needs a reference line and elevation data."),
+		Choice<bool>(TEXT("bTerrain"), &FRailwayRouteDraft::bTerrain, {{true, LOCTEXT("TerrainNow", "Together with the route"), {}}, {false, LOCTEXT("TerrainLater", "Later, with Tools > Railway > Generate Landscape"), {}}}));
+	Help(Page, LOCTEXT("TerrainNeeds", "As soon as a reference line and elevation data are chosen and checked, this page shows what will be generated."), When([this] { return Inputs.bTerrain && (!RailwayWizard::WantsTerrain(Inputs) || !Geodata->IsCurrent()); }));
+	Add(Page, SAssignNew(TerrainPanel, SRailwayTerrainPanel).Settings(&Inputs.Terrain).OnChanged(FSimpleDelegate::CreateSPLambda(this, [this] { Changed(TEXT("Terrain")); })), When([this] { return RailwayWizard::WantsTerrain(Inputs) && Geodata->IsCurrent(); }));
+	TerrainPanel->SetPlan(Terrain);
 }
 
 void SRailwayRouteWizard::Level(FRow& Page)
@@ -640,7 +678,15 @@ void SRailwayRouteWizard::Level(FRow& Page)
 	Field(Page, TEXT("bExistingConfirmed"), LOCTEXT("Confirm", "Confirmation"), {},
 		SNew(SCheckBox).Tag(TEXT("bExistingConfirmed")).IsChecked_Lambda([this] { return Inputs.bExistingConfirmed ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 		.OnCheckStateChanged_Lambda([this](ECheckBoxState Checked) { Inputs.bExistingConfirmed = Checked == ECheckBoxState::Checked; Changed(TEXT("bExistingConfirmed")); })
-		[SNew(STextBlock).AutoWrapText(true).Text(LOCTEXT("ConfirmText", "Add the route to this level. One actor is added and saved; nothing else is changed."))], {}, Existing);
+		[SNew(STextBlock).AutoWrapText(true).Text(LOCTEXT("ConfirmText", "Add the route to this level. Only new actors are added and saved: the route anchor, and terrain, light and sky if chosen. Everything that is there stays as it is."))], {}, Existing);
+
+	Field(Page, TEXT("bEnvironment"), LOCTEXT("Environment", "Light and sky"), LOCTEXT("EnvironmentTip", "Normal Unreal actors that you can change or delete afterwards. There is no weather or time-of-day system."),
+		SNew(SCheckBox).Tag(TEXT("bEnvironment")).IsChecked_Lambda([this] { return Inputs.bEnvironment ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState Checked) { Inputs.bEnvironment = Checked == ECheckBoxState::Checked; Changed(TEXT("bEnvironment")); })
+		[SNew(STextBlock).AutoWrapText(true).Text(LOCTEXT("EnvironmentText", "Create default environment"))]);
+	const auto Sky = Inputs.bNewLevel ? FRailwayEnvironmentState() : RailwayEnvironment::InspectLevel(Inputs.ExistingLevel);
+	if (Inputs.bNewLevel || !Inputs.ExistingLevel.IsEmpty())
+		for (const FText& Line : Sky.Describe()) Help(Page, Line, When([this] { return Inputs.bEnvironment; }));
 
 	auto More = SNew(SVerticalBox);
 	Help(*More, LOCTEXT("PlaceHelp", "Place of the origin in the level. Keep 0 unless another route in the same level needs its own place. This is not the geographic position."));
@@ -683,6 +729,9 @@ void SRailwayRouteWizard::Summary(FRow& Page)
 		const int32 At = Lines.IndexOfByPredicate([](const auto& Line) { return Line.bLater; });
 		Lines.Insert({{}, LOCTEXT("SumCoverage", "Coverage"), FText::Join(INVTEXT("\n"), RailwayGeodataUi::DescribeCoverage(*Geodata->Check))}, At == INDEX_NONE ? Lines.Num() : At);
 	}
+	if (RailwayWizard::WantsTerrain(Inputs) && Geodata->IsCurrent())
+		if (const int32 At = Lines.IndexOfByPredicate([](const auto& Line) { return Line.bLater; }); At != INDEX_NONE)
+			Lines.Insert({{}, LOCTEXT("SumPlan", "Extent"), FText::Join(INVTEXT("\n"), Terrain.Describe(Inputs.Terrain))}, At);
 	for (const auto& Line : Lines)
 	{
 		if (!Line.Topic.IsEmpty()) Page.AddSlot().AutoHeight().Padding(0, 14, 0, 4)[SNew(STextBlock).Text(Line.Topic).Font(FAppStyle::GetFontStyle("NormalFontBold"))];
@@ -702,7 +751,10 @@ void SRailwayRouteWizard::Changed(FName Id)
 	bUnsaved = true;
 	Message = {};
 	Edited.Add(Id);
+	const bool bLevel = Id == TEXT("bNewLevel") || Id == TEXT("ExistingLevel");
+	if (Id == TEXT("bNewLevel")) Inputs.bEnvironment = Inputs.bNewLevel; // an existing level usually has its own light
 	Check();
+	if (bLevel && State == EPhase::Edit && Inputs.Page == int32(ERailwayWizardPage::Level)) Show(EPhase::Edit); // lists the light of the level
 }
 
 void SRailwayRouteWizard::Check()
@@ -712,6 +764,14 @@ void SRailwayRouteWizard::Check()
 	Found = RailwayWizard::CheckAll(Inputs);
 	for (const auto& Problem : Geodata->Problems()) // results of the file check
 		if (!Found.ContainsByPredicate([&Problem](const auto& Issue) { return Issue.Code == Problem.Code; })) Found.Add(RailwayWizard::ToIssue(Problem));
+	Terrain = {};
+	if (RailwayWizard::WantsTerrain(Inputs) && Geodata->IsCurrent() && Geodata->Check->Manifest())
+	{
+		Terrain = FRailwayTerrainBuild::CheckCorridor(*Geodata->Check->Manifest(), Inputs.Terrain);
+		for (const auto& Problem : Terrain.Issues)
+			if (!Found.ContainsByPredicate([&Problem](const auto& Issue) { return Issue.Code == Problem.Code; })) Found.Add_GetRef(RailwayWizard::ToIssue(Problem)).bGeodata = false;
+	}
+	if (TerrainPanel) TerrainPanel->SetPlan(Terrain);
 	Found.StableSort([](const auto& A, const auto& B) { return A.Severity > B.Severity; });
 	ShowIssues();
 }
@@ -760,24 +820,6 @@ bool SRailwayRouteWizard::SaveDraft(bool bTell)
 	return bSaved;
 }
 
-bool SRailwayRouteWizard::AskAboutLevelChanges()
-{
-	if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress())
-	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("Playing", "This is not possible while the game is running. Stop Play In Editor first."));
-		return false;
-	}
-	if (RailwayWizard::UnsavedLevelPackages().IsEmpty()) return true;
-	const FString Level = GEditor->GetEditorWorldContext().World()->GetPackage()->GetName();
-	// The normal dialog of the editor: save, do not save or cancel.
-	if (!FEditorFileUtils::SaveDirtyPackages(true, true, false)) return false;
-	if (RailwayWizard::UnsavedLevelPackages().IsEmpty()) return true;
-	if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("Discard", "The open level still has unsaved changes. Discard them and continue? This cannot be undone.")) != EAppReturnType::Yes) return false;
-	if (FPackageName::DoesPackageExist(Level)) UEditorLoadingAndSavingUtils::LoadMap(Level);
-	else UEditorLoadingAndSavingUtils::NewBlankMap(false);
-	return RailwayWizard::UnsavedLevelPackages().IsEmpty();
-}
-
 void SRailwayRouteWizard::RequestClose()
 {
 	if (State == EPhase::Running)
@@ -800,7 +842,7 @@ void SRailwayRouteWizard::RequestClose()
 void SRailwayRouteWizard::Create()
 {
 	if (State != EPhase::Edit && State != EPhase::Stopped) return;
-	if (!AskAboutLevelChanges()) return;
+	if (!RailwayWorkspace::AskAboutLevelChanges()) return;
 	Failure = {};
 	if (!Creation)
 	{
@@ -815,6 +857,7 @@ void SRailwayRouteWizard::Create()
 	}
 	bStop = false;
 	Message = {};
+	StepStarted = FPlatformTime::Seconds();
 	Show(EPhase::Running);
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &SRailwayRouteWizard::Step));
 }
@@ -835,7 +878,11 @@ bool SRailwayRouteWizard::Step(float)
 		Finish();
 		return false;
 	}
-	if (Creation->State().Finished != Before) Show(EPhase::Running);
+	if (Creation->State().Finished != Before)
+	{
+		StepStarted = FPlatformTime::Seconds();
+		Show(EPhase::Running);
+	}
 	return true;
 }
 
@@ -849,7 +896,8 @@ void SRailwayRouteWizard::Finish()
 		RailwayWorkspace::Open();
 		Workspace->Refresh();
 		Workspace->Select({{RailwaySelection::Route, Route->GetPathName()}});
-		if (const auto* Context = Workspace->Context(); Context && Context->Anchor()) RailwayWorkspace::FocusPlace(Context->Anchor()->GetActorLocation());
+		if (const auto* Context = Workspace->Context(); Context && Context->Anchor() && !RailwayWorkspace::ShowTerrain(Route->DefinitionId, Context->Anchor()->GetActorLocation()))
+			RailwayWorkspace::FocusPlace(Context->Anchor()->GetActorLocation());
 	}
 	Creation->Complete();
 	bUnsaved = false;

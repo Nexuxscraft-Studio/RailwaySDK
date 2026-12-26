@@ -2,15 +2,26 @@
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
+#include "EngineUtils.h"
+#include "FileHelpers.h"
+#include "GeoLandscapeGenerator.h"
+#include "GeoUnreal/RailwayGeoSubsystem.h"
+#include "Landscape.h"
+#include "Containers/Ticker.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Docking/TabManager.h"
 #include "IContentBrowserSingleton.h"
 #include "LevelEditor.h"
+#include "LevelEditorViewport.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/PackageName.h"
 #include "RailwayDefinitions.h"
 #include "RailwayEditorMode.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayEnvironment.h"
+#include "RailwayRouteWizard.h"
 #include "SRailwayGeodataPanel.h"
+#include "SRailwayLandscapeWindow.h"
 #include "SRailwayRouteWizard.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -98,6 +109,73 @@ void RailwayWorkspace::Open()
 
 void RailwayWorkspace::NewRoute() { SRailwayRouteWizard::Open(); }
 void RailwayWorkspace::ImportGeodata() { SRailwayGeodataWindow::Open(); }
+void RailwayWorkspace::GenerateLandscape() { SRailwayLandscapeWindow::Open(); }
+
+void RailwayWorkspace::AddEnvironment()
+{
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	const auto Before = RailwayEnvironment::Inspect(World);
+	const FText Lines = FText::Join(INVTEXT("\n\n"), Before.Describe());
+	if (Before.Missing().IsEmpty()) { FMessageDialog::Open(EAppMsgType::Ok, Lines); return; }
+	if (FMessageDialog::Open(EAppMsgType::OkCancel, FText::Format(LOCTEXT("AddLight", "{0}\n\nThe new actors are saved in the folder 'Environment' of the level. They are normal Unreal actors that you can change or delete."), Lines)) != EAppReturnType::Ok) return;
+	TArray<FString> Packages;
+	FText Error;
+	if (!RailwayEnvironment::Create(World, Packages, Error)) FMessageDialog::Open(EAppMsgType::Ok, Error);
+}
+
+bool RailwayWorkspace::ShowTerrain(FName RouteId, const FVector& Place)
+{
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	const auto* Frames = UWorld::GetSubsystem<URailwayGeoSubsystem>(World);
+	const TOptional<FTransform> RouteToWorld = Frames ? Frames->GetRouteToWorld(RouteId) : TOptional<FTransform>();
+	auto Blocks = FRailwayLandscapeGenerator::FindBlocks(World, RouteId);
+	if (!RouteToWorld || Blocks.IsEmpty()) return false;
+	const FVector2D Origin = FVector2D(RouteToWorld->InverseTransformPosition(Place)) / 100;
+	const auto Distance = [&Origin](const ALandscape& L) { return FRailwayLandscapeGenerator::BlockRouteBox(L).ComputeSquaredDistanceToPoint(Origin); };
+	Blocks.Sort([&](const ALandscape& A, const ALandscape& B) { return Distance(A) < Distance(B); });
+	constexpr int32 MaxLoaded = 4; // the rest of the route stays unloaded
+	Blocks.SetNum(FMath::Min(Blocks.Num(), MaxLoaded));
+	FRailwayLandscapeGenerator::LoadBlocks(World, Blocks);
+	FBox Box(ForceInit);
+	for (const ALandscape* L : Blocks)
+		for (TActorIterator<ALandscapeProxy> It(World); It; ++It)
+			if (It->GetOriginalLandscapeGuid() == L->GetOriginalLandscapeGuid()) Box += It->GetComponentsBoundingBox(true);
+	if (!Box.IsValid) return false;
+	// From the south-west above the terrain, close enough to see its shape
+	const FVector From = Box.GetCenter() + FVector(-.55, -.25, .35) * FMath::Max(Box.GetSize().X, Box.GetSize().Y);
+	for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
+		if (Client && Client->IsPerspective())
+		{
+			Client->SetViewLocation(From);
+			Client->SetViewRotation((Box.GetCenter() - From).Rotation());
+		}
+	// A viewport without real-time drawing would keep the first picture, made before all heights have reached the GPU.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Left = 12](float) mutable
+	{
+		if (IsEngineExitRequested() || !GEditor) return false;
+		GEditor->RedrawLevelEditingViewports(true);
+		return --Left > 0;
+	}), .5f);
+	return true;
+}
+
+bool RailwayWorkspace::AskAboutLevelChanges()
+{
+	if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress())
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("Playing", "This is not possible while the game is running. Stop Play In Editor first."));
+		return false;
+	}
+	if (RailwayWizard::UnsavedLevelPackages().IsEmpty()) return true;
+	const FString Level = GEditor->GetEditorWorldContext().World()->GetPackage()->GetName();
+	// The normal dialog of the editor: save, do not save or cancel.
+	if (!FEditorFileUtils::SaveDirtyPackages(true, true, false)) return false;
+	if (RailwayWizard::UnsavedLevelPackages().IsEmpty()) return true;
+	if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("Discard", "The open level still has unsaved changes. Discard them and continue? This cannot be undone.")) != EAppReturnType::Yes) return false;
+	if (FPackageName::DoesPackageExist(Level)) UEditorLoadingAndSavingUtils::LoadMap(Level);
+	else UEditorLoadingAndSavingUtils::NewBlankMap(false);
+	return RailwayWizard::UnsavedLevelPackages().IsEmpty();
+}
 
 void RailwayWorkspace::ChooseRoute()
 {
