@@ -56,7 +56,7 @@ New test `Railway.Editor.Tracks.Construction` on its own synthetic route: a trac
 | ![](Build006_07/21_ConstructionOfSeveral.png) three tracks changed | ![](Build006_07/22_PlacementIsForNewTrack.png) settings for new track |
 | ![](Build006_07/23_ConstructionPlaying.png) Simulate | |
 
-**Known limit.** The materials `Guide`, `Zinc`, `MI_SYNTH_47_Clip` and `MI_SYNTH_47_Timber` in the repository lack the usage flag for instanced meshes. The editor sets it when they are first drawn. With `-game`, sleepers and fasteners get the default material until the materials are saved with the flag ([found in 005.10](../RailwayGeo/BUILD005_10_VALIDATION.md)). The tests ran with the saved copies of the owner, which are not part of this change.
+**Materials.** `Guide`, `Zinc`, `MI_SYNTH_47_Clip` and `MI_SYNTH_47_Timber` lacked the usage flag for instanced meshes ([found in 005.10](../RailwayGeo/BUILD005_10_VALIDATION.md)), so sleepers and fasteners got the default material with `-game`. The copies saved by the owner contain the flags and are now part of this build. Checked with `-game` and D3D12 on a synthetic route with this construction: 5 warnings "missing usage flag" with the old files, none with the new ones. A packaged game was not tested.
 
 ## Graphics driver reset
 
