@@ -109,7 +109,10 @@ RailwayMarkers, Turnouts and later modules add their editor parts here. `IRailwa
 | Check files, plan, coverage and estimate without assets and level | `FRailwayGeodataCheck` in `GeodataImport.h` of RailwayGeoEditor (**exists** since 006.4). It replaces the planned `ProbeElevationFolder` and `FRailwayTerrainPreflight` |
 | Assets from checked geodata, new or existing route | `FRailwayGeodataImport`, `FRailwayGeodataUpdate` (**exist** since 006.4) |
 | Checked geodata for the terrain generation | `FRailwayGeodataImport::MakeCorridorRequest` (**exists** since 006.4, for 006.5; [handover](GEODATA_WORKFLOW.md)) |
-| Height at one point from source files | `SampleSourceHeight` (planned, not in 006.4) |
+| Terrain with check, consent, progress, stop, rollback and status | `FRailwayTerrainBuild` in `GeoTerrainBuild.h` of RailwayGeoEditor (**exists** since 006.5). One instance is one run; the owner calls `Step()` once per frame |
+| Light and sky | `RailwayEnvironment` (**exists** since 006.5, private to RailwayEditor) |
+| New actors without the current data layer | `FRailwayPlainActorScope` in `GeoLandscapeGenerator.h` (**exists** since 006.5) |
+| Height at one point from source files | `SampleSourceHeight` (planned) |
 | Data root for a folder | `FRailwayDataRoots::Find/FindOrAdd` (**exists** since 006.4). The caller shows the folder and asks |
 | Place, author, default gauge | `Region`, `Author`, `DefaultGaugeMeters` in `URailwayRouteDefinition`, schema 2 (**exists** since 006.3). 0 m: not set. Track tools take it as the start value of a new track and must also work without it |
 | Level and anchor, journal, undo | `FRailwayRouteCreation` (**exists** since 006.3, private to RailwayEditor). It replaces the planned `FRailwayLevelService`, because level, anchor and journal belong to one run |

@@ -18,6 +18,7 @@
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "RailwayEnvironment.h"
+#include "LevelEditor.h"
 #include "ScopedTransaction.h"
 #include "SRailwayLandscapeWindow.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -882,7 +883,7 @@ bool TerrainTour(FAutomationTestBase& Test, const TSharedRef<FTerrainTour>& Run)
 	Step([User]
 	{
 		User.Shot(TEXT("50_Reopened"), true);
-		FGlobalTabmanager::Get()->TryInvokeTab(FName("WorldBrowserPartitionEditor"));
+		FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->TryInvokeTab(FName("WorldBrowserPartitionEditor"));
 	}, 2.f);
 	Step([User] { User.Shot(TEXT("56_WorldPartition"), true); static_cast<const FRailwayEditorExtensions&>(IRailwayEditorExtensions::Get()).FindTool(TEXT("Railway.GenerateLandscape"))->Execute(); }, 1.f);
 	Step([T, Later]

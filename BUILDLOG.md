@@ -740,3 +740,45 @@ import, crash between its saves, source control, symbolic link, `subst` and netw
 schema 2 in an older SDK, packaged run.
 See [quickstart](Docs/RailwayEditor/GEODATA_QUICKSTART.md), [workflow and handover to 006.5](Docs/RailwayEditor/GEODATA_WORKFLOW.md),
 [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).
+
+## Build 006.5 — RailwayEditor terrain generation and default environment (implemented, draft PR)
+
+2026-12-26, feature/build006-05-landscape-workflow on f253f6f. **Depends on 006.4 (PR 45), which is not merged**; the PR targets its branch.
+The wizard generates native Landscapes from the checked line and heights and adds light and sky on request. **Generate Landscape** and
+**Add Light and Sky** do the same for an open route. One service, `FRailwayTerrainBuild` in RailwayGeoEditor, runs the existing
+`FRailwayTerrainCorridorService` tile by tile with check, consent for gaps, stop, rollback and status. Changed modules: RailwayGeoEditor,
+RailwayEditor, tests. No runtime module, no Build.cs of a runtime module, no asset schema; the creation journal has format 3.
+The gap of 006.4 is closed: a line or width that differs from the terrain settings is reported and blocks the generation.
+Not included: imagery (006.6), track (006.7), stored footprint of the trackbed (proposed for 006.9).
+
+Checks that ran, UE 5.9.0:
+
+- Win64 Development Editor and Win64 Shipping built with `-DisableAdaptiveUnity`. After the last Shipping build only a screenshot step of an editor test changed.
+- Automation NullRHI 125/125 without failure; 15 of them only note that external data or a switch is missing.
+- D3D12 on an AMD RX 9070 XT: all `Railway.Editor.Terrain.*` 7/7 (RealRoute without data there); with data or switch: `Terrain.RealRoute` with 250 m and 3000 m,
+  `Railway.Geo.Corridor.{Coverage,Landscape,Regeneration,Gernrode,RealRoute}`, `Railway.Geo.Landscape.{Plan,Generate,Gernrode}`, `Railway.Geo.Raster.Gernrode`.
+  `Corridor.Performance` and `Landscape.BlockPerformance` were not run.
+
+Gernrode (provisional origin 51.725 N, 11.135 E, 200 m; self-drawn line of 1.98 km; four DGM1 files, dl-de/by-2-0, not in Git):
+
+| | 250 m | 3000 m (default) |
+|---|---|---|
+| tiles complete / partly / without heights | 5 / 0 / 0 | 9 / 16 / 31 |
+| area with heights | 100 % | 27.5 %, complete up to 870 m |
+| Landscapes / streaming proxies | 5 / 20 | 9 / 36 |
+| coverage check | 3.9 s | 15.4 s |
+| terrain from the window | 7.0 s | 12.7 s, 47.5 MiB on disk |
+| longest frame | 2.1 s | 2.2 s |
+| editor memory at most | 4.9 GB | 5.1 GB |
+| collision against the GeoTIFF files, own script | 425 places, mean 1.2 mm, max 2.5 mm | 650 places, mean 1.6 mm, max 3.5 mm |
+
+`Corridor.RealRoute`: 21317 collision hits after reload and again after unload and load, max 2.7 mm; 2044 border vertices, 0 different.
+This is the accuracy of the conversion, not of the survey. The disk size is from an earlier run of the same build.
+
+Independent QA review found two critical points (Undo could delete terrain of others; height layers could be lost in a failed replacement) and further ones.
+All critical and medium points are fixed and were checked again; the two critical ones have regression tests. See [review](Docs/RailwayEditor/REVIEWS/BUILD006_05_REVIEW.md).
+NOT RUN: any check by a person, native dialogs, killing the editor during a run (only a rebuilt journal), Play In Editor or change of the level during a run,
+source control and locked files, full disk (only simulated), packaged run (a Shipping build does not prove it), walking over block borders in the game,
+official data of other providers, corridors longer than 2 km with official data.
+See [quickstart](Docs/RailwayEditor/LANDSCAPE_QUICKSTART.md), [environment](Docs/RailwayEditor/ENVIRONMENT_SETUP.md),
+[workflow and limits](Docs/RailwayEditor/LANDSCAPE_WORKFLOW.md), [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).
