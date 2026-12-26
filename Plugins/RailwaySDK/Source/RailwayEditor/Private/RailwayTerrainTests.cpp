@@ -12,6 +12,7 @@
 #include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
 #include "Landscape.h"
 #include "LandscapeStreamingProxy.h"
+#include "LandscapeSubsystem.h"
 #include "Materials/Material.h"
 #include "RailwayEnvironment.h"
 #include "SRailwayLandscapeWindow.h"
@@ -223,6 +224,7 @@ bool FRailwayTerrainCreateTest::RunTest(const FString&)
 		CheckHeights(*this, Made);
 		TestTrue(TEXT("Looking changes nothing"), RailwayWizard::UnsavedLevelPackages().IsEmpty());
 		{ // the streaming proxies can be unloaded and come back
+			FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks(Made));
 			TWeakObjectPtr<ALandscapeStreamingProxy> Loaded;
 			for (TActorIterator<ALandscapeStreamingProxy> It(World()); It; ++It) Loaded = *It;
 			FString Why;
@@ -684,6 +686,13 @@ bool TerrainTour(FAutomationTestBase& Test, const TSharedRef<FTerrainTour>& Run)
 		T->TestTrue(TEXT("Finished tiles are not generated again"), !Plan.HasErrors() && Plan.TilesToGenerate() == 0);
 		Later.Shot(TEXT("52_Later_UpToDate"));
 		Later.Click(TEXT("Landscape.Close"));
+	});
+	Step([T]
+	{
+		if (!FApp::CanEverRender()) return;
+		const auto Outdated = World()->GetSubsystem<ULandscapeSubsystem>()->GetOutdatedProxyDetails(UE::Landscape::EOutdatedDataFlags::All, false);
+		T->TestEqual(TEXT("The engine has nothing to rebuild"), Outdated.Num(), 0);
+		for (const auto& Proxy : Outdated) T->AddInfo(FString::Printf(TEXT("Outdated for the engine: %s, flags %d"), *Proxy.Get<0>()->GetActorNameOrLabel(), int32(Proxy.Get<1>())));
 	});
 	// Delete the terrain like a user and generate it again from the window.
 	Step([T, Run]

@@ -308,13 +308,13 @@ bool FRailwayEditorUpdateTest::RunTest(const FString&)
 	Step([this, Test, Block, TerrainStatus]
 	{
 		TestFalse(TEXT("Generated landscape is noticed"), HasIssue(TEXT("Terrain.Empty")));
-		TestEqual(TEXT("Generated landscape in the outliner"), TerrainStatus(), FString(TEXT("1 landscape block")));
+		TestEqual(TEXT("Generated landscape in the outliner"), TerrainStatus(), FString(TEXT("1 Landscape, made without a corridor")));
 		Test->World->EditorDestroyActor(Block->Get(), true);
 	});
 	Step([this, Test, Editor, TerrainStatus]
 	{
 		TestTrue(TEXT("Deleted landscape is noticed"), HasIssue(TEXT("Terrain.Empty")));
-		TestEqual(TEXT("No terrain in the outliner"), TerrainStatus(), FString(TEXT("no terrain in this level yet")));
+		TestEqual(TEXT("No terrain in the outliner"), TerrainStatus(), FString(TEXT("no geodata")));
 		Test->Terrain->RuntimeData = TSoftObjectPtr<URailwayTerrainDataAsset>(FSoftObjectPath(TEXT("/Game/RailwayMissing/Data.Data")));
 		Test->Terrain->Sources.AddDefaulted_GetRef().Source = TSoftObjectPtr<URailwayGeoSourceDefinition>(FSoftObjectPath(TEXT("/Game/RailwayMissing/Source.Source")));
 		Test->Terrain->Corridor.CentrelineSource = TEXT("RailwayMissingLine");
