@@ -109,6 +109,8 @@ struct FRailwayCorridorStats
 	int32 TilesEvaluated = 0, TilesReused = 0;
 	int32 TilesGenerated = 0, TilesUnchanged = 0, TilesSkipped = 0, Batches = 0;
 	int32 MaxLoadedBlocks = 0;
+	/** Pending tiles that the run did not get to: cancelled, failed or limited by MaxTilesPerRun. */
+	int32 TilesRemaining = 0;
 	int64 PeakSourceBytes = 0;
 	uint64 StartPhysicalBytes = 0, MaxPhysicalBytes = 0, RetainedPhysicalBytes = 0;
 };
@@ -117,6 +119,9 @@ struct FRailwayCorridorEstimate
 {
 	int32 TilesFull = 0, TilesPartial = 0, TilesMissing = 0, TilesUnknown = 0;
 	int32 TilesToGenerate = 0, TilesUnchanged = 0;
+	/** Tiles to generate that already have blocks, and blocks among them that must be replaced (Confirm Layout Change). */
+	TArray<FString> UpdatedTiles;
+	int32 BlocksReplaced = 0;
 	int64 Vertices = 0;
 	int32 TilesPerBatch = 0;
 	uint64 PeakLandscapeBytes = 0;
@@ -190,6 +195,9 @@ public:
 		FString& Report, FRailwayCorridorStats* Stats = nullptr);
 
 	static bool Estimate(const FRailwayCorridorRequest& Request, UWorld* World, FRailwayCorridorEstimate& Out, FString& Report);
+
+	/** Block layout and NoData strategy, without a level. */
+	static bool CheckOptions(const FRailwayCorridorLandscapeOptions& Options, FString& Error);
 
 	/** Memory and time for Out.TilesToGenerate, from the reference measurement of Build 005.8. */
 	static void EstimateCost(const FRailwayCorridorLandscapeOptions& Options, FRailwayCorridorEstimate& Out);

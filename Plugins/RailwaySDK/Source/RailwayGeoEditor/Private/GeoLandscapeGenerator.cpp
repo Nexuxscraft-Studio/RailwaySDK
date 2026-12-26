@@ -18,12 +18,17 @@
 #include "Misc/ScopeExit.h"
 #include "ActorFolder.h"
 #include "Engine/Level.h"
+#include "EditorActorFolders.h"
 #include "FileHelpers.h"
 #include "LandscapeInfo.h"
 #include "LandscapeStreamingProxy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "WorldPartition/Landscape/LandscapeActorDesc.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionHandle.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionEditorLoaderAdapter.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 
@@ -32,6 +37,7 @@ const FName FRailwayLandscapeGenerator::ConformanceLayer(TEXT("RailwayConformanc
 const FName FRailwayLandscapeGenerator::ArtistLayer(TEXT("Artist"));
 int32 FRailwayLandscapeGenerator::ForceFailureAfterBlocks = -1;
 bool FRailwayLandscapeGenerator::ForceSaveFailure = false;
+bool FRailwayLandscapeGenerator::ForceFailureAfterProxies = false;
 
 namespace RailwayLandscape
 {
@@ -467,7 +473,7 @@ bool FRailwayLandscapeGenerator::SaveBlocks(UWorld* World, const TArray<ALandsca
 	}
 	// ALandscape actors are always loaded, but a new one is only referenced from the next partition tick on.
 	// Normal tracking keeps them until then; released early, the following tiles would not find them.
-	if (!bSaved || !Save(Packages))
+	if (!bSaved || ForceFailureAfterProxies || !Save(Packages))
 	{
 		Error = TEXT("Saving the landscape actor packages failed (read-only files, full disk or source control?). ")
 			TEXT("Generate again after fixing the cause. If the editor is closed before that, new streaming proxies without a Landscape can remain in the level.");
@@ -504,6 +510,143 @@ bool FRailwayLandscapeGenerator::SaveBlocks(UWorld* World, const TArray<ALandsca
 		Partition->UnpinActors(NewProxies);
 	}
 	return true;
+}
+
+TArray<FString> FRailwayLandscapeGenerator::BlockPackages(UWorld* World, const ALandscape& Landscape)
+{
+	TArray<FString> Names;
+	if (Landscape.IsPackageExternal()) Names.Add(Landscape.GetPackage()->GetName());
+	if (const ULandscapeInfo* Info = Landscape.GetLandscapeInfo())
+		Info->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy) { if (Proxy && Proxy->IsPackageExternal()) Names.AddUnique(Proxy->GetPackage()->GetName()); return true; });
+	if (auto* Partition = World ? World->GetWorldPartition() : nullptr)
+		FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(Partition, [&](const FWorldPartitionActorDescInstance* Instance)
+		{
+			if (static_cast<const FLandscapeActorDesc*>(Instance->GetActorDesc())->GridGuid == Landscape.GetOriginalLandscapeGuid()) Names.AddUnique(Instance->GetActorPackage().ToString());
+			return true;
+		});
+	return Names;
+}
+
+TArray<TPair<FGuid, FString>> FRailwayLandscapeGenerator::FindOrphans(UWorld* World)
+{
+	TArray<TPair<FGuid, FString>> Orphans;
+	auto* Partition = World ? World->GetWorldPartition() : nullptr;
+	if (!Partition) return Orphans;
+	TSet<FGuid> Known;
+	for (TActorIterator<ALandscape> It(World); It; ++It) Known.Add(It->GetOriginalLandscapeGuid());
+	FWorldPartitionHelpers::ForEachActorDescInstance<ALandscape>(Partition, [&](const FWorldPartitionActorDescInstance* Instance)
+	{
+		Known.Add(static_cast<const FLandscapeActorDesc*>(Instance->GetActorDesc())->GridGuid);
+		return true;
+	});
+	FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeStreamingProxy>(Partition, [&](const FWorldPartitionActorDescInstance* Instance)
+	{
+		const FString Package = Instance->GetActorPackage().ToString();
+		if (!Known.Contains(static_cast<const FLandscapeActorDesc*>(Instance->GetActorDesc())->GridGuid) && FPackageName::DoesPackageExist(Package)) Orphans.Emplace(Instance->GetGuid(), Package);
+		return true;
+	});
+	return Orphans;
+}
+
+namespace RailwayLandscape
+{
+/** Saves emptied packages, which deletes their files. */
+static bool DeleteFiles(const TArray<UPackage*>& Packages, FString& Error)
+{
+	TArray<UPackage*> OnDisk;
+	TArray<FString> Names;
+	for (UPackage* Package : Packages)
+	{
+		if (!Package) continue;
+		if (!FPackageName::DoesPackageExist(Package->GetName())) { Package->SetDirtyFlag(false); continue; }
+		OnDisk.Add(Package);
+		Names.Add(Package->GetName());
+	}
+	if (!OnDisk.IsEmpty()) UEditorLoadingAndSavingUtils::SavePackages(OnDisk, false);
+	for (const FString& Name : Names)
+		if (FPackageName::DoesPackageExist(Name))
+		{
+			Error = TEXT("Files of removed landscape actors could not be deleted (read-only files or source control?).");
+			return false;
+		}
+	return true;
+}
+}
+
+bool FRailwayLandscapeGenerator::RemoveBlocks(UWorld* World, const TArray<ALandscape*>& Blocks, FString& Error)
+{
+	auto& Writer = IRailwayLandscapeWriter::Get();
+	auto* Partition = World ? World->GetWorldPartition() : nullptr;
+	LoadBlocks(World, Blocks);
+	for (ALandscape* L : Blocks)
+	{
+		if (!RailwayLandscape::Record(L)) { Error = TEXT("Only generated blocks can be removed."); return false; }
+		if (!Writer.IsFullyLoaded(*L)) { Error = L->GetActorNameOrLabel() + TEXT(" could not be loaded completely."); return false; }
+	}
+	bool bOk = true;
+	for (ALandscape* L : Blocks)
+	{
+		TArray<UPackage*> Packages;
+		if (L->IsPackageExternal()) Packages.Add(L->GetPackage());
+		if (const ULandscapeInfo* Info = L->GetLandscapeInfo())
+			Info->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy) { if (Proxy && Proxy->IsPackageExternal()) Packages.AddUnique(Proxy->GetPackage()); return true; });
+		const FString Key = World->GetPathName() + TEXT("|") + RailwayLandscape::AdapterLabel(*RailwayLandscape::Record(L));
+		if (!Writer.Delete(*L, Error)) { bOk = false; break; }
+		if (auto* Adapter = RailwayLandscape::Adapters().FindRef(Key).Get(); Adapter && Partition) Partition->ReleaseEditorLoaderAdapter(Adapter);
+		RailwayLandscape::Adapters().Remove(Key);
+		if (!RailwayLandscape::DeleteFiles(Packages, Error)) { bOk = false; break; }
+	}
+	if (GEditor && !Blocks.IsEmpty()) GEditor->ResetTransaction(FText::FromString(TEXT("Railway landscape removal")));
+	return bOk;
+}
+
+bool FRailwayLandscapeGenerator::RemoveOrphans(UWorld* World, const TArray<FGuid>& Proxies, FString& Error)
+{
+	auto* Partition = World ? World->GetWorldPartition() : nullptr;
+	if (!Partition) { Error = TEXT("The level has no World Partition."); return false; }
+	const auto Known = FindOrphans(World);
+	for (const FGuid& Guid : Proxies)
+	{
+		if (!Known.ContainsByPredicate([&Guid](const auto& Orphan) { return Orphan.Key == Guid; })) continue;
+		UPackage* Package = nullptr;
+		{
+			FWorldPartitionReference Reference(Partition, Guid);
+			AActor* Actor = Reference.IsValid() ? Reference->GetActor() : nullptr;
+			if (!Actor || !Actor->IsPackageExternal()) { Error = TEXT("A left-over streaming proxy could not be loaded."); return false; }
+			Package = Actor->GetPackage();
+			if (!World->EditorDestroyActor(Actor, false)) { Error = TEXT("A left-over streaming proxy could not be removed."); return false; }
+		}
+		if (!RailwayLandscape::DeleteFiles({Package}, Error)) return false;
+	}
+	if (GEditor && !Proxies.IsEmpty()) GEditor->ResetTransaction(FText::FromString(TEXT("Railway landscape removal")));
+	return true;
+}
+
+FString FRailwayLandscapeGenerator::FolderPackage(UWorld* World, FName Path)
+{
+	const UActorFolder* Folder = World ? World->PersistentLevel->GetActorFolder(Path) : nullptr;
+	return Folder && Folder->IsPackageExternal() ? Folder->GetPackage()->GetName() : FString();
+}
+
+bool FRailwayLandscapeGenerator::RemoveEmptyFolder(UWorld* World, FName Path, FString& Error)
+{
+	UActorFolder* Folder = World ? World->PersistentLevel->GetActorFolder(Path) : nullptr;
+	if (!Folder || !Folder->IsPackageExternal()) return true;
+	const FString Inside = Path.ToString() + TEXT("/");
+	const auto IsUsed = [&](FName Other) { return Other == Path || Other.ToString().StartsWith(Inside); };
+	for (TActorIterator<AActor> It(World); It; ++It) if (IsUsed(It->GetFolderPath())) return true;
+	bool bUsed = false;
+	FActorFolders::Get().ForEachFolder(*World, [&](const FFolder& Other) { bUsed |= Other.GetPath() != Path && IsUsed(Other.GetPath()); return !bUsed; });
+	if (auto* Partition = World->GetWorldPartition()) // actors that are not loaded
+		FWorldPartitionHelpers::ForEachActorDescInstance<AActor>(Partition, [&](const FWorldPartitionActorDescInstance* Instance)
+		{
+			bUsed |= World->PersistentLevel->GetActorFolder(Instance->GetFolderGuid()) == Folder && FPackageName::DoesPackageExist(Instance->GetActorPackage().ToString());
+			return !bUsed;
+		});
+	if (bUsed) return true;
+	UPackage* Package = Folder->GetPackage();
+	FActorFolders::Get().DeleteFolder(*World, FFolder(FFolder::GetWorldRootFolder(World).GetRootObject(), Path));
+	return RailwayLandscape::DeleteFiles({Package}, Error);
 }
 
 bool FRailwayLandscapeGenerator::Analyze(const FRailwayLandscapeRequest& Q, UWorld* World, FRailwayLandscapeContext& C, FString& Report,

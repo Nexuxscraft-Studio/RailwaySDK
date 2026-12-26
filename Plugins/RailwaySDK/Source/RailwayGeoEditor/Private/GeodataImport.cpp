@@ -912,6 +912,7 @@ bool FRailwayGeodataImport::MakeCorridorRequest(const URailwayRouteDefinition& R
 	const auto& Manifest = *Manifests[0];
 	if (!Geo || !FRailwayTerrainCorridorService::IsCurrent(Manifest, *Geo)) { Why = LOCTEXT("OldManifest", "Origin, line, width or sources changed since the last check. Check the geodata again."); return false; }
 	if (!Manifest.Tiles.ContainsByPredicate([](const auto& T) { return T.Coverage == ERailwayTileCoverage::Full || T.Coverage == ERailwayTileCoverage::Partial; })) { Why = LOCTEXT("NoHeightData", "The route has no elevation data for its corridor yet."); return false; }
+	if (!IsConsistent(Route, Manifest, Why)) return false;
 	ARailwayRouteAnchor* Anchor = nullptr;
 	int32 Anchors = 0;
 	if (World) for (TActorIterator<ARailwayRouteAnchor> It(World); It; ++It) if (It->Route.ToSoftObjectPath() == FSoftObjectPath(&Route)) { Anchor = *It; ++Anchors; }
@@ -920,6 +921,51 @@ bool FRailwayGeodataImport::MakeCorridorRequest(const URailwayRouteDefinition& R
 	Out.Manifest = Manifests[0];
 	Why = {};
 	return true;
+}
+
+bool FRailwayGeodataImport::IsConsistent(const URailwayRouteDefinition& Route, const URailwayTerrainCorridorAsset& Manifest, FText& Why)
+{
+	const auto* Terrain = Route.Terrain.LoadSynchronous();
+	const auto* Line = Manifest.Corridor.Reference.LoadSynchronous();
+	if (!Terrain || !Line) return true;
+	const auto& Spec = Terrain->Corridor;
+	// The corridor window never sets the line in the definition. Only the geodata import does.
+	const bool bImported = !Spec.CentrelineSource.IsNone() || Line->DefinitionId.ToString().StartsWith(ReferenceId(Route.DefinitionId).ToString());
+	if (!bImported) return true;
+	if (Spec.CentrelineSource != Line->DefinitionId)
+		Why = LOCTEXT("LineDiffers", "Terrain settings and elevation data name different reference lines, for example after an interrupted import.");
+	else if (Spec.HalfWidthsMeters.Num() == 1 && !FMath::IsNearlyEqual(Spec.HalfWidthsMeters[0], Manifest.Corridor.HalfWidthMeters, 1.e-6))
+		Why = FText::Format(LOCTEXT("WidthDiffers", "Terrain settings and elevation data have different corridor widths ({0} m and {1} m on each side), for example after an interrupted import."),
+			FText::FromString(FString::SanitizeFloat(Spec.HalfWidthsMeters[0], 0)), FText::FromString(FString::SanitizeFloat(Manifest.Corridor.HalfWidthMeters, 0)));
+	else return true;
+	return false;
+}
+
+bool FRailwayGeodataImport::AlignTerrain(const URailwayRouteDefinition& Route, FText& Error)
+{
+	auto* Terrain = Route.Terrain.LoadSynchronous();
+	const auto* Geo = Route.Geo.LoadSynchronous();
+	const auto Manifests = FindManifests(Route.DefinitionId);
+	const auto* Line = Manifests.Num() == 1 ? Manifests[0]->Corridor.Reference.LoadSynchronous() : nullptr;
+	if (!Terrain || !Geo || !Line || !FRailwayTerrainCorridorService::IsCurrent(*Manifests[0], *Geo))
+	{
+		Error = LOCTEXT("CannotAlign", "The elevation data of the route is not checked or not unique. Use Import Geodata.");
+		return false;
+	}
+	const FText Name = FText::FromString(Terrain->GetPackage()->GetName());
+	if (Terrain->GetPackage()->IsDirty()) { Error = FText::Format(LOCTEXT("AlignUnsaved", "'{0}' has unsaved changes. Save it first."), Name); return false; }
+	if (IFileManager::Get().IsReadOnly(*FileOf(*Terrain))) { Error = FText::Format(LOCTEXT("ReadOnly", "'{0}' is write-protected. Nothing was changed. Remove the protection or check the file out first."), Name); return false; }
+	const FRailwayCorridorSpec Before = Terrain->Corridor;
+	Terrain->Modify();
+	Terrain->Corridor.CentrelineSource = Line->DefinitionId;
+	if (Terrain->Corridor.HalfWidthsMeters.Num() <= 1) Terrain->Corridor.HalfWidthsMeters = {Manifests[0]->Corridor.HalfWidthMeters};
+	Terrain->MarkPackageDirty();
+	TArray<FText> Errors;
+	if (Terrain->Validate(Errors) && Save(*Terrain)) return true;
+	Terrain->Corridor = Before;
+	Terrain->GetPackage()->SetDirtyFlag(false);
+	Error = Errors.IsEmpty() ? LOCTEXT("TerrainNotSaved", "The terrain definition could not be saved.") : FText::Join(FText::FromString(TEXT(" ")), Errors);
+	return false;
 }
 
 void FRailwayGeodataImport::RemoveLocalFiles(FName RouteId, const FString& ReferencePackage)
