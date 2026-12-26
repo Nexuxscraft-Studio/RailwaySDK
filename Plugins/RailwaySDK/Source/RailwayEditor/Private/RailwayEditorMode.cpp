@@ -7,6 +7,8 @@
 #include "RailwayEditorExtensions.h"
 #include "RailwayEditorModeToolkit.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayTrackProperties.h"
+#include "ToolContextInterfaces.h"
 #include "Selection.h"
 #include "Styling/AppStyle.h"
 
@@ -35,10 +37,12 @@ void URailwayEditorMode::Enter()
 	IRailwayEditorExtensions::Get().OnChanged.AddUObject(this, &URailwayEditorMode::SyncTools);
 	URailwayEditorSubsystem::Get()->OnChanged.AddUObject(this, &URailwayEditorMode::StopToolIfBlocked);
 	SyncTools();
+	if (auto* Tools = Cast<UEditorInteractiveToolsContext>(GetInteractiveToolsContext())) Tools->OnRender.AddUObject(this, &URailwayEditorMode::DrawSelection);
 }
 
 void URailwayEditorMode::Exit()
 {
+	if (auto* Tools = Cast<UEditorInteractiveToolsContext>(GetInteractiveToolsContext())) Tools->OnRender.RemoveAll(this);
 	IRailwayEditorExtensions::Get().OnChanged.RemoveAll(this);
 	if (auto* Editor = URailwayEditorSubsystem::Get()) Editor->OnChanged.RemoveAll(this);
 	Registered.Reset();
@@ -110,13 +114,21 @@ bool URailwayEditorMode::IsRunning(FName ToolId) const
 	return Manager && Manager->HasActiveTool(EToolSide::Mouse) && FName(Manager->GetActiveToolName(EToolSide::Mouse)) == ToolId;
 }
 
-TOptional<FVector> URailwayEditorMode::SelectedPlace() const
+/** Selected track stays visible with every tool, also if it was selected in the outliner. */
+void URailwayEditorMode::DrawSelection(IToolsContextRenderAPI* API)
+{
+	if (const auto* Editor = URailwayEditorSubsystem::Get(); Editor && !Editor->Selection().IsEmpty() && API->GetPrimitiveDrawInterface())
+		RailwayTrackSelection::DrawSelected(*API->GetPrimitiveDrawInterface(), Editor->Selection());
+}
+
+TOptional<FBox> URailwayEditorMode::SelectedPlace() const
 {
 	const auto* Editor = URailwayEditorSubsystem::Get();
 	const auto* Context = Editor ? Editor->Context() : nullptr;
 	const auto* Anchor = Context ? Context->Anchor() : nullptr;
 	if (!Anchor || Editor->Selection().IsEmpty() || GEditor->GetSelectedActorCount() > 0) return {};
-	return Anchor->GetActorLocation();
+	const FBox Track = RailwayTrackSelection::Bounds(Editor->Selection());
+	return Track.IsValid ? Track.ExpandBy(500) : FBox::BuildAABB(Anchor->GetActorLocation(), FVector(5000));
 }
 
 bool URailwayEditorMode::HasCustomViewportFocus() const
@@ -128,7 +140,7 @@ FBox URailwayEditorMode::ComputeCustomViewportFocus() const
 {
 	if (Super::HasCustomViewportFocus()) return Super::ComputeCustomViewportFocus();
 	const auto Place = SelectedPlace();
-	return Place ? FBox::BuildAABB(*Place, FVector(5000)) : FBox(ForceInit);
+	return Place ? *Place : FBox(ForceInit);
 }
 
 #undef LOCTEXT_NAMESPACE

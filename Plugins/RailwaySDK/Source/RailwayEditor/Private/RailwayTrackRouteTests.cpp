@@ -1,0 +1,712 @@
+#if WITH_DEV_AUTOMATION_TESTS
+// Build 006.7: tracks of a route on disk, on its terrain, and laid with the real mouse events of the editor.
+// Synthetic data; the files of the user only with -RealRouteData=<folder>. No track here is a survey of an existing railway.
+#include "RailwayTrackTestTools.h"
+#include "EngineUtils.h"
+#include "InteractiveToolManager.h"
+#include "LandscapeStreamingProxy.h"
+#include "RailwayTerrainTestTools.h"
+#include "RailwayTrackTools.h"
+#include "RenderUnreal/RailwayTrackActor.h"
+#include "RenderUnreal/RailwayTrackRenderComponent.h"
+#include "SceneView.h"
+#include "SEditorViewport.h"
+#include "Slate/SceneViewport.h"
+#include "Tests/AutomationEditorCommon.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "WorldPartition/WorldPartition.h"
+
+namespace RailwayTrackRouteTest
+{
+using namespace RailwayTerrainTest;
+using namespace RailwayTrackTest;
+
+const TSoftObjectPtr<URailwayTrackVisualDefinition> Ballast(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast_Wood.DA_SYNTH_TrackVisual_1000_Ballast_Wood")));
+
+TArray<UPackage*> Unsaved()
+{
+	TArray<UPackage*> Packages;
+	UEditorLoadingAndSavingUtils::GetDirtyContentPackages(Packages);
+	TArray<UPackage*> Maps;
+	UEditorLoadingAndSavingUtils::GetDirtyMapPackages(Maps);
+	Packages.Append(Maps);
+	return Packages;
+}
+bool SaveAll() { return UEditorLoadingAndSavingUtils::SavePackages(Unsaved(), true); }
+int32 Actors()
+{
+	int32 Count = 0;
+	for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It) ++Count;
+	return Count;
+}
+/** Dirty packages that belong to the Landscape. */
+int32 ChangedLandscape()
+{
+	int32 Count = 0;
+	for (TActorIterator<ALandscapeProxy> It(World()); It; ++It) Count += It->GetPackage()->IsDirty();
+	return Count;
+}
+double Terrain(double X, double Y)
+{
+	double Z = NAN;
+	return Editing().Ground(FVector2D(X, Y), Z) == ERailwayGround::Ok ? Z : NAN;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksSaveTest, "Railway.Editor.Tracks.Persistence", RailwayWizardTest::Flags)
+bool FRailwayTracksSaveTest::RunTest(const FString&)
+{
+	using namespace RailwayTrackRouteTest;
+	FScope Scope;
+	FSettings Settings;
+	auto& S = Settings.S;
+	const auto Before = Content();
+	FText Error;
+	const auto Create = [&](FRailwayRouteDraft& Draft)
+	{
+		const auto Creation = FRailwayRouteCreation::Start(Draft, Error);
+		return TestTrue(TEXT("Create: ") + Error.ToString(), Creation && RunAll(*Creation, Error)) ? Creation->LoadRoute() : nullptr;
+	};
+	auto First = Gernrode(), Second = Gernrode();
+	const auto Load = [this](const FRailwayRouteDraft& Draft) { return TestNotNull(TEXT("Level opens"), UEditorLoadingAndSavingUtils::LoadMap(RailwayWizard::PackageFile(RailwayWizard::LevelPackage(Draft), true))); };
+	auto* Route = Create(First);
+	if (!Route || !TestTrue(TEXT("Open: ") + Error.ToString(), URailwayEditorSubsystem::Get()->OpenRoute(Route, Error))) return false;
+	FGuid Section;
+	{
+		FHand Hand{*this};
+		TestEqual(TEXT("Elevation of the route"), S.ElevationMeters, 204., 1e-6);
+		S.Visual = Ballast;
+		S.bParallel = true;
+		Hand.Click(0, 0);
+		Hand.Click(100, 0);
+		S.Geometry = ERailwayLayGeometry::Curve;
+		S.GradientPermille = 12;
+		S.CantMillimeters = 40;
+		Hand.Click(200, 30);
+		Hand.Lay.Finish();
+		S.bParallel = false;
+		S.Geometry = ERailwayLayGeometry::Straight;
+		S.CantMillimeters = 0;
+		Hand.Click(0, 0);
+		Hand.Click(-50, 0);
+		Hand.Lay.Finish();
+		TArray<FRailwaySelectionItem> Items;
+		for (int32 I : {0, 1}) Items.Add({RailwaySelection::Segment, Editing().Tracks()[0].Data.HorizontalElements[I].ElementId.ToString()});
+		TestTrue(TEXT("Section"), Editing().CreateSection(Items, INVTEXT("Test section"), Error, &Section));
+		// A preview is active while the user saves.
+		Hand.Click(0, 200);
+		Hand.Lay.SetTarget(FVector2D(80, 220));
+		TestTrue(TEXT("Preview is shown"), Hand.Lay.Preview().bValid);
+		TestTrue(TEXT("Save"), SaveAll() && Unsaved().IsEmpty());
+	}
+	const FString Data = Dump();
+	const int32 Count = Editing().Tracks().Num();
+	TestEqual(TEXT("Three tracks"), Count, 3);
+	TestEqual(TEXT("One asset beside the route"), Editing().Assets().Num(), 1);
+	const auto Asset = Editing().Assets()[0];
+	TestEqual(TEXT("Folder of the asset"), FPackageName::GetLongPackagePath(Asset->GetPackage()->GetName()), FPackageName::GetLongPackagePath(Route->GetPackage()->GetName()));
+	const FString AssetFile = RailwayWizard::PackageFile(Asset->GetPackage()->GetName(), false);
+	TestTrue(TEXT("Asset is on disk"), IFileManager::Get().FileExists(*AssetFile));
+
+	// Load everything again from disk.
+	const auto Compare = [&](const TCHAR* When)
+	{
+		TestTrue(FString(When) + TEXT(": route is open"), URailwayEditorSubsystem::Get()->Context() && URailwayEditorSubsystem::Get()->Context()->Route->DefinitionId == FName(First.RouteId));
+		TestEqual(FString(When) + TEXT(": same data and IDs"), Dump(), Data);
+		TestEqual(FString(When) + TEXT(": one actor per track, none for the preview"), Actors(), Count);
+		TestTrue(FString(When) + TEXT(": complete"), Editing().ActorsAreComplete());
+		TArray<FRailwayEditorIssue> Issues;
+		Editing().Validate(Issues);
+		for (const auto& I : Issues) AddError(FString(When) + TEXT(": ") + I.What.ToString());
+		for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
+		{
+			It->Update();
+			TestTrue(FString(When) + TEXT(": track can be shown ") + It->GetProblem(), It->GetProblem().IsEmpty() && It->Render->GetAlignment());
+		}
+		TestTrue(FString(When) + TEXT(": looking changes nothing"), Unsaved().IsEmpty());
+	};
+	URailwayEditorSubsystem::Get()->CloseRoute();
+	if (!Load(First)) return false;
+	URailwayEditorSubsystem::Get()->OpenRoute(CastChecked<URailwayRouteDefinition>(FSoftObjectPath(Route->GetPathName()).TryLoad()), Error);
+	Compare(TEXT("Opened again"));
+
+	// Another route in another level, and back.
+	auto* Other = Create(Second);
+	if (!Other) return false;
+	URailwayEditorSubsystem::Get()->OpenRoute(Other, Error);
+	TestTrue(TEXT("Another route has no tracks"), Editing().Tracks().IsEmpty() && Actors() == 0);
+	{
+		FHand Hand{*this};
+		Hand.Click(0, 0);
+		Hand.Click(30, 0);
+		Hand.Lay.Finish();
+	}
+	TestTrue(TEXT("Own asset"), Editing().Assets().Num() == 1 && Editing().Assets()[0]->GetPackage()->GetName().Contains(Second.RouteId));
+	TestTrue(TEXT("The first route is not touched"), !Unsaved().ContainsByPredicate([&](const UPackage* P) { return P->GetName().Contains(First.RouteId); }));
+	TestTrue(TEXT("Save the second"), SaveAll());
+	if (!Load(First)) return false;
+	URailwayEditorSubsystem::Get()->OpenRoute(CastChecked<URailwayRouteDefinition>(FSoftObjectPath(Route->GetPathName()).TryLoad()), Error);
+	Compare(TEXT("After the other route"));
+
+	// Unsaved work is known to the editor, so that it asks before closing.
+	{
+		FHand Hand{*this};
+		S.bSnapEndpoint = false;
+		Hand.Click(0, 400);
+		Hand.Click(60, 400);
+		Hand.Lay.Finish();
+		TestTrue(TEXT("New track is unsaved"), Editing().Assets()[0]->GetPackage()->IsDirty() && Unsaved().Num() >= 2);
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Data as saved"), Dump(), Data);
+	}
+	// A write-protected file is reported before anything is changed.
+	IPlatformFile::GetPlatformPhysical().SetReadOnly(*AssetFile, true);
+	{
+		FHand Hand{*this};
+		FText Why;
+		Editing().Reread();
+		Hand.Lay.SetTarget(FVector2D(0, 500));
+		TestTrue(TEXT("Write-protected"), !Hand.Lay.Click(Why) && Why.ToString().Contains(TEXT("write-protected")));
+	}
+	IPlatformFile::GetPlatformPhysical().SetReadOnly(*AssetFile, false);
+	Editing().Reread();
+	Purge(Before, First);
+	Purge(Before, Second);
+	return Same(*this, TEXT("Test content is gone"), Before, Content());
+}
+
+/** Needs two starts of the editor: -RailwayTracksRestart=write lays and saves, =read compares in a new process. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksRestartTest, "Railway.Editor.Tracks.Restart", RailwayWizardTest::Flags)
+bool FRailwayTracksRestartTest::RunTest(const FString&)
+{
+	using namespace RailwayTrackRouteTest;
+	FString Phase;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("RailwayTracksRestart="), Phase))
+	{
+		AddInfo(TEXT("NOT RUN: needs two starts of the editor with -RailwayTracksRestart=write and =read"));
+		return true;
+	}
+	FSettings Settings;
+	const FString File = FPaths::ProjectSavedDir() / TEXT("RailwayTracksRestart.txt");
+	FText Error;
+	if (Phase == TEXT("write"))
+	{
+		auto Draft = Gernrode();
+		const auto Creation = FRailwayRouteCreation::Start(Draft, Error);
+		if (!TestTrue(TEXT("Create"), Creation && RunAll(*Creation, Error))) return false;
+		TestTrue(TEXT("Open"), URailwayEditorSubsystem::Get()->OpenRoute(Creation->LoadRoute(), Error));
+		FHand Hand{*this};
+		Settings.S.Visual = Ballast;
+		Settings.S.bParallel = true;
+		Hand.Click(0, 0);
+		Hand.Click(100, 0);
+		Settings.S.Geometry = ERailwayLayGeometry::Curve;
+		Hand.Click(200, 30);
+		Hand.Lay.Finish();
+		TestTrue(TEXT("Save"), SaveAll());
+		return TestTrue(TEXT("Note"), FFileHelper::SaveStringToFile(RailwayWizard::LevelPackage(Draft) + LINE_TERMINATOR + Creation->LoadRoute()->GetPathName() + LINE_TERMINATOR + Dump(), *File));
+	}
+	FString Text, Level, Route, Data;
+	if (!TestTrue(TEXT("Note"), FFileHelper::LoadFileToString(Text, *File)) || !Text.Split(LINE_TERMINATOR, &Level, &Text) || !Text.Split(LINE_TERMINATOR, &Route, &Data)) return false;
+	TestNotNull(TEXT("Level"), UEditorLoadingAndSavingUtils::LoadMap(RailwayWizard::PackageFile(Level, true)));
+	TestTrue(TEXT("Open"), URailwayEditorSubsystem::Get()->OpenRoute(Cast<URailwayRouteDefinition>(FSoftObjectPath(Route).TryLoad()), Error));
+	TestEqual(TEXT("Same data after the restart"), Dump(), Data);
+	TestTrue(TEXT("Actors"), Actors() == 2 && Editing().ActorsAreComplete());
+	for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
+	{
+		It->Update();
+		TestTrue(TEXT("Shown again"), It->GetProblem().IsEmpty() && It->Render->GetAlignment());
+	}
+	AddInfo(TEXT("Compared after a restart of the editor: ") + FString::FromInt(Data.Len()) + TEXT(" characters"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksTerrainTest, "Railway.Editor.Tracks.Terrain", RailwayWizardTest::Flags)
+bool FRailwayTracksTerrainTest::RunTest(const FString&)
+{
+	using namespace RailwayTrackRouteTest;
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("NOT RUN: the collision of the Landscape needs a renderer"));
+		return true;
+	}
+	FScope Scope;
+	FData Data;
+	FSettings Settings;
+	auto& S = Settings.S;
+	const auto Before = Content();
+	// Hills, so that a wrong height is noticed: 2.5 m high, 300 m long.
+	const auto Hills = [](double E, double N) { return float(250 + 2.5 * FMath::Sin((E - 648000) / 300 * UE_DOUBLE_TWO_PI)); };
+	Data.Heights(TEXT("heights/a.tif"), 2500, 2500, 2500, 2500, true, 25832, Hills);
+	FMade Made;
+	Made.Draft.bTerrain = true;
+	if (!Made.Make(*this, Data) || !TestTrue(TEXT("Open"), OpenRoute(Made))) return false;
+	FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks(Made));
+	const int32 Dirty = ChangedLandscape();
+	{
+		FHand Hand{*this};
+		S.bSnapToTerrain = true;
+		S.ElevationOffsetMeters = .6;
+		S.VerticalRadiusMeters = 500;
+		// Along the reference line, over the borders of tiles at 0 and of proxies at 510.
+		Hand.Click(-280, 20);
+		for (const double X : {-180., -60., 40., 130., 260., 380., 480., 560., 640.}) Hand.Click(X, 20);
+		if (HasAnyErrors()) return false;
+		const auto Track = Editing().Tracks()[0];
+		double Between = 0;
+		for (int32 I = 0; I < Track.Data.HorizontalElements.Num(); ++I)
+		{
+			const double At = Track.Range(I, I).Y;
+			const auto P = Track.Track->EvaluateReferencePosition(Railway::Track::FStation(At)).Value;
+			TestEqual(FString::Printf(TEXT("Placement point at X %.0f lies above the terrain"), P.X), P.Z, Terrain(P.X, P.Y) + .6, 1e-4);
+		}
+		for (double At = 0; At < Track.Track->GetHorizontalLength(); At += 5)
+		{
+			const auto P = Track.Track->EvaluateReferencePosition(Railway::Track::FStation(At)).Value;
+			Between = FMath::Max(Between, FMath::Abs(P.Z - Terrain(P.X, P.Y) - .6));
+		}
+		AddInfo(FString::Printf(TEXT("Between the placement points the track leaves the terrain by up to %.2f m"), Between));
+		TestTrue(TEXT("It does not copy the terrain"), Between > .01);
+		double Steepest = 0;
+		for (int32 I = 0; I < Track.Data.HorizontalElements.Num(); ++I) Steepest = FMath::Max(Steepest, FMath::Abs(Track.Track->EvaluateTrackFrame(Railway::Track::FStation(Track.Range(I, I).Y), Railway::Track::ETrackSide::Before).Value.Grade));
+		// The steepest place of the hills is 2.5 * 2 pi / 300 = 52 per mille.
+		TestTrue(FString::Printf(TEXT("The gradients do not swing up: %.1f per mille"), Steepest * 1000), Steepest < .06);
+		const FString Laid = Dump();
+		S.bSnapToTerrain = false;
+		S.Changed();
+		TestEqual(TEXT("Switching the snap changes no track"), Dump(), Laid);
+		// Bridge: free height above the terrain.
+		S.HeightMode = ERailwayLayHeight::Gradient;
+		S.GradientPermille = 0;
+		Hand.Lay.Finish();
+
+		// The reference line of the KML runs through y = 0. It is no target and no geometry.
+		S.ElevationMeters = 250;
+		for (const double Off : {0., .2, 1., 2.5})
+		{
+			Hand.Lay.SetTarget(FVector2D(-100, Off));
+			TestTrue(TEXT("The reference line does not attract"), Hand.Lay.Preview().Snaps.IsEmpty() && !Hand.Lay.Preview().Snap && Hand.Lay.Preview().From.Y == Off && Hand.Lay.Preview().From.X == -100);
+		}
+		TestEqual(TEXT("No track from the reference line"), Editing().Tracks().Num(), 1);
+		S.bSnapToTerrain = true;
+		Hand.Click(5000, 0, false);
+		TestTrue(TEXT("Outside of the terrain"), Hand.Says(ERailwayIssueSeverity::Error, TEXT("no terrain")));
+	}
+	TestEqual(TEXT("The Landscape is not changed"), ChangedLandscape(), Dirty);
+	// Unloaded regions have no height; this is said, and nothing is laid at height 0.
+	TestTrue(TEXT("Save tracks"), SaveAll());
+	// A level opens without its regions until the user loads them.
+	if (!Made.Reload(*this) || !TestTrue(TEXT("Open again"), OpenRoute(Made))) return false;
+	{
+		FHand Hand{*this};
+		S.bSnapToTerrain = true;
+		double Z;
+		if (Editing().Ground(FVector2D(100, 50), Z) == ERailwayGround::Ok) AddWarning(TEXT("The region is loaded: unloaded terrain NOT CHECKED"));
+		else
+		{
+			Hand.Click(100, 50, false);
+			TestTrue(TEXT("Unloaded terrain"), Hand.Says(ERailwayIssueSeverity::Error, TEXT("not loaded")));
+		}
+		TestEqual(TEXT("Tracks stay visible without the terrain"), Actors(), 1);
+	}
+	Made.Clean(*this, Before);
+	return true;
+}
+
+namespace RailwayTrackRouteTest
+{
+/** Mouse and keys of a user in the level viewport, through Slate. */
+struct FMouse
+{
+	FAutomationTestBase& Test;
+	FLevelEditorViewportClient* Client = nullptr;
+	FVector2D Last = FVector2D::ZeroVector;
+
+	FSceneViewport* Viewport() const
+	{
+		for (auto* Any : GEditor->GetLevelViewportClients())
+			if (Any == Client && Any->GetEditorViewportWidget()) return Any->GetEditorViewportWidget()->GetSceneViewport().Get();
+		return nullptr;
+	}
+	TOptional<FVector2D> Pixel(const FVector& World) const
+	{
+		FSceneViewFamilyContext Family(FSceneViewFamily::ConstructionValues(Client->Viewport, Client->GetScene(), Client->EngineShowFlags));
+		const auto* View = Client->CalcSceneView(&Family);
+		FVector2D Result;
+		return View && View->WorldToPixel(World, Result) ? Result : TOptional<FVector2D>();
+	}
+	FVector2D Absolute(const FVector2D& Pixel) const { return FVector2D(Viewport()->GetCachedGeometry().AbsolutePosition) + Pixel; }
+	FPointerEvent Event(const FVector2D& At, const FVector2D& From, const TSet<FKey>& Down, FKey Key, float Wheel = 0) const { return FPointerEvent(0, FSlateApplication::CursorPointerIndex, At, From, Down, Key, Wheel, FModifierKeysState()); }
+	/** Route-local place in metres. */
+	bool Aim(const FVector& Local, const TSet<FKey>& Down = {})
+	{
+		const auto P = Pixel(Editing().RouteToWorld()->TransformPosition(Local * 100));
+		const FIntPoint Size = Client->Viewport->GetSizeXY();
+		if (!Test.TestTrue(FString::Printf(TEXT("%.0f, %.0f is on the screen"), Local.X, Local.Y), P && P->X > 0 && P->Y > 0 && P->X < Size.X && P->Y < Size.Y)) return false;
+		const FVector2D To = Absolute(*P);
+		// Two moves, as a real mouse never jumps.
+		for (const FVector2D& At : {To + FVector2D(3, 2), To})
+		{
+			FSlateApplication::Get().ProcessMouseMoveEvent(Event(At, Last, Down, EKeys::Invalid));
+			Last = At;
+		}
+		return true;
+	}
+	void Button(bool bDown)
+	{
+		auto& Slate = FSlateApplication::Get();
+		const auto Window = Slate.FindWidgetWindow(Client->GetEditorViewportWidget().ToSharedRef());
+		if (bDown) Slate.ProcessMouseButtonDownEvent(Window->GetNativeWindow(), Event(Last, Last, {EKeys::LeftMouseButton}, EKeys::LeftMouseButton));
+		else Slate.ProcessMouseButtonUpEvent(Event(Last, Last, {}, EKeys::LeftMouseButton));
+	}
+	void Click() { Button(true); Button(false); }
+	/** The tools ask the keyboard of the computer for Ctrl, Shift and Alt, so these go into the input of the tools directly. */
+	bool WheelWith(FKey Modifier, float Delta) const
+	{
+		FInputDeviceState State;
+		State.InputDevice = EInputDevices::Mouse;
+		State.SetModifierKeyStates(Modifier == EKeys::LeftShift, Modifier == EKeys::LeftAlt, Modifier == EKeys::LeftControl, false);
+		State.Mouse.Position2D = Last - Absolute(FVector2D::ZeroVector);
+		State.Mouse.WheelDelta = Delta;
+		auto* Router = Cast<URailwayEditorMode>(GLevelEditorModeTools().GetActiveScriptableMode(URailwayEditorMode::ModeId))->GetInteractiveToolsContext()->InputRouter.Get();
+		const bool bUsed = Router->PostInputEvent(State);
+		State.Mouse.WheelDelta = 0;
+		Router->PostInputEvent(State);
+		return bUsed;
+	}
+	void Wheel(float Delta) { FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(Event(Last, Last, {}, EKeys::Invalid, Delta), nullptr); }
+	void Key(FKey Which, bool bDown)
+	{
+		const FKeyEvent E(Which, FModifierKeysState(), 0, false, 0, 0);
+		if (bDown) FSlateApplication::Get().ProcessKeyDownEvent(E);
+		else FSlateApplication::Get().ProcessKeyUpEvent(E);
+	}
+	void Press(FKey Which) { Key(Which, true); Key(Which, false); }
+};
+
+struct FTrackTour
+{
+	FWindowRun Run;
+	FData Data;
+	FMade Made;
+	FSettings Settings;
+	TUniquePtr<FMouse> Mouse;
+	FString Real, Saved;
+	FVector2D Start = FVector2D::ZeroVector, Along = FVector2D(1, 0);
+	int32 Dirty = 0;
+
+	URailwayTrackSettings& S() { return Settings.S; }
+	FVector2D Plan(double X, double Y) const { return Start + Along * X + FVector2D(-Along.Y, Along.X) * Y; }
+	/** On the ground, in the directions of the test track. */
+	FVector At(double X, double Y) const { const FVector2D P = Plan(X, Y); const double Z = Terrain(P.X, P.Y); return FVector(P, FMath::IsNaN(Z) ? 0 : Z); }
+	void Look(double X, double Y, double Back, double Up) const
+	{
+		const FTransform W = *Editing().RouteToWorld();
+		const FVector To = W.TransformPosition(At(X, Y) * 100), From = W.TransformPosition((At(X, Y) + FVector(Plan(X - Back * .35, Y + Back) - Plan(X, Y), Up)) * 100);
+		Mouse->Client->SetViewLocation(From);
+		Mouse->Client->SetViewRotation((To - From).Rotation());
+		Mouse->Client->Invalidate();
+	}
+	/** The most even place with terrain all around, for real data. */
+	bool FindPlace(double& Steepest)
+	{
+		Steepest = 1;
+		FVector2D BestStart = FVector2D::ZeroVector, BestAlong(1, 0);
+		for (double R = 0; R < 2000; R += 60)
+			for (int32 A = 0; A < 16; ++A)
+				for (int32 D = 0; D < 8; ++D)
+				{
+					Start = R * FVector2D(FMath::Cos(A * UE_DOUBLE_PI / 8), FMath::Sin(A * UE_DOUBLE_PI / 8));
+					Along = FVector2D(FMath::Cos(D * UE_DOUBLE_PI / 4), FMath::Sin(D * UE_DOUBLE_PI / 4));
+					double Here = 0;
+					for (const double Y : {-20., 20., 60., 90.})
+						for (double X = -20, Before = NAN; X <= 260 && Here < Steepest; X += 20)
+						{
+							const FVector2D P = Plan(X, Y);
+							const double Z = Terrain(P.X, P.Y);
+							if (FMath::IsNaN(Z)) Here = 1;
+							else if (!FMath::IsNaN(Before)) Here = FMath::Max(Here, FMath::Abs(Z - Before) / 20);
+							Before = Z;
+						}
+					if (Here < Steepest)
+					{
+						Steepest = Here;
+						BestStart = Start;
+						BestAlong = Along;
+					}
+				}
+		Start = BestStart;
+		Along = BestAlong;
+		return Steepest < 1;
+	}
+};
+}
+
+/** The way of a user from the empty route to saved and reloaded track. -RailwayWizardScreenshots=<folder> keeps pictures of the editor. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksTourTest, "Railway.Editor.Tracks.Tour", RailwayWizardTest::Flags)
+bool FRailwayTracksTourTest::RunTest(const FString&)
+{
+	using namespace RailwayTrackRouteTest;
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("NOT RUN: needs a renderer"));
+		return true;
+	}
+	const auto Tour = MakeShared<FTrackTour>();
+	auto& T = *Tour;
+	const auto Step = [this](TFunction<void()> Do, float Pause = .25f)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Do] { if (!HasAnyErrors()) Do(); return true; }));
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(Pause));
+	};
+	const FUser User{*this};
+	const auto Shot = [Step, User](const TCHAR* Name) { Step([User, Name] { User.Shot(Name, true); }, .1f); };
+	FText Error;
+	T.Made.Draft.bTerrain = T.Made.Draft.bEnvironment = true;
+	FParse::Value(FCommandLine::Get(), TEXT("RealRouteData="), T.Real);
+	if (T.Real.IsEmpty())
+	{
+		T.Data.Heights(TEXT("heights/a.tif"), 2500, 2500, 2500, 2500, true, 25832, [](double E, double N) { return float(250 + 3 * FMath::Sin(E / 170) + 2 * FMath::Cos(N / 110)); });
+		if (!T.Made.Make(*this, T.Data)) return false;
+	}
+	else
+	{ // Only read. The route is a test route of its own.
+		auto& Draft = T.Made.Draft;
+		Draft.Latitude = TEXT("51.725000");
+		Draft.Longitude = TEXT("11.135000");
+		Draft.Height = TEXT("200");
+		Draft.CorridorMeters = TEXT("250");
+		const auto Session = MakeShared<FRailwayGeodataSession>(Draft.Geodata);
+		if (!TestTrue(TEXT("Line"), Session->ChooseReference(T.Real / TEXT("Testlinie_Gernrode.kml"), Error, false)) || !TestTrue(TEXT("Heights"), Session->AddElevationFolder(T.Real, Error, false))) return false;
+		FData::Fill(Session->Inputs);
+		Railway::Geo::MakeCrsReference(TEXT("7837"), Session->Inputs.VerticalCrs);
+		Session->Inputs.HalfWidthMeters = 250;
+		RailwayWizard::SyncGeodata(Draft);
+		Session->Target = RailwayWizard::GeodataTarget(Draft);
+		FData::Run(*Session);
+		if (!TestTrue(TEXT("Corridor is checked"), Session->IsCurrent() && Session->Check->Manifest())) return false;
+		Draft.Terrain.AcceptedGaps = FRailwayTerrainBuild::GapKey(*Session->Check->Manifest(), Draft.Terrain.Gaps);
+		T.Made.Creation = FRailwayRouteCreation::Start(Draft, Error, &*Session->Check);
+		if (!TestTrue(TEXT("Create: ") + Error.ToString(), T.Made.Creation && RunAll(*T.Made.Creation, Error))) return false;
+	}
+	if (!TestTrue(TEXT("Open"), OpenRoute(T.Made))) return false;
+	FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks(T.Made));
+	T.Dirty = ChangedLandscape();
+	if (double Steepest; !T.Real.IsEmpty())
+	{
+		if (!TestTrue(TEXT("Place on the terrain"), T.FindPlace(Steepest))) return false;
+		AddInfo(FString::Printf(TEXT("Test track at %.0f, %.0f from the origin; the ground there has up to %.0f per mille"), T.Start.X, T.Start.Y, Steepest * 1000));
+	}
+	RailwayWorkspace::Open();
+	for (const FName Id : {RailwayWorkspace::OutlinerTab, RailwayWorkspace::PropertiesTab, RailwayWorkspace::PlacementTab}) RailwayWorkspace::ShowPanel(Id);
+
+	const auto Laying = [] { auto* Tool = URailwayLayTrackTool::Active(); return Tool ? Tool->Laying() : nullptr; };
+	const auto Mode = [] { return Cast<URailwayEditorMode>(GLevelEditorModeTools().GetActiveScriptableMode(URailwayEditorMode::ModeId)); };
+	const auto Click = [Step, Tour](double X, double Y)
+	{
+		Step([Tour, X, Y] { Tour->Mouse->Aim(Tour->At(X, Y)); });
+		Step([Tour] { Tour->Mouse->Click(); });
+	};
+	const auto Set = [Step, Tour](TFunction<void(URailwayTrackSettings&)> Do) { Step([Tour, Do] { Do(Tour->S()); Tour->S().Changed(); }, .1f); };
+
+	Step([this, Tour]
+	{
+		for (auto* Client : GEditor->GetLevelViewportClients())
+			if (Client->IsPerspective() && Client->GetEditorViewportWidget() && Client->Viewport && Client->Viewport->GetSizeXY().X > 100) { Tour->Mouse = MakeUnique<FMouse>(FMouse{*this, Client}); break; }
+		if (!TestTrue(TEXT("Level viewport"), Tour->Mouse.IsValid())) return;
+		Tour->Look(110, 25, 150, 110);
+	}, 2);
+	Step([this, Mode]
+	{
+		if (!TestNotNull(TEXT("Railway Mode"), Mode())) return;
+		Mode()->Run(RailwayTools::Lay);
+	});
+	Set([](auto& S) { S.bSnapToTerrain = true; S.ElevationOffsetMeters = .5; S.Visual = Ballast; S.VerticalRadiusMeters = 500; });
+	Step([this, Laying] { TestNotNull(TEXT("Lay Track runs"), Laying()); });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(0, 0)); });
+	Step([this, Laying] { TestTrue(TEXT("The start follows the mouse"), Laying()->Preview().bShown && Laying()->Preview().bValid); });
+	Step([Tour] { Tour->Mouse->Click(); });
+	Step([this, Laying] { TestTrue(TEXT("Start is set, nothing is laid"), Laying()->IsActive() && Editing().Tracks().IsEmpty()); });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(70, 0)); });
+	Step([this, Tour, Laying]
+	{
+		const auto& P = Laying()->Preview();
+		if (!TestTrue(TEXT("Preview of the first straight"), P.bValid && P.Parts.Num() == 1)) return;
+		const FVector2D Wanted = Tour->Plan(70, 0);
+		TestTrue(FString::Printf(TEXT("The preview ends at the mouse: %.3f m"), FVector2D::Distance(Wanted, FVector2D(P.To))), true);
+		TestTrue(TEXT("Within a few pixels"), FVector2D::Distance(Wanted, FVector2D(P.Parts[0].End.Position.X, P.Parts[0].End.Position.Y)) < 1.5);
+	});
+	Shot(TEXT("01_PreviewStraight"));
+	Step([Tour] { Tour->Mouse->Click(); });
+	Step([this, Laying] { TestTrue(TEXT("First straight is laid"), Editing().Tracks().Num() == 1 && Laying()->IsActive()); });
+	Set([](auto& S) { S.Geometry = ERailwayLayGeometry::Curve; S.RadiusMeters = 150; S.TransitionMeters = 20; });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(140, 12)); });
+	Step([this, Tour] { TestTrue(TEXT("Ctrl + wheel is used"), Tour->Mouse->WheelWith(EKeys::LeftControl, 1) && Tour->Mouse->WheelWith(EKeys::LeftControl, 1)); });
+	Step([this, Tour] { TestEqual(TEXT("Ctrl + wheel changes the radius"), Tour->S().RadiusMeters, 160.); });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(140, 13)); });
+	Shot(TEXT("02_PreviewCurveWithTransitions"));
+	Step([Tour] { Tour->Mouse->Click(); });
+	Step([this] { TestTrue(TEXT("Curve with transition"), Editing().Tracks().Num() == 1 && Editing().Tracks()[0].Data.HorizontalElements.Num() == 3); });
+	// Wrong place: red, with the reason, and a click does nothing.
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(60, 10)); });
+	Step([this, Laying] { TestTrue(TEXT("Behind the end is invalid"), !Laying()->Preview().bValid && !Laying()->Preview().Messages.IsEmpty()); });
+	Shot(TEXT("03_PreviewInvalid"));
+	Step([Tour] { Tour->Mouse->Click(); });
+	Step([this] { TestEqual(TEXT("Nothing was laid"), Editing().Tracks()[0].Data.HorizontalElements.Num(), 3); });
+	Set([](auto& S) { S.bAutoTransitions = false; S.Geometry = ERailwayLayGeometry::Straight; });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(190, 40)); });
+	Step([this, Laying] { TestTrue(TEXT("Sudden change is yellow"), Laying()->Preview().bValid && Laying()->Preview().HasWarnings()); });
+	Shot(TEXT("04_PreviewWarning"));
+	Set([](auto& S) { S.bAutoTransitions = true; });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(190, 40)); });
+	Step([Tour] { Tour->Mouse->Click(); });
+	// Shift + wheel says that the terrain sets the height; Alt + wheel raises the track.
+	Step([this, Tour] { TestTrue(TEXT("Alt + wheel is used"), Tour->Mouse->WheelWith(EKeys::LeftAlt, 1)); });
+	Step([this, Tour] { TestEqual(TEXT("Alt + wheel changes the offset"), Tour->S().ElevationOffsetMeters, .6, 1e-9); });
+	Step([this, Tour] { Tour->S().GradientPermille = 0; TestTrue(TEXT("Shift + wheel is used"), Tour->Mouse->WheelWith(EKeys::LeftShift, 1)); });
+	Step([this, Tour] { TestEqual(TEXT("Shift + wheel changes the gradient"), Tour->S().GradientPermille, 1.); });
+	Step([this, Tour]
+	{
+		// The plain wheel stays with the camera.
+		const FVector Before = Tour->Mouse->Client->GetViewLocation();
+		const double Radius = Tour->S().RadiusMeters;
+		Tour->Mouse->Wheel(1);
+		TestTrue(TEXT("Plain wheel moves the camera only"), !Before.Equals(Tour->Mouse->Client->GetViewLocation(), .1) && Tour->S().RadiusMeters == Radius);
+	});
+	Step([Tour] { Tour->Mouse->Press(EKeys::Enter); });
+	Step([this, Laying]
+	{
+		TestTrue(TEXT("Enter finishes; the tool stays"), Laying() && !Laying()->IsActive());
+		TestTrue(TEXT("The track is selected"), RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()).Num() == 1);
+	}, 1.5f);
+	Shot(TEXT("05_FinishedTrackSelected"));
+
+	// Parallel tracks beside it.
+	Set([](auto& S) { S.bParallel = true; S.ParallelCount = 2; S.ParallelSpacingMeters = 4.5; S.Geometry = ERailwayLayGeometry::Straight; });
+	Step([Tour] { Tour->Look(110, 50, 130, 90); }, 1);
+	Click(20, 60);
+	Click(80, 60);
+	Set([](auto& S) { S.Geometry = ERailwayLayGeometry::Curve; S.Side = ERailwayLaySide::Mouse; });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(150, 45)); });
+	Shot(TEXT("06_PreviewParallel"));
+	Step([Tour] { Tour->Mouse->Click(); });
+	Step([this] { TestEqual(TEXT("Three parallel tracks"), Editing().Tracks().Num(), 4); });
+	Step([this]
+	{
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+	});
+	Step([Tour] { Tour->Mouse->Press(EKeys::Escape); });
+	Step([this, Laying] { TestTrue(TEXT("Esc drops the preview, not the tool"), Laying() && !Laying()->IsActive() && Editing().Tracks().Num() == 4); });
+	Set([](auto& S) { S.bParallel = false; });
+	Step([Tour] { Tour->Mouse->Press(EKeys::Escape); }, .5f);
+	Step([this, Mode] { TestFalse(TEXT("Esc again leaves the tool"), Mode()->IsRunning(RailwayTools::Lay)); });
+
+	// Selecting in the viewport and in the outliner.
+	Step([Mode] { Mode()->Run(RailwayTools::Select); });
+	Step([this, Tour, Mode]
+	{
+		TestTrue(TEXT("Select Track runs"), Mode()->IsRunning(RailwayTools::Select));
+		const auto& View = Editing().Tracks()[1];
+		const auto P = View.Track->EvaluateReferencePosition(Railway::Track::FStation(30)).Value;
+		Tour->Mouse->Aim(FVector(P.X, P.Y, P.Z));
+	});
+	Step([Tour] { Tour->Mouse->Click(); });
+	Step([this]
+	{
+		const auto Items = URailwayEditorSubsystem::Get()->Selection();
+		TestTrue(TEXT("Clicked segment is selected"), Items.Num() == 1 && Items[0].Kind == RailwaySelection::Segment && Items[0].Id == Editing().Tracks()[1].Data.HorizontalElements[0].ElementId.ToString());
+	});
+	Shot(TEXT("07_SegmentSelected"));
+	Step([this, Tour]
+	{ // rectangle over the parallel tracks
+		Tour->Mouse->Aim(Tour->At(15, 80));
+		Tour->Mouse->Button(true);
+	});
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(60, 50), {EKeys::LeftMouseButton}); });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(75, 45), {EKeys::LeftMouseButton}); });
+	Shot(TEXT("08_Rectangle"));
+	Step([Tour] { Tour->Mouse->Button(false); });
+	Step([this]
+	{
+		TestTrue(FString::Printf(TEXT("Rectangle selects several tracks: %d"), RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()).Num()), RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()).Num() == 3);
+	});
+	Step([] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab); }, .6f);
+	Shot(TEXT("09_MultipleValues"));
+	Step([] { RailwayWorkspace::ShowPanel(RailwayWorkspace::SnappingTab); }, .6f);
+	Shot(TEXT("10_Snapping"));
+
+	// The meshes are there.
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([this]
+	{
+		if (HasAnyErrors()) return true;
+		for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
+			if (It->Render->GetState() != ERailwayRenderState::Ready) return false;
+		return true;
+	}, [this]
+	{
+		for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
+			AddInfo(FString::Printf(TEXT("%s: state %d, %d chunks, %d active, %d jobs, problem '%s', error '%s'"), *It->TrackId.ToString(), int32(It->Render->GetState()), It->Render->GetChunks().Num(), It->Render->GetActiveChunkCount(), It->Render->GetRunningJobCount(), *It->GetProblem(), *It->Render->GetLastError()));
+		AddError(TEXT("The tracks are not shown after 30 s"));
+		return true;
+	}, 30));
+	Step([this]
+	{
+		for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It) TestTrue(TEXT("Track is shown: ") + It->GetProblem(), It->GetProblem().IsEmpty());
+		URailwayEditorSubsystem::Get()->Select({});
+	});
+	Step([Tour] { Tour->Look(100, 30, 45, 25); }, 2.5f);
+	Shot(TEXT("11_Construction"));
+
+	// Save, open again, compare, play.
+	Step([this, Tour]
+	{
+		TestEqual(TEXT("The Landscape is not changed"), ChangedLandscape(), Tour->Dirty);
+		Tour->Saved = Dump();
+		TestTrue(TEXT("Save"), SaveAll());
+	});
+	Step([this, Tour]
+	{
+		FText Why;
+		if (!Tour->Made.Reload(*this)) return;
+		TestTrue(TEXT("Open again"), OpenRoute(Tour->Made));
+		TestEqual(TEXT("Same tracks"), Dump(), Tour->Saved);
+		TestTrue(TEXT("Same actors"), Actors() == Editing().Tracks().Num() && Editing().ActorsAreComplete());
+	}, 1);
+	Step([this, Tour]
+	{
+		FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks(Tour->Made));
+		Tour->Look(100, 30, 45, 25);
+		TArray<FRailwayEditorIssue> Issues;
+		Editing().Validate(Issues);
+		for (const auto& I : Issues) AddError(I.What.ToString());
+	}, 4);
+	Shot(TEXT("12_OpenedAgain"));
+	if (T.Real.IsEmpty())
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(true));
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(4));
+		Step([this]
+		{
+			UWorld* Play = GEditor->PlayWorld;
+			if (!TestNotNull(TEXT("PIE runs"), Play)) return;
+			int32 Shown = 0;
+			for (TActorIterator<ARailwayTrackActor> It(Play); It; ++It) Shown += It->GetProblem().IsEmpty() && It->Render->GetState() == ERailwayRenderState::Ready;
+			TestEqual(TEXT("Tracks are shown while playing"), Shown, 4);
+			FText Why;
+			TestTrue(TEXT("No editing while playing"), !Editing().CanEdit(Why) && !Why.IsEmpty());
+		});
+		Shot(TEXT("13_Play"));
+		ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1));
+		Step([this, Tour] { TestEqual(TEXT("Tracks after playing"), Dump(), Tour->Saved); });
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Tour]
+	{
+		URailwayEditorSubsystem::Get()->CloseRoute();
+		Tour->Made.Clean(*this, Tour->Run.Clean);
+		return true;
+	}));
+	return true;
+}
+#endif

@@ -53,6 +53,8 @@ TArray<FPanel> Panels()
 	return {
 		{OutlinerTab, LOCTEXT("OutlinerTab", "Route Outliner"), LOCTEXT("OutlinerTip", "Parts of the open route."), TEXT("LevelEditor.Tabs.Outliner"), &MakeOutliner},
 		{PropertiesTab, LOCTEXT("PropertiesTab", "Route Properties"), LOCTEXT("PropertiesTip", "Values of the selected part of the route."), TEXT("LevelEditor.Tabs.Details"), &MakeProperties},
+		{PlacementTab, LOCTEXT("PlacementTab", "Track Placement"), LOCTEXT("PlacementTip", "Geometry, height, construction and parallel tracks for Lay Track."), TEXT("Icons.Edit"), &MakePlacement},
+		{SnappingTab, LOCTEXT("SnappingTab", "Track Snapping"), LOCTEXT("SnappingTip", "Terrain, track ends, grid and connections for Lay Track."), TEXT("EditorViewport.LocationGridSnap"), &MakeSnapping},
 		{HeightProfileTab, LOCTEXT("ProfileTab", "Height Profile"), LOCTEXT("ProfileTip", "Terrain and track heights along a track."), TEXT("Icons.Layout"), &MakeHeightProfile},
 		{ValidationTab, LOCTEXT("ValidationTab", "Route Validation"), LOCTEXT("ValidationTip", "Problems of the open route and what to do about them."), TEXT("Icons.WarningWithColor"), &MakeValidation}};
 }
@@ -90,6 +92,8 @@ void RailwayWorkspace::ExtendLayout(FLayoutExtender& Extender)
 			Splitter->InsertBefore(Viewport, FTabManager::NewStack()->SetSizeCoefficient(Viewport->GetSizeCoefficient() * .28f)->AddTab(OutlinerTab, ETabState::ClosedTab));
 		});
 	Add(LevelEditorTabIds::LevelEditorSelectionDetails, PropertiesTab);
+	Add(LevelEditorTabIds::LevelEditorSelectionDetails, PlacementTab);
+	Add(LevelEditorTabIds::LevelEditorSelectionDetails, SnappingTab);
 	Add(LevelEditorTabIds::Sequencer, HeightProfileTab);
 	Add(LevelEditorTabIds::Sequencer, ValidationTab);
 }

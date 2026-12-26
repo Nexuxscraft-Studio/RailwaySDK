@@ -1,0 +1,98 @@
+#pragma once
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Editor/TransBuffer.h"
+#include "RailwayTrackLaying.h"
+#include "RailwayTrackProperties.h"
+#include "RailwayTrackSettings.h"
+#include "Serialization/ObjectReader.h"
+#include "Serialization/ObjectWriter.h"
+
+namespace RailwayTrackTest
+{
+/** Known values for a test; the values of the user come back afterwards. */
+struct FSettings
+{
+	TArray<uint8> Before;
+	URailwayTrackSettings& S = URailwayTrackSettings::Get();
+	FSettings()
+	{
+		Values(true);
+		for (TFieldIterator<FProperty> It(S.GetClass(), EFieldIterationFlags::None); It; ++It) It->ClearValue_InContainer(&S);
+		S.Geometry = ERailwayLayGeometry::Straight;
+		S.Side = ERailwayLaySide::Mouse;
+		S.RadiusMode = ERailwayLayRadius::Fixed;
+		S.LengthMode = ERailwayLayLength::Mouse;
+		S.HeightMode = ERailwayLayHeight::Gradient;
+		S.ParallelSide = ERailwayParallelSide::Right;
+		S.Connect = ERailwayConnectMode::Auto;
+		S.SelectUnit = ERailwaySelectUnit::Segment;
+		S.RadiusMeters = 300;
+		S.LengthMeters = 50;
+		S.ArcAngleDegrees = 30;
+		S.TransitionMeters = 30;
+		S.StartDirectionDegrees = 90;
+		S.VerticalRadiusMeters = 1000;
+		S.GaugeMillimeters = 1000;
+		S.ParallelCount = 1;
+		S.ParallelSpacingMeters = 4;
+		S.bSnapEndpoint = S.bSnapDirection = S.bSnapGradient = S.bAutoTransitions = S.bGaugeFromRoute = true;
+		S.SnapDistanceMeters = 3;
+		S.GridMeters = S.RadiusStep = 5;
+		S.GradientStep = 1;
+		S.ElevationStep = 0.1;
+	}
+	~FSettings()
+	{
+		Values(false);
+		S.Changed();
+	}
+	void Values(bool bRead)
+	{
+		if (bRead)
+		{
+			FObjectWriter Writer(Before);
+			S.GetClass()->SerializeTaggedProperties(Writer, reinterpret_cast<uint8*>(&S), nullptr, nullptr);
+		}
+		else
+		{
+			FObjectReader Reader(Before);
+			S.GetClass()->SerializeTaggedProperties(Reader, reinterpret_cast<uint8*>(&S), S.GetClass(), nullptr);
+		}
+	}
+};
+
+inline URailwayTrackEditing& Editing() { return *URailwayTrackEditing::Get(); }
+inline int32 UndoSteps() { return GEditor->Trans->GetQueueLength() - CastChecked<UTransBuffer>(GEditor->Trans)->GetUndoCount(); }
+
+/** Content of all geometry assets of the route, for comparing before and after. */
+inline FString Dump()
+{
+	FString Text;
+	for (const auto& Asset : Editing().Assets())
+		for (const FName Name : {FName("Tracks"), FName("Connections")})
+			if (const auto* P = Asset->GetClass()->FindPropertyByName(Name)) P->ExportText_InContainer(0, Text, Asset.Get(), Asset.Get(), Asset.Get(), PPF_None);
+	return Text;
+}
+
+/** Lays like a user: aim, then click. */
+struct FHand
+{
+	FAutomationTestBase& Test;
+	FRailwayTrackLaying Lay{Editing()};
+	bool Click(double X, double Y, bool bExpected = true)
+	{
+		FText Error;
+		Lay.SetTarget(FVector2D(X, Y));
+		const bool bDone = Lay.Click(Error);
+		Test.TestEqual(FString::Printf(TEXT("Click at %.1f, %.1f %s"), X, Y, *Error.ToString()), bDone, bExpected);
+		Test.TestTrue(TEXT("A refusal has a reason"), bDone || !Error.IsEmpty());
+		return bDone;
+	}
+	bool Says(ERailwayIssueSeverity Severity, const TCHAR* Part) const
+	{
+		return Lay.Preview().Messages.ContainsByPredicate([&](const auto& M) { return M.Severity == Severity && M.Text.ToString().Contains(Part); });
+	}
+};
+}
+#endif

@@ -14,6 +14,7 @@
 #include "RailwayEditorSettings.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayRouteWizard.h"
+#include "RenderUnreal/RailwayTrackActor.h"
 #include "ScopedTransaction.h"
 #include "TimerManager.h"
 #include "UObject/StrongObjectPtr.h"
@@ -200,9 +201,15 @@ void URailwayEditorSubsystem::Select(const TArray<FRailwaySelectionItem>& Items)
 	TArray<FRailwaySelectionItem> Known;
 	if (Current)
 	{
-		const TArray<FRailwaySelectionItem> All = RailwayRouteOutline::Items(Parts);
+		// A route may have thousands of segments, and all of them may be selected.
+		const TSet<FRailwaySelectionItem> All(RailwayRouteOutline::Items(Parts));
+		TSet<FRailwaySelectionItem> Taken;
 		for (const auto& Item : Items)
-			if (All.Contains(Item)) Known.AddUnique(Item);
+		{
+			bool bTwice = false;
+			Taken.Add(Item, &bTwice);
+			if (!bTwice && All.Contains(Item)) Known.Add(Item);
+		}
 	}
 	if (Known == Selected) return;
 	Selected = MoveTemp(Known);
@@ -319,7 +326,7 @@ void URailwayEditorSubsystem::OnMapChange(uint32 Flags)
 
 void URailwayEditorSubsystem::OnActor(AActor* Actor)
 {
-	if (Actor && (Actor->IsA<ARailwayRouteAnchor>() || Actor->IsA<ALandscape>())) RefreshSoon();
+	if (Actor && (Actor->IsA<ARailwayRouteAnchor>() || Actor->IsA<ALandscape>() || Actor->IsA<ARailwayTrackActor>())) RefreshSoon();
 }
 
 void URailwayEditorSubsystem::OnLevel(ULevel*, UWorld* World)

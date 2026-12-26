@@ -311,7 +311,7 @@ struct FWindowRun
 	{
 		SRailwayRouteWizard::CloseNow();
 		const auto Tabs = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager();
-		for (const FName Id : {RailwayWorkspace::OutlinerTab, RailwayWorkspace::PropertiesTab, RailwayWorkspace::HeightProfileTab, RailwayWorkspace::ValidationTab})
+		for (const FName Id : {RailwayWorkspace::OutlinerTab, RailwayWorkspace::PropertiesTab, RailwayWorkspace::HeightProfileTab, RailwayWorkspace::ValidationTab, RailwayWorkspace::PlacementTab, RailwayWorkspace::SnappingTab})
 			if (const auto Tab = Tabs->FindExistingLiveTab(Id)) Tab->RequestCloseTab();
 		GLevelEditorModeTools().ActivateMode(FBuiltinEditorModes::EM_Default);
 	}

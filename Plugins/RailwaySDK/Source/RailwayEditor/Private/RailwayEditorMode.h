@@ -32,12 +32,15 @@ public:
 	/** A viewport tool starts with the next tick of the viewport. */
 	void Run(FName ToolId);
 	bool IsRunning(FName ToolId) const;
+	/** Ends the running tool. Not from inside of its own input. */
+	void StopTool() { CancelTool(); }
 
 private:
 	void SyncTools();
 	void CancelTool();
 	void StopToolIfBlocked();
-	TOptional<FVector> SelectedPlace() const;
+	TOptional<FBox> SelectedPlace() const;
+	void DrawSelection(class IToolsContextRenderAPI* API);
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> Registered;
 };

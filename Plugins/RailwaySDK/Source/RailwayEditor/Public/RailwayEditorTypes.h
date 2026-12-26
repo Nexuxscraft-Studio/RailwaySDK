@@ -28,6 +28,7 @@ struct FRailwaySelectionItem
 	FName Kind;
 	FString Id;
 	bool operator==(const FRailwaySelectionItem&) const = default;
+	friend uint32 GetTypeHash(const FRailwaySelectionItem& Item) { return HashCombine(GetTypeHash(Item.Kind), GetTypeHash(Item.Id)); }
 };
 
 namespace RailwaySelection
@@ -40,6 +41,9 @@ namespace RailwaySelection
 	inline const FName Source = TEXT("Source");
 	inline const FName Corridor = TEXT("Corridor");
 	inline const FName Tracks = TEXT("Tracks");
+	inline const FName Track = TEXT("Track"); // Id: persistent ID of the track
+	inline const FName Section = TEXT("Section"); // Id: GUID
+	inline const FName Segment = TEXT("Segment"); // Id: GUID of the element
 }
 
 /** The open route as found in its assets and in the current level. Assets may be deleted at any time. */
