@@ -7,7 +7,9 @@
 #include "GeoDataSettings.h"
 #include "GeoLandscapeGenerator.h"
 #include "GeoLandscapeWriter.h"
+#include "GeoTerrainBuild.h"
 #include "GeoTerrainCorridor.h"
+#include "GeodataImport.h"
 #include "GeoTiffReader.h"
 #include "GeoUnreal/RailwayGeoSubsystem.h"
 #include "GeoUnreal/RailwayGeoTerrainBlockComponent.h"
@@ -1040,6 +1042,17 @@ bool FRailwayCorridorRegenerationTest::RunTest(const FString&)
 	TestTrue(TEXT("Tile stays out of date"), M.Tiles[1].Generation == ERailwayTileGeneration::OutOfDate);
 	Run(TEXT("Kept again"));
 	TestTrue(TEXT("Still reported, nothing regenerated"), Stats.TilesGenerated == 0 && Report.Contains(TEXT("keeps 2 Landscape block(s)")));
+
+	{ // The editor names them and does not offer an endless correction of the file.
+		const auto* Route = F->Anchor->Route.LoadSynchronous();
+		FText Why;
+		TestTrue(TEXT("Same settings in the route: ") + Why.ToString(), FRailwayGeodataImport::AlignTerrain(*Route, Why));
+		auto S = FRailwayTerrainBuild::SettingsFor(*Route, World());
+		S.AcceptedGaps = FRailwayTerrainBuild::GapKey(M, S.Gaps);
+		const auto Plan = FRailwayTerrainBuild::Check(*Route, World(), S);
+		TestTrue(TEXT("Kept Landscapes are named"), Plan.Has(TEXT("Terrain.Kept")) && !Plan.bRefresh && !Plan.Has(TEXT("Terrain.UpToDate")) && Plan.TilesToGenerate() == 0);
+		for (const auto& Issue : Plan.Issues) AddInfo(Issue.Code.ToString() + TEXT(": ") + Issue.What.ToString());
+	}
 
 	// Another cell size in the same CRS: deviation is reported, the first file still wins.
 	SetFiles({TEXT("a.tif"), TEXT("b.tif")});

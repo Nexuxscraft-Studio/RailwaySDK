@@ -604,8 +604,8 @@ bool FRailwayRouteCreation::GenerateTerrain(bool& bMore, FText& Error)
 			Error = LOCTEXT("RouteGone", "The route asset could not be loaded.");
 			return false;
 		}
-		if (!BeginWork(Error)) return false;
-		Journal.bWorking = false; // nothing is written before the next call
+		NoteCrash();
+		if (!Write(Error)) return false;
 		TSet<FString> Own; // streaming proxies of a save that was interrupted
 		for (const auto& Orphan : FRailwayLandscapeGenerator::FindOrphans(EditorWorld()))
 			if (Journal.Files.ContainsByPredicate([File = RelativeFile(Orphan.Value, false)](const auto& Noted) { return Noted.File == File && Noted.bUnverified; })) Own.Add(Orphan.Value);
@@ -623,12 +623,18 @@ bool FRailwayRouteCreation::GenerateTerrain(bool& bMore, FText& Error)
 	return Build->Succeeded();
 }
 
-bool FRailwayRouteCreation::BeginWork(FText& Error)
+void FRailwayRouteCreation::NoteCrash()
 {
 	if (Journal.bWorking)
 		for (const auto& File : UnnotedActors()) Journal.Files.Add({File.Key, HashOf(File.Key), true, Next() == ERailwayCreationStep::Terrain});
 	// The run changes the manifest. A change that is not known yet comes from a crashed run or from the user.
 	if (auto* Note = Journal.Files.FindByPredicate([File = ManifestFile()](const auto& Entry) { return Entry.File == File; }); Note && Next() == ERailwayCreationStep::Terrain && Note->Hash != HashOf(Note->File)) Note->bUnverified = true;
+	Journal.bWorking = false;
+}
+
+bool FRailwayRouteCreation::BeginWork(FText& Error)
+{
+	NoteCrash();
 	Journal.bWorking = true;
 	if (Write(Error)) return true;
 	Journal.bWorking = false;
@@ -645,6 +651,9 @@ bool FRailwayRouteCreation::NoteTerrain(FText& Error)
 	}
 	if (auto* Note = Journal.Files.FindByPredicate([File = ManifestFile()](const auto& Entry) { return Entry.File == File; }))
 		Note->Hash = HashOf(Note->File);
+	// A failed tile whose files could not be removed either
+	if (Build->IsFinished() && !Build->Succeeded())
+		for (const auto& File : UnnotedActors()) Journal.Files.Add({File.Key, HashOf(File.Key), true, true});
 	// Landscapes of a crashed run are written again by this one. They stay marked for the user.
 	for (auto& Note : Journal.Files)
 		if (Note.bTerrain && Note.bUnverified && FileThere(Note.File)) Note.Hash = HashOf(Note.File);

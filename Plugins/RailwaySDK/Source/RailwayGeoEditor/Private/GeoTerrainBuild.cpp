@@ -314,12 +314,24 @@ FRailwayTerrainPlan FRailwayTerrainBuild::Check(const URailwayRouteDefinition& R
 	P.Proxies = P.Landscapes * FMath::Square(FMath::DivideAndRoundUp(S.ComponentsPerBlock, FMath::Max(1, S.WorldPartitionGridSize)));
 	P.DiskNeeded = New * DiskPerTile;
 	P.MemoryNeeded = Tiles ? MemoryPerTile + Tiles * MemoryKeptPerTile : 0;
-	P.bRefresh = Cost.TilesToGenerate == 0 && M.Tiles.ContainsByPredicate([](const auto& T)
+	// Landscapes that belong to no planned block: older heights without data, or two on top of each other after a crash
+	TArray<FString> Older, Twice;
+	if (Cost.TilesToGenerate == 0)
 	{
-		return T.Coverage != ERailwayTileCoverage::Missing && T.Generation != ERailwayTileGeneration::Generated && T.Generation != ERailwayTileGeneration::Skipped;
-	});
+		const auto Present = FRailwayLandscapeGenerator::FindBlocks(World, Route.DefinitionId);
+		for (const auto& T : M.Tiles)
+		{
+			const bool bFull = T.Coverage == ERailwayTileCoverage::Full;
+			const FBox2D Area = FBox2D(T.MinRouteMeters, T.MaxRouteMeters).ExpandBy(-.5 * T.CellSizeMeters);
+			const int32 Count = int32(Algo::CountIf(Present, [&Area](const ALandscape* L) { return Area.Intersect(FRailwayLandscapeGenerator::BlockRouteBox(*L)); }));
+			if (T.Generation == ERailwayTileGeneration::OutOfDate && Count > T.Blocks.Num() && (!bFull || T.Blocks.Num() == PerTile)) (bFull ? Twice : Older).Add(T.TileId);
+			else P.bRefresh |= T.Coverage != ERailwayTileCoverage::Missing && T.Generation != ERailwayTileGeneration::Generated && T.Generation != ERailwayTileGeneration::Skipped;
+		}
+	}
+	if (!Older.IsEmpty()) Add(Info, TEXT("Terrain.Kept"), NAME_None, FText::Format(LOCTEXT("KeptWhat", "{0} {0}|plural(one=tile keeps,other=tiles keep) Landscapes with older heights, because the elevation data are missing or incomplete now: {1}."), Older.Num(), FText::FromString(FString::Join(Older, TEXT(", ")))), LOCTEXT("KeptFix", "Add the elevation data again, or delete these Landscapes yourself."));
+	if (!Twice.IsEmpty()) Add(Warning, TEXT("Terrain.Twice"), NAME_None, FText::Format(LOCTEXT("TwiceWhat", "{0} {0}|plural(one=tile has,other=tiles have) more Landscapes than needed. They lie on top of each other: {1}."), Twice.Num(), FText::FromString(FString::Join(Twice, TEXT(", ")))), LOCTEXT("TwiceFix", "This can remain after an interrupted replacement. Compare the Landscapes in the Outliner and delete the older ones yourself."));
 	if (P.bRefresh) Add(Info, TEXT("Terrain.Refresh"), NAME_None, LOCTEXT("RefreshWhat", "All Landscapes have the present heights, but the corridor file does not know it yet."), LOCTEXT("RefreshFix", "Generate corrects the file. No Landscape is changed."));
-	else if (!P.HasErrors() && Cost.TilesToGenerate == 0) Add(Info, TEXT("Terrain.UpToDate"), NAME_None, LOCTEXT("UpToDate", "The terrain is up to date. Nothing has to be generated."), {});
+	else if (!P.HasErrors() && Cost.TilesToGenerate == 0 && Older.IsEmpty() && Twice.IsEmpty()) Add(Info, TEXT("Terrain.UpToDate"), NAME_None, LOCTEXT("UpToDate", "The terrain is up to date. Nothing has to be generated."), {});
 	if (!Cost.UpdatedTiles.IsEmpty())
 		Add(Info, TEXT("Terrain.Update"), NAME_None, FText::Format(LOCTEXT("UpdateWhat", "{0} existing {0}|plural(one=tile is,other=tiles are) generated again: {1}. Finished tiles without changes are not touched."), Cost.UpdatedTiles.Num(), FText::FromString(FString::Join(Cost.UpdatedTiles, TEXT(", ")))),
 			LOCTEXT("UpdateFix", "Your own height layers and painted layers stay. The earlier heights of these tiles cannot be restored by a rollback."));

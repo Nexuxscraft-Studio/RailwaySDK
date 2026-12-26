@@ -99,9 +99,12 @@ static URailwayGeoTerrainBlockComponent* Record(const ALandscape* Landscape)
 
 /** Region adapters created by LoadBlocks, one per block and world. */
 /** Emptied packages of replaced blocks; World Partition keeps them until they are saved, i.e. deleted on disk. */
-static TArray<TWeakObjectPtr<UPackage>>& DeletedPackages()
+static TArray<TWeakObjectPtr<UPackage>>& DeletedPackages(UWorld* World)
 {
 	static TArray<TWeakObjectPtr<UPackage>> Packages;
+	static TWeakObjectPtr<UWorld> Owner;
+	if (Owner != World) Packages.Reset(); // discarded with the level: the old files stay valid
+	Owner = World;
 	return Packages;
 }
 
@@ -484,7 +487,7 @@ bool FRailwayLandscapeGenerator::SaveBlocks(UWorld* World, const TArray<ALandsca
 		return false;
 	}
 	// Replaced blocks leave the disk only now, when their successors are stored.
-	auto& Deleted = RailwayLandscape::DeletedPackages();
+	auto& Deleted = RailwayLandscape::DeletedPackages(World);
 	TArray<UPackage*> Remove;
 	TArray<FString> RemoveNames;
 	for (const auto& Weak : Deleted)
@@ -1106,12 +1109,12 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 		{
 			ALandscape* L = Weak.Get();
 			if (!L) continue;
-			if (L->IsPackageExternal()) DeletedPackages().AddUnique(L->GetPackage());
+			if (L->IsPackageExternal()) DeletedPackages(World).AddUnique(L->GetPackage());
 			if (const ULandscapeInfo* Info = L->GetLandscapeInfo())
 			{
 				Info->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
 				{
-					if (Proxy && Proxy->IsPackageExternal()) DeletedPackages().AddUnique(Proxy->GetPackage());
+					if (Proxy && Proxy->IsPackageExternal()) DeletedPackages(World).AddUnique(Proxy->GetPackage());
 					return true;
 				});
 			}
@@ -1131,7 +1134,7 @@ bool FRailwayLandscapeGenerator::Generate(const FRailwayLandscapeRequest& Q, UWo
 		if (!NotDeleted.IsEmpty())
 		{
 			Report += TEXT("Partial: the new blocks were generated, but these old blocks could not be deleted and overlap them: ")
-				+ FString::Join(NotDeleted, TEXT(", ")) + TEXT(". Delete them manually before saving.\n");
+				+ FString::Join(NotDeleted, TEXT(", ")) + TEXT(". Delete them manually, then save.\n");
 			return false;
 		}
 	}

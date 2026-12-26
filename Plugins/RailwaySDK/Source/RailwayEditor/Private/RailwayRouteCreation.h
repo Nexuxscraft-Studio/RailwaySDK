@@ -119,6 +119,7 @@ private:
 	TMap<FString, FString> UnnotedActors() const;
 	/** Before a unit of work that writes files of the level; notes what a crash has left. */
 	bool BeginWork(FText& Error);
+	void NoteCrash();
 	FString ManifestFile() const;
 	/** Files that belong to this creation now: noted ones and those of a step that was interrupted. */
 	TArray<FString> AssetFiles() const;

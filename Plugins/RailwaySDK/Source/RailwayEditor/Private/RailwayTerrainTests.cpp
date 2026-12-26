@@ -319,6 +319,27 @@ bool FRailwayTerrainInterruptionTest::RunTest(const FString&)
 		if (!UndoAll(*this, *Made.Creation) || !Same(*this, Name + TEXT("Undo"), Before, Content())) return false;
 	}
 
+	{ // A refused start is no crash.
+		FMade Made;
+		Made.Draft.bTerrain = true;
+		if (!TestTrue(TEXT("Start ") + Made.Error.ToString(), Made.Start(*this, Data, false))) return false;
+		while (Made.Creation->Next() != ERailwayCreationStep::Terrain)
+			if (!TestTrue(TEXT("Runs ") + Made.Error.ToString(), Made.Creation->Run(Made.Error))) return false;
+		FRailwayTerrainBuild::Fault = [](FName Stage, int32) { return Stage == TEXT("Disk"); };
+		TestTrue(TEXT("Terrain is refused"), !RunAll(*Made.Creation, Made.Error) && Blocks(Made).IsEmpty());
+		FRailwayTerrainBuild::Fault = nullptr;
+		const FGuid Id = Made.Draft.Id;
+		for (const bool bStarted : {false, true})
+		{
+			Made.Creation.Reset();
+			Made.Creation = FRailwayRouteCreation::Resume(Id, Made.Error);
+			if (!TestTrue(TEXT("Resume ") + Made.Error.ToString(), Made.Creation.IsValid())) return false;
+			TestFalse(bStarted ? TEXT("Stop before the first tile is no crash") : TEXT("Refusal is no crash"), Made.Creation->State().bWorking);
+			if (!bStarted) TestTrue(TEXT("Prepares the run"), Made.Creation->Run(Made.Error) && Blocks(Made).IsEmpty());
+		}
+		if (!UndoAll(*this, *Made.Creation) || !Same(*this, TEXT("Undo after a refusal"), Before, Content())) return false;
+	}
+
 	// Work of the user between Stop and Undo, and a crash while a tile was saved.
 	FMade Made;
 	Made.Draft.bTerrain = true;
@@ -532,6 +553,7 @@ bool FRailwayTerrainLaterTest::RunTest(const FString&)
 		TestTrue(TEXT("The user saves"), UEditorLoadingAndSavingUtils::SavePackages(RailwayWizard::UnsavedLevelPackages(), true) && RailwayWizard::UnsavedLevelPackages().IsEmpty());
 		if (!Made.Reload(*this)) return false;
 		if (ALandscape* L = At(); TestNotNull(TEXT("Replaced block after opening again"), L)) TestTrue(TEXT("The layer is in the saved file"), Raised(L));
+		TestTrue(TEXT("The old Landscapes are gone"), Blocks(Made).Num() == 4 && ProxyCount() == 64);
 	}
 	TestTrue(TEXT("Confirmed"), !Check().HasErrors() && Check().Has(TEXT("Terrain.Replacing")));
 	auto Replace = FRailwayTerrainBuild::Start(*Route, World(), S, Error);
