@@ -8,7 +8,21 @@ Implemented in 006.2 (headers in `RailwayEditor/Public` are authoritative): §1 
 - `CanRun` gets a pointer that is null while no route is open. Without `CanRun` a tool needs a route that can be edited.
 - Selection items are a kind and a stable ID. The task queue follows with the first long task (006.5); the wizard runs one short step per frame.
 - `Station` of an issue follows with the tracks (006.7).
-- The engine starts a viewport tool with the next viewport tick, and it ends tools with **Accept**, not Cancel, when the level is saved or the game starts. The track tools of 006.7 must handle an unfinished input there.
+- The engine starts a viewport tool with the next viewport tick, and it ends tools with **Accept**, not Cancel, when the level is saved or the game starts. The track tools drop an unfinished input there, and the mode no longer ends tools when a level is saved.
+
+Implemented in 006.7 (headers are authoritative). It replaces the sketch of the edit operations in §3 where they differ; values, split, join and reverse follow in 006.8:
+
+| Interface | Content |
+|---|---|
+| `RailwayTrack/TrackUnreal/RailwayTrackGeometryDefinition.h` | asset with tracks, sections, connections; 18th primary asset type, schema 1 |
+| `RailwayTrackConversion.h` | `FromDesc`, the reverse of `ToDesc` |
+| `RailwayRendering/RenderUnreal/RailwayTrackActor.h` | shows one track of an asset, in the editor and in the game |
+| `RailwayRendering/RailwayVisualCompiler.h` | `FitsTrackVisual`: does a construction fit a gauge |
+| `RailwayTrack/TrackCore/TrackAlignmentBuilder.h` | `EvaluateElementEnd`: end pose of one element |
+| `RailwayEditor/EditCore/TrackPlacement.h` | engine-free: `MakePlan`, `MakeProfile`, `MakeCant`, `MakeParallel`, `ToDesc`, `Append`, `Extract`, `Compare` |
+| `RailwayEditor/RailwayTrackEditing.h` | editor subsystem: tracks of the open route, search, `Commit`, `Connect`, `Delete`, `CreateSection`, `SetName`, `SetVisual`, `Validate` |
+
+No existing public function was removed or changed.
 
 ## 1. Results
 
@@ -69,7 +83,7 @@ std::vector<FConnection> Connect(const FEndPose& A, const FEndPose& B, const FCo
 
 - `Built` is set only when `FTrackAlignmentBuilder::Build` (**exists**) reports no error.
 - `FStationMap` lists old and new station intervals with segment and direction, so that later markers can be moved (risk K-05 of RailwayTrack).
-- `RailwayTrackConversion.h` has `ToDesc` (**exists**); the reverse `FromDesc` is missing and is added in 006.7.
+- `RailwayTrackConversion.h` has `ToDesc` (**exists**); the reverse `FromDesc` exists since 006.7.
 - Element IDs stay when an element only changes its values. An element split keeps the ID on the first part and creates a new ID for the second. A track split keeps the segment ID on the first track; Join keeps the ID of the first track and reports the other as removed. Element IDs are unique in the whole route: copying an asset or joining a copy creates new ones, because the builder only checks one alignment.
 
 ## 4. Tools

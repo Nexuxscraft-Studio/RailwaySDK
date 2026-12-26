@@ -1,6 +1,6 @@
 # RailwayEditor — track editing mathematics
 
-Status: proposal, checked with [track_editing_reference.py](Reference/track_editing_reference.py). Element formulas, signs and frames are those of [RailwayTrack MATHEMATICS](../RailwayTrack/MATHEMATICS.md) and are not repeated: X forward, Y right, heading and curvature positive to the right.
+Status: proposal; §2, §3 and §7 are built in 006.7 as described in [TRACK_PLACEMENT_MATHEMATICS](TRACK_PLACEMENT_MATHEMATICS.md). Checked with [track_editing_reference.py](Reference/track_editing_reference.py). Element formulas, signs and frames are those of [RailwayTrack MATHEMATICS](../RailwayTrack/MATHEMATICS.md) and are not repeated: X forward, Y right, heading and curvature positive to the right.
 
 ## 1. Split
 
@@ -31,7 +31,7 @@ If `V` lies behind an end, the reason is "tangents meet behind an end", not the 
 
 Two equal opposite curves with transitions. The lateral offset grows with the arc length, so the arc is found by bisection in the frame of `A`. The remaining length along the track becomes a straight. Refusals: transitions alone exceed the offset; offset too large for a turn below 90 degrees; not enough length. Checked with the full end pose and a rotated start: 6e-14 m.
 
-General position (different heading, no space for one curve): two curves with one free parameter. Solved in 006.7 by a bracketed search over the radius with the same checks; no result is accepted on iteration count alone.
+General position (different heading, no space for one curve): two curves with one free parameter. Not built in 006.7. Planned: a bracketed search over the radius with the same checks; no result is accepted on iteration count alone.
 
 ## 4. Ambiguity
 
@@ -62,7 +62,7 @@ The first and last point must always be at 0 and at the total length, otherwise 
 
 **Join** needs equal gauge, reference width, pivot and cant at the joint, and equal height. Equal grade: the point at the joint is removed, and two parabolas made by a split become one again. A point with curve length 0 is never kept there: rounding gives a tiny grade break, which the exact limit 0 refuses. Different grade: the user must enter a vertical curve. In the plan, the second track gets a derived start, so it moves by the remaining gap. The largest movement along the track (gap + kink x length) is shown and must stay below 1e-5 m, otherwise the join is refused.
 
-**Reverse**, length `L`: order of elements reversed; `k0' = -k1`, `k1' = -k0`; start = old end pose with heading + 180 degrees; stations `L - s`; heights and vertical curve lengths stay; cant `h' = -h`, because left and right change; the ramp flag of an interval moves to its new first point. The low-rail pivot is not affected (it uses the amount of cant). Negative zero is stored as zero. The plan part was checked (6e-14 m, twice reversed = original); cant and profile need C++ tests against RailwayTrack in 006.7.
+**Reverse**, length `L`: order of elements reversed; `k0' = -k1`, `k1' = -k0`; start = old end pose with heading + 180 degrees; stations `L - s`; heights and vertical curve lengths stay; cant `h' = -h`, because left and right change; the ramp flag of an interval moves to its new first point. The low-rail pivot is not affected (it uses the amount of cant). Negative zero is stored as zero. The plan part was checked (6e-14 m, twice reversed = original); cant and profile need C++ tests against RailwayTrack when it is built (006.8).
 
 ## 7. Vertical curve
 

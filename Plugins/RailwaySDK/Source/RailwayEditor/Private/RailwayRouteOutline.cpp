@@ -10,6 +10,7 @@
 #include "Misc/PackageName.h"
 #include "RailwayDefinitions.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayTrackEditing.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
 
@@ -45,6 +46,72 @@ URailwayGeoSourceDefinition* FindSource(FName DefinitionId)
 	TArray<FAssetData> Assets;
 	IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
 	return Assets.IsEmpty() ? nullptr : Cast<URailwayGeoSourceDefinition>(Assets[0].GetAsset());
+}
+}
+
+namespace
+{
+FText MetresText(double Value) { return FText::FromString(FString::Printf(TEXT("%.2f m"), Value)); }
+
+FText SegmentName(const FRailwayHorizontalElementData& E, int32 Index)
+{
+	const double K = FMath::Max(FMath::Abs(E.StartCurvaturePerMeter), FMath::Abs(E.EndCurvaturePerMeter));
+	const double Side = FMath::Abs(E.StartCurvaturePerMeter) > FMath::Abs(E.EndCurvaturePerMeter) ? E.StartCurvaturePerMeter : E.EndCurvaturePerMeter;
+	const FText Word = Side < 0 ? LOCTEXT("LeftWord", "left") : LOCTEXT("RightWord", "right");
+	const FText Radius = FText::FromString(K > 0 ? FString::Printf(TEXT("%.1f m"), 1 / K) : FString());
+	const FText Number = FText::AsNumber(Index + 1, &FNumberFormattingOptions::DefaultNoGrouping());
+	return E.Type == ERailwayHorizontalElementType::Straight ? FText::Format(LOCTEXT("StraightRow", "{0} Straight"), Number)
+		: E.Type == ERailwayHorizontalElementType::Arc ? FText::Format(LOCTEXT("CurveRow", "{0} Curve R {1} {2}"), Number, Radius, Word)
+		: FText::Format(LOCTEXT("TransitionRow", "{0} Transition to R {1} {2}"), Number, Radius, Word);
+}
+
+void AddTracks(FRailwayOutlineNode& Root)
+{
+	auto* Editing = URailwayTrackEditing::Get();
+	double Total = 0;
+	int32 Count = 0;
+	bool bUnsaved = false;
+	if (Editing)
+	{
+		for (const auto& View : Editing->Tracks())
+		{
+			Total += View.Track ? View.Track->GetHorizontalLength() : 0;
+			++Count;
+		}
+		for (const auto& Asset : Editing->Assets()) bUnsaved |= Asset.IsValid() && Asset->GetPackage()->IsDirty() && Asset->GetPackage() != GetTransientPackage();
+	}
+	FText Status = !Count ? LOCTEXT("NoTracks", "no track yet") : FText::Format(LOCTEXT("TracksStatus", "{0} {0}|plural(one=track,other=tracks), {1}"), Count, MetresText(Total));
+	if (bUnsaved) Status = FText::Format(LOCTEXT("TracksUnsaved", "{0}, not saved"), Status);
+	const auto Tracks = Add(Root, RailwaySelection::Tracks, TEXT("Tracks"), LOCTEXT("TracksRow", "Tracks"), Status, TEXT("Icons.Layout"));
+	if (!Editing) return;
+	for (const auto& View : Editing->Tracks())
+	{
+		const auto* Stored = View.Stored();
+		if (!Stored) continue;
+		const int32 Elements = Stored->Data.HorizontalElements.Num();
+		const auto Track = Add(*Tracks, RailwaySelection::Track, View.Id.ToString(), Stored->DisplayName,
+			View.Track ? FText::Format(LOCTEXT("TrackStatus", "{0} {0}|plural(one=segment,other=segments), {1}"), Elements, MetresText(View.Track->GetHorizontalLength()))
+				: FText::Format(LOCTEXT("TrackBroken", "not valid: {0}"), FText::FromString(View.Error)), TEXT("Icons.Layout"), View.Asset.Get());
+		Track->bStartCollapsed = true;
+		const auto Segment = [&](FRailwayOutlineNode& Parent, int32 I)
+		{
+			const auto& E = Stored->Data.HorizontalElements[I];
+			Add(Parent, RailwaySelection::Segment, E.ElementId.ToString(), SegmentName(E, I), MetresText(E.LengthMeters), TEXT("Icons.Edit"));
+		};
+		int32 Next = 0;
+		for (const auto& Section : Stored->Sections) // in the order of the track
+		{
+			const int32 First = Stored->FindElement(Section.FirstElement), Last = Stored->FindElement(Section.LastElement);
+			if (First < Next || Last < First) continue; // reported by the validation
+			for (; Next < First; ++Next) Segment(*Track, Next);
+			double Length = 0;
+			for (int32 I = First; I <= Last; ++I) Length += Stored->Data.HorizontalElements[I].LengthMeters;
+			const auto Node = Add(*Track, RailwaySelection::Section, Section.SectionId.ToString(), Section.DisplayName,
+				FText::Format(LOCTEXT("SectionStatus", "section, {0} {0}|plural(one=segment,other=segments), {1}"), Last - First + 1, MetresText(Length)), TEXT("Icons.FolderClosed"));
+			for (; Next <= Last; ++Next) Segment(*Node, Next);
+		}
+		for (; Next < Elements; ++Next) Segment(*Track, Next);
+	}
 }
 }
 
@@ -108,7 +175,7 @@ FRailwayOutlineNodePtr RailwayRouteOutline::Build(const FRailwayRouteContext& Co
 				TEXT("Icons.Import"), Source);
 		}
 	}
-	Add(*Root, RailwaySelection::Tracks, TEXT("Tracks"), LOCTEXT("TracksRow", "Tracks"), LOCTEXT("NoTracks", "no track yet"), TEXT("Icons.Layout"));
+	AddTracks(*Root);
 	return Root;
 }
 
@@ -120,12 +187,29 @@ FRailwayOutlineNodePtr RailwayRouteOutline::Find(const FRailwayOutlineNodePtr& R
 	return nullptr;
 }
 
+namespace
+{
+void ForEachRow(const FRailwayOutlineNodePtr& Root, TFunctionRef<void(const FRailwayOutlineNodePtr&)> Use)
+{
+	if (!Root) return;
+	Use(Root);
+	for (const auto& Child : Root->Children) ForEachRow(Child, Use);
+}
+}
+
 TArray<FRailwaySelectionItem> RailwayRouteOutline::Items(const FRailwayOutlineNodePtr& Root)
 {
 	TArray<FRailwaySelectionItem> Result;
-	if (!Root) return Result;
-	Result.Add(Root->Item);
-	for (const auto& Child : Root->Children) Result.Append(Items(Child));
+	ForEachRow(Root, [&Result](const auto& Node) { Result.Add(Node->Item); });
+	return Result;
+}
+
+TArray<FRailwayOutlineNodePtr> RailwayRouteOutline::FindAll(const FRailwayOutlineNodePtr& Root, const TArray<FRailwaySelectionItem>& Wanted)
+{
+	TArray<FRailwayOutlineNodePtr> Result;
+	if (Wanted.IsEmpty()) return Result;
+	const TSet<FRailwaySelectionItem> Known(Wanted);
+	ForEachRow(Root, [&](const auto& Node) { if (Known.Contains(Node->Item)) Result.Add(Node); });
 	return Result;
 }
 

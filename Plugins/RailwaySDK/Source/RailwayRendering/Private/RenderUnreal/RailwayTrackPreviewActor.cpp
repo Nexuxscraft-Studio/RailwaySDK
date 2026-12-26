@@ -148,21 +148,13 @@ void ARailwayTrackPreviewActor::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-// Hold completed handles until compilation has transferred the resolved assets.
-// Poll on Tick so neither cancellation nor a late callback can touch a dead actor.
-bool ARailwayTrackPreviewActor::QueueVisualDependencies()
+/** Everything the visual needs, as far as it is known; call again when the loaded assets name more. */
+void AddVisualDependencies(const TSoftObjectPtr<URailwayTrackVisualDefinition>& Selected, TArray<FSoftObjectPath>& Paths)
 {
-	TArray<FSoftObjectPath> Paths;
 	auto Add = [&Paths](const auto& Ref)
 	{
 		if (!Ref.IsNull()) Paths.AddUnique(Ref.ToSoftObjectPath());
 	};
-	auto Selected = Visual;
-	if (Selected.IsNull() && Source == ERailwayPreviewSource::Inline)
-	{
-		Add(Alignment.Track);
-		if (const auto* Track = Alignment.Track.Get()) Selected = Track->VisualDefinition;
-	}
 	Add(Selected);
 	if (const auto* Definition = Selected.Get())
 	{
@@ -197,6 +189,20 @@ bool ARailwayTrackPreviewActor::QueueVisualDependencies()
 		if (auto* Bed = Definition->Trackbed.Get())
 			for (const auto& Material : Bed->Materials) Add(Material);
 	}
+}
+
+// Hold completed handles until compilation has transferred the resolved assets.
+// Poll on Tick so neither cancellation nor a late callback can touch a dead actor.
+bool ARailwayTrackPreviewActor::QueueVisualDependencies()
+{
+	TArray<FSoftObjectPath> Paths;
+	auto Selected = Visual;
+	if (Selected.IsNull() && Source == ERailwayPreviewSource::Inline)
+	{
+		if (!Alignment.Track.IsNull()) Paths.AddUnique(Alignment.Track.ToSoftObjectPath());
+		if (const auto* Track = Alignment.Track.Get()) Selected = Track->VisualDefinition;
+	}
+	AddVisualDependencies(Selected, Paths);
 	for (const auto& Path : RequestedPaths) Paths.Remove(Path);
 	if (Paths.IsEmpty()) return false;
 	auto Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);

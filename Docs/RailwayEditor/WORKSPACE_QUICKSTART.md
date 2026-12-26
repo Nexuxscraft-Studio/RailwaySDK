@@ -1,6 +1,6 @@
 # Railway-Arbeitsbereich – Kurzanleitung (Build 006.2)
 
-Der Arbeitsbereich zeigt die geöffnete Strecke, ihre Werte und ihre Probleme. Neue Strecken legt der [Assistent](WIZARD_QUICKSTART.md) an. Luftbild und Gleisbau folgen in späteren Builds.
+Der Arbeitsbereich zeigt die geöffnete Strecke, ihre Werte und ihre Probleme. Neue Strecken legt der [Assistent](WIZARD_QUICKSTART.md) an. Gleise: [Kurzanleitung](TRACK_PLACEMENT_QUICKSTART.md). Das Luftbild folgt in einem späteren Build.
 
 ![Arbeitsbereich mit synthetischer Teststrecke](Build006_02/workspace.png)
 
@@ -28,7 +28,8 @@ Danach die Strecke speichern. Strg+Z nimmt die Zuordnung zurück.
 |---|---|
 | Route Outliner | Teile der Strecke mit Suche. Doppelklick zeigt die Strecke im Viewport |
 | Route Properties | Werte des ausgewählten Teils. Nach dem Öffnen ist die Strecke selbst ausgewählt. Änderungen sind mit Strg+Z rückgängig zu machen und müssen gespeichert werden |
-| Height Profile | noch leer, kommt mit den Gleisen |
+| Track Placement, Track Snapping | Werte für den Gleisbau |
+| Height Profile | noch leer, kommt mit Build 006.8 |
 | Route Validation | Probleme mit Ursache und nächstem Schritt. **Go to** zeigt die Stelle |
 
 Die Fenster lassen sich frei verschieben. **Show Panels** holt geschlossene zurück.

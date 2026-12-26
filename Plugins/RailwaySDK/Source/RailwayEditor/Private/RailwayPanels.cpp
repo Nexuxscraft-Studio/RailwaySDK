@@ -6,6 +6,8 @@
 #include "RailwayDefinitions.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayRouteOutline.h"
+#include "RailwayTrackPanels.h"
+#include "RailwayTrackProperties.h"
 #include "RailwayWorkspace.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -78,14 +80,29 @@ public:
 				.OnGetChildren_Lambda([](FRailwayOutlineNodePtr Node, TArray<FRailwayOutlineNodePtr>& Out) { Out = Node->Children; })
 				.OnGenerateRow(this, &SRouteOutliner::MakeRow)
 				.OnSelectionChanged(this, &SRouteOutliner::OnTreeSelection)
+				// Track is selected after laying it. A click on its row does not change the selection, but the user wants to see its values.
+				.OnMouseButtonClick_Lambda([](FRailwayOutlineNodePtr) { RailwayWorkspace::ShowSelected(); })
 				.OnExpansionChanged_Lambda([this](FRailwayOutlineNodePtr Node, bool bExpanded)
 				{
 					if (bUpdating) return;
-					if (bExpanded) Collapsed.Remove(Node->Item);
-					else Collapsed.AddUnique(Node->Item);
+					if (bExpanded != Node->bStartCollapsed) Changed.Remove(Node->Item);
+					else Changed.Add(Node->Item);
 				})
-				.OnMouseButtonDoubleClick_Lambda([](FRailwayOutlineNodePtr)
+				.OnKeyDownHandler_Lambda([](const FGeometry&, const FKeyEvent& Key)
 				{
+					const auto Items = Editor().Selection().FilterByPredicate(&RailwayTrackSelection::IsTrackItem);
+					if (Key.GetKey() != EKeys::Delete || Items.IsEmpty()) return FReply::Unhandled();
+					FText Error;
+					if (!URailwayTrackEditing::Get()->Delete(Items, Error)) RailwayTrackSelection::Tell(Error);
+					return FReply::Handled();
+				})
+				.OnMouseButtonDoubleClick_Lambda([](FRailwayOutlineNodePtr Node)
+				{
+					if (const FBox Box = RailwayTrackSelection::Bounds({Node->Item}); Box.IsValid)
+					{
+						GEditor->MoveViewportCamerasToBox(Box.ExpandBy(500), true);
+						return;
+					}
 					const auto* Context = Editor().Context();
 					if (Context && Context->Anchor()) RailwayWorkspace::FocusPlace(Context->Anchor()->GetActorLocation());
 				})
@@ -115,7 +132,8 @@ private:
 
 	void Expand(const FRailwayOutlineNodePtr& Node)
 	{
-		Tree->SetItemExpansion(Node, !Search.IsEmpty() || !Collapsed.Contains(Node->Item));
+		if (Node->Children.IsEmpty()) return;
+		Tree->SetItemExpansion(Node, !Search.IsEmpty() || Node->bStartCollapsed == Changed.Contains(Node->Item));
 		for (const auto& Child : Node->Children) Expand(Child);
 	}
 
@@ -132,22 +150,41 @@ private:
 	/** Selection made elsewhere, for example by "Go to": a search must not hide it. */
 	void Reveal()
 	{
-		const auto Visible = Roots.IsEmpty() ? TArray<FRailwaySelectionItem>() : RailwayRouteOutline::Items(Roots[0]);
-		if (!Search.IsEmpty() && Editor().Selection().ContainsByPredicate([&Visible](const auto& Item) { return !Visible.Contains(Item); }))
-			SearchBox->SetText(FText::GetEmpty()); // rebuilds
+		if (!Search.IsEmpty() && Wanted().Num() < Editor().Selection().Num()) SearchBox->SetText(FText::GetEmpty()); // rebuilds
 		ShowSelection();
+		// Something selected in the viewport: open its track and bring the row into view.
+		if (const auto Rows = Wanted(); !Rows.IsEmpty() && RailwayTrackSelection::IsTrackItem(Rows[0]->Item) && !bFromTree)
+		{
+			TGuardValue Guard(bUpdating, true);
+			OpenTo(Roots[0], Rows[0]);
+			Tree->RequestScrollIntoView(Rows[0]);
+		}
+	}
+
+	TArray<FRailwayOutlineNodePtr> Wanted() const { return RailwayRouteOutline::FindAll(Roots.IsEmpty() ? nullptr : Roots[0], Editor().Selection()); }
+
+	bool OpenTo(const FRailwayOutlineNodePtr& From, const FRailwayOutlineNodePtr& Row)
+	{
+		if (From == Row) return true;
+		for (const auto& Child : From->Children)
+			if (OpenTo(Child, Row))
+			{
+				Tree->SetItemExpansion(From, true);
+				if (From->bStartCollapsed) Changed.Add(From->Item);
+				else Changed.Remove(From->Item);
+				return true;
+			}
+		return false;
 	}
 
 	void ShowSelection()
 	{
-		TArray<FRailwayOutlineNodePtr> Wanted;
-		for (const auto& Item : Editor().Selection())
-			if (const auto Node = Roots.IsEmpty() ? nullptr : RailwayRouteOutline::Find(Roots[0], Item)) Wanted.Add(Node);
-		const auto Now = Tree->GetSelectedItems();
-		if (Now.Num() == Wanted.Num() && !Now.ContainsByPredicate([&Wanted](const auto& Node) { return !Wanted.Contains(Node); })) return;
+		const auto Rows = Wanted();
+		const TSet<FRailwayOutlineNodePtr> Now(Tree->GetSelectedItems());
+		if (Now.Num() == Rows.Num() && !Rows.ContainsByPredicate([&Now](const auto& Node) { return !Now.Contains(Node); })) return;
 		TGuardValue Guard(bUpdating, true);
 		Tree->ClearSelection();
-		for (const auto& Node : Wanted) Tree->SetItemSelection(Node, true);
+		Tree->SetItemSelection(Rows, true);
 	}
 
 	void OnTreeSelection(FRailwayOutlineNodePtr, ESelectInfo::Type)
@@ -155,7 +192,9 @@ private:
 		if (bUpdating) return;
 		TArray<FRailwaySelectionItem> Items;
 		for (const auto& Node : Tree->GetSelectedItems()) Items.Add(Node->Item);
+		TGuardValue Guard(bFromTree, true);
 		Editor().Select(Items);
+		RailwayWorkspace::ShowSelected();
 		// The anchor is an actor: select it in the level as well, so that the normal gizmo works.
 		const auto* Context = Editor().Context();
 		if (Context && Context->Anchor() && Items.Num() == 1 && Items[0].Kind == RailwaySelection::Anchor && !GEditor->PlayWorld)
@@ -167,10 +206,10 @@ private:
 
 	TSharedPtr<STreeView<FRailwayOutlineNodePtr>> Tree;
 	TArray<FRailwayOutlineNodePtr> Roots;
-	TArray<FRailwaySelectionItem> Collapsed;
+	TSet<FRailwaySelectionItem> Changed; // rows that the user opened or closed
 	TSharedPtr<SSearchBox> SearchBox;
 	FString Search;
-	bool bUpdating = false;
+	bool bUpdating = false, bFromTree = false;
 };
 
 class SRouteProperties final : public SCompoundWidget
@@ -191,6 +230,7 @@ public:
 		[
 			WithRoute(SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(4)[SNew(STextBlock).Tag(TEXT("Properties.Title")).Text(this, &SRouteProperties::Title).AutoWrapText(true)]
+			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeCommands()]
 			+ SVerticalBox::Slot().FillHeight(1)[Details.ToSharedRef()])
 		];
 		Editor().OnChanged.AddSP(this, &SRouteProperties::Update);
@@ -205,14 +245,26 @@ private:
 	{
 		TArray<UObject*> Objects;
 		const auto& Selection = Editor().Selection();
-		const auto Root = Editor().Outline();
-		for (const auto& Item : Selection)
-			if (const auto Node = RailwayRouteOutline::Find(Root, Item); Node && Node->Item == Item)
+		const auto Rows = RailwayRouteOutline::FindAll(Editor().Outline(), Selection);
+		int32 Used = 0;
+		for (const auto& Node : Rows)
+		{
+			Heading = Node->Label;
+			if (!RailwayTrackSelection::IsTrackItem(Node->Item))
 			{
-				Heading = Node->Label;
 				if (UObject* Object = Node->Object.Get()) Objects.Add(Object);
+				continue;
 			}
+			// Track, section and segment show their values together, and different ones as Multiple Values.
+			if (Used == MaxItems) continue;
+			// Never the object of another item: text that is still being typed belongs to the item it was typed for.
+			if (Items.Num() == Used) Items.Emplace(NewObject<URailwayTrackProperties>());
+			else if (Items[Used]->Item != Node->Item) Items[Used].Reset(NewObject<URailwayTrackProperties>());
+			if (Items[Used]->Read(Node->Item)) Objects.Add(Items[Used++].Get());
+		}
+		Items.SetNum(Used);
 		if (Selection.IsEmpty()) Heading = LOCTEXT("NothingSelected", "Select a part of the route in the Route Outliner.");
+		else if (Selection.Num() > MaxItems) Heading = FText::Format(LOCTEXT("TooManySelected", "{0} parts selected. The values of the first {1} are shown and changed. Select whole tracks to change more."), Selection.Num(), MaxItems);
 		else if (Selection.Num() > 1) Heading = FText::Format(LOCTEXT("ManySelected", "{0} parts selected"), Selection.Num());
 		else if (Objects.IsEmpty()) Heading = FText::Format(LOCTEXT("NoValues", "{0}: nothing to edit yet."), Heading);
 
@@ -221,6 +273,8 @@ private:
 		if (!bSame) Details->SetObjects(Objects);
 	}
 
+	static constexpr int32 MaxItems = 500;
+	TArray<TStrongObjectPtr<URailwayTrackProperties>> Items;
 	TSharedPtr<IDetailsView> Details;
 	FText Heading;
 };
@@ -325,8 +379,12 @@ TSharedRef<SWidget> RailwayWorkspace::MakeValidation() { return SNew(SRouteValid
 
 TSharedRef<SWidget> RailwayWorkspace::MakeHeightProfile()
 {
-	// The profile itself is part of 006.8; saved tracks exist from 006.7 on.
-	return WithRoute(Hint(LOCTEXT("ProfileEmpty", "This route has no track yet. The height profile appears here as soon as a track is selected.")));
+	return WithRoute(Hint(TAttribute<FText>::CreateLambda([]
+	{
+		auto* Editing = URailwayTrackEditing::Get();
+		return Editing && !Editing->Tracks().IsEmpty() ? LOCTEXT("ProfileLater", "The height profile is planned for Build 006.8. Until then, Route Properties shows the heights and gradients of the selected track.")
+			: LOCTEXT("ProfileEmpty", "This route has no track yet. Use Lay Track in the toolbar.");
+	})));
 }
 
 #undef LOCTEXT_NAMESPACE

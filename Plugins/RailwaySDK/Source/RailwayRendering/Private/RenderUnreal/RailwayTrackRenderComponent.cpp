@@ -185,6 +185,8 @@ void URailwayTrackRenderComponent::OnComponentDestroyed(bool bDestroyingHierarch
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(PropertyHandle);
 	FCoreUObjectDelegates::OnObjectTransacted.Remove(TransactionHandle);
+	PropertyHandle.Reset(); // undo brings the component back, which has to watch again
+	TransactionHandle.Reset();
 #endif
 	Stream.reset();
 	if (!bDestroyingHierarchy && !IsTemplate()) Reconcile(true);

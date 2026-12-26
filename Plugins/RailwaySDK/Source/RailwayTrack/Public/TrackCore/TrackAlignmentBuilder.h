@@ -62,6 +62,16 @@ struct FTrackBuildReport
 	RAILWAYTRACK_API bool HasErrors() const;
 };
 
+struct FTrackPlanPose
+{
+	FTrackVec2 Position; // m
+	double Heading = 0; // rad, wrapped to -pi..pi
+};
+
+// Pose at the end of one element, from its own start pose. The same evaluation as in a built alignment, for editors that
+// search for the parameters of an element. Not finite if the input is not finite or the length is not positive.
+RAILWAYTRACK_API FTrackPlanPose EvaluateElementEnd(const FHorizontalElementDesc& Element);
+
 class FTrackAlignmentBuilder
 {
 public:

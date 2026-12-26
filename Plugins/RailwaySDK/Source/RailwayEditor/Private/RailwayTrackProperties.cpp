@@ -1,0 +1,314 @@
+#include "RailwayTrackProperties.h"
+#include "Algo/BinarySearch.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "GeoUnreal/RailwayRouteAnchor.h"
+#include "RailwayEditorSubsystem.h"
+#include "RailwayTrackLaying.h"
+#include "RailwayTrackSettings.h"
+#include "RailwayVisualDefinitions.h"
+#include "SceneManagement.h"
+#include "Widgets/Notifications/SNotificationList.h"
+
+#define LOCTEXT_NAMESPACE "RailwayEditor"
+
+using namespace Railway::Track;
+
+namespace
+{
+// Different brightness as well as different hue, for people who do not see all colours.
+const FLinearColor ValidColor(0.05f, 1.f, 0.15f), WarningColor(1.f, 0.85f, 0.f), InvalidColor(1.f, 0.03f, 0.02f), SelectedColor(0.05f, 0.35f, 1.f), SnapColor(1.f, 1.f, 1.f);
+
+FRailwaySelectionItem SegmentItem(const FRailwayTrackView& View, int32 Element)
+{
+	return {RailwaySelection::Segment, View.Data.HorizontalElements[Element].ElementId.ToString()};
+}
+
+void DrawPath(FPrimitiveDrawInterface& PDI, const FTransform& World, const TArray<FVector>& Points, const FLinearColor& Color, float Thickness, double Up = 0)
+{
+	const FVector Lift(0, 0, Up);
+	for (int32 I = 1; I < Points.Num(); ++I)
+		PDI.DrawLine(World.TransformPosition(Points[I - 1] * 100 + Lift), World.TransformPosition(Points[I] * 100 + Lift), Color, SDPG_Foreground, Thickness, 0, true);
+}
+
+/** Direction arrow at the end of a line. */
+void DrawArrow(FPrimitiveDrawInterface& PDI, const FTransform& World, const FVector& Tip, const FVector& Forward, const FLinearColor& Color)
+{
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
+	for (const double S : {-1., 1.})
+		PDI.DrawLine(World.TransformPosition(Tip * 100), World.TransformPosition((Tip - Forward * 1.6 + Side * S * 0.9) * 100), Color, SDPG_Foreground, 4, 0, true);
+}
+}
+
+bool RailwayTrackSelection::IsTrackItem(const FRailwaySelectionItem& Item)
+{
+	return Item.Kind == RailwaySelection::Track || Item.Kind == RailwaySelection::Section || Item.Kind == RailwaySelection::Segment;
+}
+
+FRailwaySelectionItem RailwayTrackSelection::ItemAt(const FRailwayTrackView& View, int32 Element, ERailwaySelectUnit Unit)
+{
+	if (Unit == ERailwaySelectUnit::Track) return {RailwaySelection::Track, View.Id.ToString()};
+	if (Unit == ERailwaySelectUnit::Section)
+		if (const auto* Stored = View.Stored())
+			for (const auto& Section : Stored->Sections)
+				if (Stored->FindElement(Section.FirstElement) <= Element && Stored->FindElement(Section.LastElement) >= Element)
+					return {RailwaySelection::Section, Section.SectionId.ToString()};
+	return SegmentItem(View, Element);
+}
+
+TArray<FRailwaySelectionItem> RailwayTrackSelection::Click(const TArray<FRailwaySelectionItem>& Selected, const TOptional<FRailwayTrackHit>& Hit, ERailwaySelectUnit Unit, bool bToggle, bool bRange, FRailwayTrackHit& Anchor)
+{
+	auto& Editing = *URailwayTrackEditing::Get();
+	if (!Hit) return bToggle || bRange ? Selected : TArray<FRailwaySelectionItem>();
+	const auto* View = Editing.Find(Hit->Track);
+	const auto Item = ItemAt(*View, Hit->Element, Unit);
+	// Items of other kinds, such as the route itself, do not mix with track.
+	TArray<FRailwaySelectionItem> Result = Selected.FilterByPredicate(&IsTrackItem);
+	if (bRange && Anchor.Track == Hit->Track && View->Data.HorizontalElements.IsValidIndex(Anchor.Element))
+	{
+		if (!bToggle) Result.Reset();
+		for (int32 I = FMath::Min(Anchor.Element, Hit->Element); I <= FMath::Max(Anchor.Element, Hit->Element); ++I) Result.AddUnique(ItemAt(*View, I, Unit));
+		return Result; // the anchor stays, so that the range can be corrected
+	}
+	Anchor = *Hit;
+	if (bToggle || bRange)
+	{
+		if (!bToggle || !Result.Remove(Item)) Result.AddUnique(Item);
+		return Result;
+	}
+	return {Item};
+}
+
+FRailwayTrackHit RailwayTrackSelection::AnchorOf(const TArray<FRailwaySelectionItem>& Selected)
+{
+	int32 First = 0, Last = 0;
+	const auto* View = !Selected.IsEmpty() && IsTrackItem(Selected.Last()) ? URailwayTrackEditing::Get()->FindOwner(Selected.Last(), First, Last) : nullptr;
+	return View ? FRailwayTrackHit{View->Id, First} : FRailwayTrackHit();
+}
+
+TArray<FRailwaySelectionItem> RailwayTrackSelection::InRectangle(const FBox2D& Screen, const TFunction<bool(const FVector&, FVector2D&)>& Project, ERailwaySelectUnit Unit)
+{
+	TArray<FRailwaySelectionItem> Result;
+	TSet<FRailwaySelectionItem> Known;
+	auto& Editing = *URailwayTrackEditing::Get();
+	const auto World = Editing.RouteToWorld();
+	if (!World) return Result;
+	for (const auto& View : Editing.Tracks())
+	{
+		if (!View.Track) continue;
+		for (int32 Element = 0; Element < View.Data.HorizontalElements.Num(); ++Element)
+		{
+			// Pieces are short, so that a straight that runs past the camera is found by its visible part.
+			const FVector2D Range = View.Range(Element, Element);
+			const int32 Pieces = FMath::Clamp(FMath::CeilToInt32((Range.Y - Range.X) / 10), 1, 1000);
+			FVector2D Before, Place;
+			bool bBefore = false, bFound = false;
+			for (int32 I = 0; I <= Pieces && !bFound; ++I)
+			{
+				const auto P = View.Track->EvaluateReferencePosition(FStation(FMath::Lerp(Range.X, Range.Y, double(I) / Pieces))).Value;
+				const bool bNow = Project(World->TransformPosition(FVector(P.X, P.Y, P.Z) * 100), Place);
+				bFound = bNow && (bBefore ? FMath::LineBoxIntersection(FBox(FVector(Screen.Min, -1), FVector(Screen.Max, 1)), FVector(Before, 0), FVector(Place, 0), FVector(Place - Before, 0)) : Screen.IsInside(Place));
+				Before = Place;
+				bBefore = bNow;
+			}
+			if (!bFound) continue;
+			const auto Item = ItemAt(View, Element, Unit);
+			bool bKnown = false;
+			Known.Add(Item, &bKnown);
+			if (!bKnown) Result.Add(Item);
+		}
+	}
+	return Result;
+}
+
+TArray<FName> RailwayTrackSelection::Tracks(const TArray<FRailwaySelectionItem>& Items)
+{
+	TArray<FName> Ids;
+	for (const auto& Item : Items)
+	{
+		int32 First = 0, Last = 0;
+		if (const auto* View = IsTrackItem(Item) ? URailwayTrackEditing::Get()->FindOwner(Item, First, Last) : nullptr) Ids.AddUnique(View->Id);
+	}
+	return Ids;
+}
+
+namespace
+{
+/** Calls Use with the points of each selected item, route-local. */
+void ForPoints(const TArray<FRailwaySelectionItem>& Items, TFunctionRef<void(const TArray<FVector>&)> Use)
+{
+	auto& Editing = *URailwayTrackEditing::Get();
+	for (const auto& Item : Items)
+	{
+		int32 First = 0, Last = 0;
+		const auto* View = RailwayTrackSelection::IsTrackItem(Item) ? Editing.FindOwner(Item, First, Last) : nullptr;
+		if (!View || !View->Track) continue;
+		const FVector2D Range = View->Range(First, Last);
+		TArray<FVector> Points;
+		const auto At = [&](double S) { const auto P = View->Track->EvaluateReferencePosition(FStation(S)).Value; Points.Emplace(P.X, P.Y, P.Z); };
+		At(Range.X);
+		for (int32 I = Algo::UpperBound(View->Stations, Range.X + 1e-3); I < View->Points.Num() && View->Stations[I] < Range.Y - 1e-3; ++I) Points.Add(View->Points[I]);
+		At(Range.Y);
+		Use(Points);
+	}
+}
+}
+
+FBox RailwayTrackSelection::Bounds(const TArray<FRailwaySelectionItem>& Items)
+{
+	FBox Box(ForceInit);
+	if (const auto World = URailwayTrackEditing::Get()->RouteToWorld())
+		ForPoints(Items, [&](const TArray<FVector>& Points) { for (const FVector& P : Points) Box += World->TransformPosition(P * 100); });
+	return Box;
+}
+
+void RailwayTrackSelection::DrawSelected(FPrimitiveDrawInterface& PDI, const TArray<FRailwaySelectionItem>& Items)
+{
+	const auto World = URailwayTrackEditing::Get()->RouteToWorld();
+	if (!World) return;
+	// Drawn in every frame, collected only after a change.
+	static TArray<TArray<FVector>> Paths;
+	static uint32 Version = 0;
+	if (const uint32 Now = URailwayTrackEditing::Get()->GetVersion(); Now != Version)
+	{
+		Version = Now;
+		Paths.Reset();
+		ForPoints(Items, [](const TArray<FVector>& Points) { Paths.Add(Points); });
+	}
+	for (const auto& Points : Paths)
+	{
+		DrawPath(PDI, *World, Points, SelectedColor, 7, 8);
+		for (const FVector& End : {Points[0], Points.Last()}) PDI.DrawPoint(World->TransformPosition(End * 100 + FVector(0, 0, 8)), SelectedColor, 12, SDPG_Foreground);
+	}
+}
+
+void RailwayTrackSelection::DrawPreview(FPrimitiveDrawInterface& PDI, const FRailwayTrackLaying& Laying)
+{
+	const auto World = URailwayTrackEditing::Get()->RouteToWorld();
+	const auto& Now = Laying.Preview();
+	if (!World || !Now.bShown) return;
+	const FLinearColor Color = !Now.bValid ? InvalidColor : Now.HasWarnings() ? WarningColor : ValidColor;
+	for (const auto& Curve : Now.Curves)
+	{
+		DrawPath(PDI, *World, Curve.Left, Color, 4, 3);
+		DrawPath(PDI, *World, Curve.Right, Color, 4, 3);
+		DrawPath(PDI, *World, Curve.Centre, Color, 1, 3);
+		const int32 N = Curve.Centre.Num();
+		if (N > 1) DrawArrow(PDI, *World, Curve.Centre[N - 1], (Curve.Centre[N - 1] - Curve.Centre[N - 2]).GetSafeNormal(), Color);
+	}
+	if (Now.Curves.IsEmpty() && Laying.IsActive()) PDI.DrawLine(World->TransformPosition(Now.From * 100), World->TransformPosition(Now.To * 100), Color, SDPG_Foreground, 2, 0, true);
+	PDI.DrawPoint(World->TransformPosition(Now.From * 100), Color, 14, SDPG_Foreground);
+	for (const auto& Part : Now.Parts)
+		if (!Part.Elements.empty()) PDI.DrawPoint(World->TransformPosition(FVector(Part.End.Position.X, Part.End.Position.Y, Part.Profile.empty() ? Part.Start.Elevation : Part.End.Elevation) * 100), Color, 14, SDPG_Foreground);
+	if (Now.Snap)
+		if (const auto* View = URailwayTrackEditing::Get()->Find(Now.Snap->Track); View && View->Track)
+		{
+			const auto End = View->EndAt(Now.Snap->End);
+			DrawCircle(&PDI, World->TransformPosition(FVector(End.Position.X, End.Position.Y, End.Elevation) * 100), FVector::ForwardVector, FVector::RightVector, SnapColor, 150, 32, SDPG_Foreground, 4, 0, true);
+		}
+}
+
+void RailwayTrackSelection::Tell(const FText& Text, bool bError)
+{
+	if (Text.IsEmpty() || !FSlateApplication::IsInitialized()) return;
+	FNotificationInfo Info(Text);
+	Info.ExpireDuration = 6;
+	if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info)) Item->SetCompletionState(bError ? SNotificationItem::CS_Fail : SNotificationItem::CS_Success);
+}
+
+bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
+{
+	auto& Editing = *URailwayTrackEditing::Get();
+	int32 First = 0, Last = 0;
+	const auto* View = Editing.FindOwner(InItem, First, Last);
+	const auto* Stored = View ? View->Stored() : nullptr;
+	if (!Stored) return false;
+	Item = InItem;
+	Id = InItem.Id;
+	Track = Stored->DisplayName;
+	Visual = Stored->Visual;
+	GaugeMillimeters = Stored->Data.GaugeMeters * 1000;
+	Segments = Last - First + 1;
+	bHasName = InItem.Kind != RailwaySelection::Segment;
+	Name = {};
+	if (InItem.Kind == RailwaySelection::Track)
+	{
+		Name = Stored->DisplayName;
+		Kind = LOCTEXT("KindTrack", "Track");
+	}
+	else if (InItem.Kind == RailwaySelection::Section)
+	{
+		Kind = LOCTEXT("KindSection", "Section");
+		for (const auto& Section : Stored->Sections)
+			if (Section.SectionId.ToString() == InItem.Id) Name = Section.DisplayName;
+	}
+	else
+	{
+		const auto Type = Stored->Data.HorizontalElements[First].Type;
+		Kind = Type == ERailwayHorizontalElementType::Straight ? LOCTEXT("KindStraight", "Straight") : Type == ERailwayHorizontalElementType::Arc ? LOCTEXT("KindCurve", "Curve") : LOCTEXT("KindTransition", "Transition");
+	}
+	const auto Connection = [&](ERailwayTrackEnd End)
+	{
+		if (const auto* C = Editing.ConnectionAt({View->Id, End}))
+		{
+			const auto* Other = Editing.Find(C->TrackA == View->Id && C->EndA == End ? C->TrackB : C->TrackA);
+			return Other && Other->Stored() ? Other->Stored()->DisplayName : LOCTEXT("MissingTrack", "missing track");
+		}
+		return LOCTEXT("NotConnected", "not connected");
+	};
+	StartConnection = Connection(ERailwayTrackEnd::Start);
+	EndConnection = Connection(ERailwayTrackEnd::End);
+	if (!View->Track) return true;
+	const FVector2D Range = View->Range(First, Last);
+	const auto Round = [](double Value, double Step) { return FMath::GridSnap(Value, Step); }; // equal values stay equal in a multiple selection
+	LengthMeters = Round(Range.Y - Range.X, 1e-4);
+	const auto At = [&](double S, ETrackSide Side, double& Height, double& Gradient)
+	{
+		const auto F = View->Track->EvaluateTrackFrame(FStation(S), Side).Value;
+		Height = Round(Editing.ToAbsolute(FVector(F.ReferencePoint.X, F.ReferencePoint.Y, F.ReferencePoint.Z)).Get(F.ReferencePoint.Z), 1e-4);
+		Gradient = Round(F.Grade * 1000, 1e-4);
+	};
+	At(Range.X, ETrackSide::After, StartElevation, StartGradient);
+	At(Range.Y, ETrackSide::Before, EndElevation, EndGradient);
+	double Largest = 0;
+	for (int32 I = First; I <= Last; ++I)
+		Largest = FMath::Max3(Largest, FMath::Abs(Stored->Data.HorizontalElements[I].StartCurvaturePerMeter), FMath::Abs(Stored->Data.HorizontalElements[I].EndCurvaturePerMeter));
+	Radius = Largest > 0 ? FText::FromString(FString::Printf(TEXT("%.2f m"), 1 / Largest)) : LOCTEXT("StraightRadius", "straight");
+	CantMillimeters = 0;
+	for (const auto& Point : Stored->Data.CantPoints)
+		if (Point.StationMeters >= Range.X - 1e-6 && Point.StationMeters <= Range.Y + 1e-6) CantMillimeters = FMath::Max(CantMillimeters, Round(FMath::Abs(Point.CantMeters) * 1000, 1e-3));
+	return true;
+}
+
+void URailwayTrackProperties::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	if (Event.ChangeType == EPropertyChangeType::Interactive) return;
+	auto& Editing = *URailwayTrackEditing::Get();
+	const FName Member = Event.GetMemberPropertyName();
+	FText Error;
+	int32 First = 0, Last = 0;
+	const auto* View = Editing.FindOwner(Item, First, Last);
+	if (!View) return;
+	if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Name)) Editing.SetName(Item, Name, Error);
+	else if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual))
+	{
+		// Several selected objects get one event each; the last one changes all tracks together, or none.
+		TArray<URailwayTrackProperties*> All;
+		for (int32 I = 0; I < Event.GetNumObjectsBeingEdited(); ++I)
+			if (auto* Other = Cast<URailwayTrackProperties>(const_cast<UObject*>(Event.GetObjectBeingEdited(I)))) All.AddUnique(Other);
+		if (All.Num() < 2) All = {this};
+		if (All.Last() != this) return;
+		TArray<FName> Ids;
+		for (const auto* Other : All)
+			if (const auto* Of = Editing.FindOwner(Other->Item, First, Last); Of && Of->Stored()->Visual != Visual) Ids.AddUnique(Of->Id);
+		if (Ids.IsEmpty() || Editing.SetVisual(Ids, Visual, Error)) return;
+		RailwayTrackSelection::Tell(Error);
+		for (auto* Other : All) Other->Read(FRailwaySelectionItem(Other->Item));
+		return;
+	}
+	if (Error.IsEmpty()) return;
+	RailwayTrackSelection::Tell(Error);
+	Read(FRailwaySelectionItem(Item)); // the refused value disappears again
+}
+
+#undef LOCTEXT_NAMESPACE

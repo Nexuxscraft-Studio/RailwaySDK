@@ -384,3 +384,16 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 	OutAssets = MoveTemp(Resolver.Assets);
 	return Result;
 }
+
+bool FitsTrackVisual(const URailwayTrackVisualDefinition* Visual, const Railway::Rendering::FGaugeParams& Gauge,
+	double& OutRailCentres, Railway::Rendering::FRenderReport& OutReport)
+{
+	FRailwayResolvedVisualAssets Assets;
+	const bool bDerive = Gauge.CantReferenceWidth <= 0;
+	auto Used = Gauge;
+	if (bDerive) Used.CantReferenceWidth = Gauge.Gauge; // the compiler wants a positive value and replaces it
+	const auto Compiled = Visual ? CompilePreviewVisual(Visual, Used, OutReport, Assets, bDerive) : nullptr;
+	if (!Compiled || OutReport.HasErrors()) return false;
+	OutRailCentres = 2 * (Compiled->RailMesh ? Compiled->RailMesh->OriginLateral : Compiled->Rail->OriginLateral);
+	return true;
+}

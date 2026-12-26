@@ -13,6 +13,8 @@ namespace RailwayWorkspace
 	inline const FName PropertiesTab = TEXT("RailwayProperties");
 	inline const FName HeightProfileTab = TEXT("RailwayHeightProfile");
 	inline const FName ValidationTab = TEXT("RailwayValidation");
+	inline const FName PlacementTab = TEXT("RailwayTrackPlacement");
+	inline const FName SnappingTab = TEXT("RailwayTrackSnapping");
 
 	void RegisterTabs();
 	void UnregisterTabs();
@@ -22,6 +24,8 @@ namespace RailwayWorkspace
 	void Open();
 	void ShowPanels();
 	void ShowPanel(FName Id);
+	/** The user selected track: its values come to the front, unless the panel is closed or track is being laid. */
+	void ShowSelected();
 	/** Shows the route wizard. */
 	void NewRoute();
 	/** Shows the import of geodata for the open route. */
@@ -52,4 +56,6 @@ namespace RailwayWorkspace
 	TSharedRef<SWidget> MakeProperties();
 	TSharedRef<SWidget> MakeHeightProfile();
 	TSharedRef<SWidget> MakeValidation();
+	TSharedRef<SWidget> MakePlacement();
+	TSharedRef<SWidget> MakeSnapping();
 }

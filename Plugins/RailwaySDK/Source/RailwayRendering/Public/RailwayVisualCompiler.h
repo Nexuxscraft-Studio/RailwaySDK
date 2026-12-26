@@ -34,3 +34,8 @@ RAILWAYRENDERING_API Railway::Rendering::FTrackbedSectionDesc DescribeTrackbed(c
 RAILWAYRENDERING_API Railway::Rendering::FCompiledTrackVisualPtr CompileTrackVisual(
 	const URailwayTrackVisualDefinition* Visual, const Railway::Rendering::FGaugeParams& Gauge,
 	Railway::Rendering::FRenderReport& OutReport, FRailwayResolvedVisualAssets& OutAssets);
+
+// Does a visual fit a gauge? OutRailCentres is the distance of its rail centres at this gauge, the reference width for cant.
+// With 0 in Gauge.CantReferenceWidth only the gauge counts, as when laid track is shown. A width is compared with OutRailCentres as well, as in the preview actor.
+RAILWAYRENDERING_API bool FitsTrackVisual(const URailwayTrackVisualDefinition* Visual, const Railway::Rendering::FGaugeParams& Gauge,
+	double& OutRailCentres, Railway::Rendering::FRenderReport& OutReport);

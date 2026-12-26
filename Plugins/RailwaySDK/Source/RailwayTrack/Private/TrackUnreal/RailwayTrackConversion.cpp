@@ -92,6 +92,44 @@ bool ToDesc(const FRailwayAlignmentData& In, FTrackAlignmentDesc& Out, TArray<FT
 	return true;
 }
 
+void FromDesc(const FTrackAlignmentDesc& In, FRailwayAlignmentData& D)
+{
+	D.GaugeMeters = In.GaugeParams.Gauge;
+	D.CantReferenceWidthMeters = In.GaugeParams.CantReferenceWidth;
+	D.GaugeMeasurementDepthMeters = In.GaugeParams.GaugeMeasurementDepth;
+	D.CantPivot = In.CantPivot == ECantPivot::LowRail ? ERailwayCantPivot::LowRail : ERailwayCantPivot::Centerline;
+	D.bDeriveStartPoses = In.bDeriveStartPoses;
+	D.StartPositionMeters = FVector2D(In.StartPosition.X, In.StartPosition.Y);
+	D.StartHeadingRadians = In.StartHeading;
+	D.HorizontalElements.Reset(int32(In.Horizontal.size()));
+	for (const auto& E : In.Horizontal)
+	{
+		auto& New = D.HorizontalElements.AddDefaulted_GetRef();
+		New.ElementId = ToGuid(E.Id);
+		New.Type = static_cast<ERailwayHorizontalElementType>(E.Type); // same order, see ToDesc
+		New.LengthMeters = E.Length;
+		New.StartCurvaturePerMeter = E.StartCurvature;
+		New.EndCurvaturePerMeter = E.EndCurvature;
+		New.StartPositionMeters = FVector2D(E.StartPosition.X, E.StartPosition.Y);
+		New.StartHeadingRadians = E.StartHeading;
+	}
+	D.ProfilePoints.Reset(int32(In.Profile.size()));
+	for (const auto& P : In.Profile)
+	{
+		auto& New = D.ProfilePoints.AddDefaulted_GetRef();
+		New.StationMeters = P.Station;
+		New.ElevationMeters = P.Elevation;
+		New.VerticalCurveLengthMeters = P.VerticalCurveLength;
+	}
+	D.CantPoints.Reset(int32(In.Cant.size()));
+	for (const auto& C : In.Cant)
+	{
+		auto& New = D.CantPoints.AddDefaulted_GetRef();
+		New.StationMeters = C.Station;
+		New.CantMeters = C.Cant;
+	}
+}
+
 bool IsValidRouteToWorld(const FTransform& T)
 {
 	return !T.ContainsNaN() && T.GetScale3D().Equals(FVector::OneVector, 1e-12)

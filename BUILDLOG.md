@@ -799,3 +799,22 @@ source control and locked files, full disk (only simulated), packaged run (a Shi
 official data of other providers, corridors longer than 2 km with official data.
 See [quickstart](Docs/RailwayEditor/LANDSCAPE_QUICKSTART.md), [environment](Docs/RailwayEditor/ENVIRONMENT_SETUP.md),
 [workflow and limits](Docs/RailwayEditor/LANDSCAPE_WORKFLOW.md), [tests](Docs/RailwayEditor/VALIDATION_AND_TESTS.md).
+
+## Build 006.7 — RailwayEditor interactive track placement (implemented, in review)
+
+Branch `feature/build006-07-interactive-track-placement` from `master` at `207bfa3` (006.4 and 006.5 merged). 006.6 stays deferred and is no prerequisite. Date: 2026-12-26.
+
+- New asset `URailwayTrackGeometryDefinition` (RailwayTrack, 18th primary asset type, schema 1) and `ARailwayTrackActor` (RailwayRendering), as approved in ED-O03 and ED-O04. No existing schema or public function was changed.
+- Tools Lay Track, Select Track, Finish Track, Cancel Placement, Show Tracks and the windows Track Placement and Track Snapping: straights, curves, clothoids, automatic transitions, heights, gradient, cant, snap to terrain, ends and grid, parallels, connections, sections, multiple selection, construction, undo.
+- Reference lines are no target for snapping (ED-B19).
+- Geometry in the engine-free `EditCore/TrackPlacement`; mesh and preview use the existing interfaces.
+
+Checks: Development Editor (`-DisableAdaptiveUnity`) and Win64 Shipping built; automation with D3D12 156/156 without failure, 4 of them only note a missing switch or data. Two of the three groups needed a second run, because the AMD display driver timed out and two editors running in parallel lost the graphics device; what caused the timeout is not known ([incident](Docs/RailwayEditor/BUILD006_07_VALIDATION.md#graphics-driver-reset)). As a result AGENTS.md now requires D3D12 tests to run one after another. Restart in two processes, the tour and the real-route tests with official DGM1 near Gernrode (data not in Git) passed; 14148 standalone checks of the mathematics.
+Three rounds of independent review: no critical, six high findings, all fixed. The end-to-end test found one more: stations a few nanometres apart prevented a mesh; fixed in the mathematics.
+Confirming takes 13 ms with 1000 and up to 144 ms with 10,000 segments in one asset.
+Correction after the first manual check: the construction of laid track. Route Properties now comes to the front when track is selected, the setting for new track is named as such, and simple track with cant can be changed; only the look changes, never the geometry. New regression test `Tracks.Construction`; 157/157 with D3D12, one after another; restart, real data and Shipping passed.
+Manual check: accepted by the owner on 2026-12-26, after the correction. The single steps were not reported.
+Independent review of the correction: one medium finding (panel after Finish) and six low ones; four fixed, three low ones open or documented. All tests repeated, 157/157.
+Cook, Win64 Shipping package and run of an invented route: 574 packages, 0 errors; rails, sleepers, fasteners and trackbed drawn. Five example materials got the usage flag for instances.
+NOT RUN: package with terrain and track together, source control, view from above, memory and long tracks.
+See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_PLACEMENT_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_07_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_07_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_PLACEMENT_MATHEMATICS.md).

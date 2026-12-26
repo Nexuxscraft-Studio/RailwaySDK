@@ -24,6 +24,7 @@
 | ED-B16 | The overlay must be validated explicitly in the real editor viewport, with World Partition streaming, with Nanite, and for Cesium compatibility. Until then none of these counts as working | owner, 2026-12-24 |
 | ED-B17 | The route has place/region, author and a default gauge. The gauge is configurable and only a preset for new tracks, never a limit of the route | owner, 2026-12-25 |
 | ED-B18 | RailwaySDK is open source under the MIT License. The Selketalbahn Simulator and its content are separate | owner, 2026-12-25 |
+| ED-B19 | KML lines are only shown. No snap to them, no track made from them, no hidden link and no setting for it | 006.7 brief §11 |
 
 ## 2. Proposals
 
@@ -48,7 +49,7 @@ The owner answered on 2026-12-24. "Approved" means the recommendation in the sam
 | ID | Question | Options | Recommendation | Needed by | Status 2026-12-24 |
 |---|---|---|---|---|---|
 | ED-O01 | Workspace design | wireframes in UI_DESIGN as shown / changes | approve the layout, review the look in 006.2 with a real screenshot | 006.2 | approved |
-| ED-O02 | How track is placed | A chain of elements with mouse and numbers; B only connect two tangents; C trace a line and fit | A as main tool, B as "Connect" tool, C later | 006.7 | open |
+| ED-O02 | How track is placed | A chain of elements with mouse and numbers; B only connect two tangents; C trace a line and fit | A as main tool, B as "Connect" tool, C later | 006.7 | answered by the 006.7 brief: chain of elements with mouse and numbers; reaching another end is part of the same tool; C is excluded for KML (ED-B19) |
 | ED-O03 | Owner of saved geometry | A new asset `URailwayTrackGeometryDefinition` in RailwayTrack; B inside the network definition; C in level actors | **A**, several alignments per asset, several assets per route, with a field for the basis of the drawing (source, licence, attribution) | before 006.7 | approved |
 | ED-O04 | Runtime host that shows an alignment asset | new `ARailwayTrackActor` in RailwayRendering / extend the preview actor | new actor, preview actor stays a test tool | before 006.7 | approved |
 | ED-O05 | Module split | ED-P01 | approve | 006.2 | approved |
@@ -76,7 +77,22 @@ The owner answered on 2026-12-24. "Approved" means the recommendation in the sam
 | GEO-D16 Web Mercator for display only | unchanged and respected: the overlay never feeds geometry |
 | GEO-O12 start of 005.9 | 005.9 stays deferred; imagery moves to 006.6 |
 | GEO-O14 numbering | decided by the owner (ED-B01) |
-| RailwayTrack O-01 container | answered by ED-O03 when approved |
+| RailwayTrack O-01 container | answered by ED-O03, built in 006.7 |
 | RR-O07, RR-O16 baked track chunks | open, not touched |
 
 Vehicle development and PhysikGraph are decisions for the whole SDK: [ARCHITECTURE, owner decisions](../../ARCHITECTURE.md#owner-decisions-on-authoring-2026-12-24).
+
+## 5. Decisions made while building 006.7
+
+Within the brief; the owner can change them.
+
+| Topic | Decision | Document |
+|---|---|---|
+| order of height sources | snapped end, Gradient Lock, terrain, Elevation, Gradient | [placement §3](INTERACTIVE_TRACK_PLACEMENT.md) |
+| Elevation Offset | top of rail above terrain or Elevation | same |
+| parallel of a clothoid | chain of clothoids, at most 0.1 mm beside the exact parallel, stored as normal segments | [parallels](PARALLEL_TRACK_GEOMETRY.md) |
+| connection | geometric fact with an own ID in the geometry asset; no network node | [connections](TRACK_CONNECTIONS.md) |
+| extending or new track | a chain that starts at a free last end extends that track; everything else is a new track | [placement §2](INTERACTIVE_TRACK_PLACEMENT.md) |
+| nearly equal stations | at least 1 mm between vertical curves, borders exactly equal | [mathematics §4](TRACK_PLACEMENT_MATHEMATICS.md) |
+| changing the construction of laid track | only the look changes; the cant reference width stays, although the rails may be some millimetres nearer | [placement §5](INTERACTIVE_TRACK_PLACEMENT.md) |
+| tolerances of 003 | unchanged | — |

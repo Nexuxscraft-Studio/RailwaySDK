@@ -7,6 +7,7 @@
 #include "RailwayDefinitions.h"
 #include "RailwayRouteDetails.h"
 #include "RailwayRouteOutline.h"
+#include "RailwayTrackTools.h"
 #include "RailwayWorkspace.h"
 #include "SRailwayGeodataPanel.h"
 #include "SRailwayLandscapeWindow.h"
@@ -93,7 +94,7 @@ void RegisterBuiltIn()
 
 	Tool.Id = TEXT("Railway.Panels");
 	Tool.Name = LOCTEXT("Panels", "Show Panels");
-	Tool.Tooltip = LOCTEXT("PanelsTip", "Show Route Outliner, Properties, Height Profile and Validation.");
+	Tool.Tooltip = LOCTEXT("PanelsTip", "Show Route Outliner, Properties, Track Placement, Snapping, Height Profile and Validation.");
 	Tool.Icon = Icon("Icons.Layout");
 	Tool.CanRun = Always;
 	Tool.Execute = [] { RailwayWorkspace::ShowPanels(); };
@@ -115,6 +116,7 @@ void RegisterBuiltIn()
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
 	Extensions.RegisterValidator(BuiltInOwner, TEXT("Railway.Route"), &RailwayRouteOutline::Validate);
+	RailwayTools::Register(BuiltInOwner);
 }
 }
 

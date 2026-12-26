@@ -152,6 +152,21 @@ bool FTrackConstruction::FillDistances(FTrackAlignment& A, EProfileError* OutErr
 	return true;
 }
 
+FTrackPlanPose EvaluateElementEnd(const FHorizontalElementDesc& D)
+{
+	constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
+	const double Turn = (std::max)(std::abs(D.StartCurvature), std::abs(D.EndCurvature)) * D.Length;
+	if (!std::isfinite(D.Length) || D.Length <= 0 || !std::isfinite(Turn) || Turn > K_ClothoidHeadingLimit * 1000) return {{NaN, NaN}, NaN};
+	FHorizontalElement E{D.Id, D.Type, FStation(), D.Length, D.StartPosition, D.StartHeading, D.StartCurvature, D.EndCurvature, 0, {}, {}, {}};
+	if (D.Type == EHorizontalElementType::Clothoid)
+	{
+		if (Turn > K_ClothoidHeadingLimit) return {{NaN, NaN}, NaN};
+		E.Rate = (E.K1 - E.K0) / E.Length;
+		BuildClothoidKnots(E);
+	}
+	return {PlanPosition(E, E.Length), PlanHeading(E, E.Length)};
+}
+
 std::shared_ptr<FTrackAlignment> FTrackConstruction::BuildPlan(
 	std::span<const FHorizontalElementDesc> Elements, EHorizontalError* OutError,
 	const FTrackAlignmentDesc* Desc, const FTrackValidationPolicy* Policy, FTrackBuildReport* Report)

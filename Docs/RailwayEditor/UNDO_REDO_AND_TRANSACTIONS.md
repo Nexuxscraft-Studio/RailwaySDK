@@ -1,6 +1,6 @@
 # RailwayEditor — undo, redo and transactions
 
-Status: proposal (ED-P10).
+Status: proposal (ED-P10); built for tracks in 006.7, see §6.
 
 ## 1. Classes of actions
 
@@ -37,3 +37,13 @@ All assets are checked for write access and source control first, then changed i
 ## 5. Tests
 
 Random sequence of 100 edits with undo and redo by hash; undo after save; undo after a map change (must be empty or harmless); cancel at every state of every tool; split over two assets; undo with a closed tab; undo while the preview is active cancels the preview first.
+
+## 6. Tracks (006.7)
+
+One undo step each: a confirmed segment, a segment with all its parallels and connections, delete, create or remove a section, connect, disconnect, name, construction of one or several tracks, Show Tracks. The step contains the geometry asset and the actors. Settings, mouse, preview and selection make no step.
+
+After undo and redo the tracks are read again, IDs that no longer exist leave the selection, and a chain ends if its track is gone. A restored actor builds its meshes again.
+
+Exception: the first geometry asset of a route is created outside the history. Undo leaves it empty and unsaved.
+
+Tested: single, continuous and parallel segments, deletion, sections, connections, shared construction, refused steps (data and "changed" mark as before), undo of a deletion with visible meshes. Not tested: random sequences of 100 edits as proposed in §5.
