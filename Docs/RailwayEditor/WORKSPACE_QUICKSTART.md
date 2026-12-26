@@ -7,7 +7,7 @@ Der Arbeitsbereich zeigt die geöffnete Strecke, ihre Werte und ihre Probleme. N
 ## Öffnen
 
 1. **Tools > Railway > Open Railway Workspace**. Das aktiviert den *Railway Mode* und zeigt die vier Fenster.
-2. **Open Route** wählen und eine *Railway Route Definition* öffnen. Das zugeordnete Level wird mit geöffnet; vorher fragt der Editor nach ungespeicherten Änderungen. Enthält ein Level genau eine Strecke, wird sie auch beim normalen Öffnen des Levels geöffnet.
+2. **Open Route** wählen und eine *Railway Route Definition* öffnen. Das zugeordnete Level wird mit geöffnet; vorher fragt der Editor nach ungespeicherten Änderungen. Danach ist der *Railway Mode* aktiv und zeigt die Koordinaten der Kamera. Enthält ein Level genau eine Strecke, wird sie auch beim normalen Öffnen des Levels geöffnet.
 
 Die Streckendefinition ist der Einstieg in eine Strecke. Ihr Feld **Level** steht im Asset Editor und in Route Properties ganz oben, darunter **Open Route** und **Use Open Level**. Der Assistent trägt das Level selbst ein.
 

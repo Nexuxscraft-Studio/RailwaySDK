@@ -1,4 +1,5 @@
 #include "RailwayWorkspace.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
@@ -169,6 +170,17 @@ bool RailwayWorkspace::ShowTerrain(FName RouteId, const FVector& Place)
 	return true;
 }
 
+TFunction<EAppReturnType::Type(const FText&)> RailwayWorkspace::Answer;
+TFunction<bool()> RailwayWorkspace::SaveDialog;
+
+namespace
+{
+EAppReturnType::Type Ask(EAppMsgType::Type Buttons, EAppReturnType::Type Default, const FText& Text)
+{
+	return RailwayWorkspace::Answer ? RailwayWorkspace::Answer(Text) : FMessageDialog::Open(Buttons, Default, Text);
+}
+}
+
 bool RailwayWorkspace::AskAboutLevelChanges()
 {
 	if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress())
@@ -179,9 +191,9 @@ bool RailwayWorkspace::AskAboutLevelChanges()
 	if (RailwayWizard::UnsavedLevelPackages().IsEmpty()) return true;
 	const FString Level = GEditor->GetEditorWorldContext().World()->GetPackage()->GetName();
 	// The normal dialog of the editor: save, do not save or cancel.
-	if (!FEditorFileUtils::SaveDirtyPackages(true, true, false)) return false;
+	if (!(SaveDialog ? SaveDialog() : FEditorFileUtils::SaveDirtyPackages(true, true, false))) return false;
 	if (RailwayWizard::UnsavedLevelPackages().IsEmpty()) return true;
-	if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("Discard", "The open level still has unsaved changes. Discard them and continue? This cannot be undone.")) != EAppReturnType::Yes) return false;
+	if (Ask(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("Discard", "The open level still has unsaved changes. Discard them and continue? This cannot be undone.")) != EAppReturnType::Yes) return false;
 	if (FPackageName::DoesPackageExist(Level)) UEditorLoadingAndSavingUtils::LoadMap(Level);
 	else UEditorLoadingAndSavingUtils::NewBlankMap(false);
 	return RailwayWizard::UnsavedLevelPackages().IsEmpty();
@@ -198,13 +210,18 @@ void RailwayWorkspace::ChooseRoute()
 	OpenRoute(Cast<URailwayRouteDefinition>(Chosen[0].GetAsset()));
 }
 
-TFunction<EAppReturnType::Type(const FText&)> RailwayWorkspace::Answer;
-
 bool RailwayWorkspace::OpenRoute(URailwayRouteDefinition* Route)
 {
-	const auto Ask = [](EAppMsgType::Type Buttons, EAppReturnType::Type Default, const FText& Text) { return Answer ? Answer(Text) : FMessageDialog::Open(Buttons, Default, Text); };
 	auto* Editor = URailwayEditorSubsystem::Get();
 	const TStrongObjectPtr<URailwayRouteDefinition> Keep(Route); // the asset must survive the change of the level
+	// The engine ends every mode when it loads a level. The mode has the tools and the status line with the coordinates of the camera.
+	const bool bWasActive = GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId);
+	ON_SCOPE_EXIT
+	{
+		const bool bOpened = Route && Editor->Context() && Editor->Context()->Route == Route;
+		if ((bOpened || bWasActive) && !GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId))
+			GLevelEditorModeTools().ActivateMode(URailwayEditorMode::ModeId);
+	};
 	FText Error;
 	FString Level;
 	bool bAssign = false;

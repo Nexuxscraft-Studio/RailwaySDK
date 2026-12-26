@@ -116,6 +116,7 @@ NOT RUN in 006.4: the native file and folder dialogs; closing the editor during 
 | `Railway.Editor.Terrain.Environment` | no duplicates, own sun and sky systems, unloaded actors, errors, Ctrl+Z, reload |
 | `Railway.Editor.Terrain.Window` | the real windows with key and mouse events, from the wizard to the reopened route |
 | `Railway.Editor.RouteLevel` | the wizard sets the level; Open Route from another level; unsaved, missing, wrong and renamed level; later assignment with Yes, No, Cancel, Ctrl+Z; no object of a closed level stays; reload of the route asset |
+| `Railway.Editor.OpenRoute` | MQA-002: from the level of one route to another one: level, Route Outliner, Route Properties, Railway Mode and camera coordinates; unsaved changes with cancel, keep, discard and save. The buttons of the save dialog are pressed by the test, the native window is not shown |
 | `Railway.Editor.RouteLevelUndo` | an edited route keeps its level; crash between saving the level in the route and noting it, then undo or continue |
 | `Railway.Editor.Selection.Rows` | each row of the outliner shows its values in Route Properties, also after a level change |
 | `Railway.Editor.Selection.Mouse` | the same with mouse events, press and release in different frames; mouse capture lost, refresh or a new window in between; Open Route in the asset editor. Needs D3D12 |
@@ -129,7 +130,7 @@ This is automation, not a test by a person.
 
 NOT RUN in 006.5: native dialogs; killing the editor during the generation; Play In Editor, change of the level or closing the window while terrain is generated or rolled back; read-only files and source control; undo in an existing level with an own light after reopening; current data layer; Level Instances and Blueprints with light components on real assets; full disk; packaged run; official data of other providers.
 
-Also NOT RUN for the level of a route: the save and discard questions of Open Route when the open level has unsaved changes (only the refusal below them is tested); two matching levels for an older route; source control; a cook of a route with its level; a schema 3 file in an older SDK.
+Also NOT RUN for the level of a route: the native window for choosing a route and the native save window; two matching levels for an older route; source control; a cook of a route with its level; a schema 3 file in an older SDK.
 
 ### Checks by hand for the owner
 

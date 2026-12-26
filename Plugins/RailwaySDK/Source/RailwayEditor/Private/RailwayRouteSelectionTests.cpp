@@ -2,7 +2,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AssetToolsModule.h"
 #include "IDetailsView.h"
+#include "EditorModeManager.h"
+#include "EngineUtils.h"
+#include "LevelEditorViewport.h"
 #include "PackageTools.h"
+#include "RailwayEditorMode.h"
+#include "RailwayEditorModeToolkit.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STreeView.h"
@@ -70,8 +75,9 @@ struct FMadeRoute
 	TStrongObjectPtr<URailwayRouteDefinition> Route;
 	TArray<FName> OpenBefore;
 
-	explicit FMadeRoute(FAutomationTestBase& Test)
+	explicit FMadeRoute(FAutomationTestBase& Test, const TCHAR* Longitude = nullptr)
 	{
+		if (Longitude) Draft.Longitude = Longitude;
 		FText Error;
 		const auto Creation = FRailwayRouteCreation::Start(Draft, Error);
 		if (!Creation || !RunAll(*Creation, Error)) Test.AddError(TEXT("Create a route: ") + Error.ToString());
@@ -84,6 +90,7 @@ struct FMadeRoute
 	~FMadeRoute()
 	{
 		RailwayWorkspace::Answer = nullptr;
+		RailwayWorkspace::SaveDialog = nullptr;
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllAssetEditors();
 		Route.Reset();
 		GEditor->ResetTransaction(INVTEXT("Test"));
@@ -230,6 +237,66 @@ bool FRailwayRouteLevelTest::RunTest(const FString&)
 	Error = {};
 	TestTrue(TEXT("And opens it: ") + Error.ToString(), Editor->OpenRouteWithLevel(Route, Error) && OpenLevel() == RailwayWizard::LevelPackage(Renamed) && Editor->Context()->Anchor());
 	Purge(Made.Clean, Renamed);
+	return true;
+}
+
+/** MQA-002: Open Route from the level of another route, with unsaved changes there. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayOpenRouteTest, "Railway.Editor.OpenRoute", RailwayWizardTest::Flags)
+bool FRailwayOpenRouteTest::RunTest(const FString&)
+{
+	const auto First = MakeShared<FMadeRoute>(*this), Second = MakeShared<FMadeRoute>(*this, TEXT("11.300000"));
+	if (!First->Route || !Second->Route) return false;
+	auto* Editor = URailwayEditorSubsystem::Get();
+	RailwayWorkspace::Open();
+	RailwayWorkspace::ShowPanel(RailwayWorkspace::OutlinerTab);
+	RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab);
+	const auto CheckOpen = [this, Editor](const TCHAR* When, const FMadeRoute& Made)
+	{
+		const FString Name = Made.Route->DisplayName.ToString(), Status = FRailwayEditorModeToolkit::StatusText().ToString();
+		TestEqual(FString(When) + TEXT(": level"), OpenLevel(), Made.Level());
+		if (!TestTrue(FString(When) + TEXT(": route"), Editor->Context() && Editor->Context()->Route == Made.Route.Get() && Editor->Context()->Anchor())) return;
+		const auto Root = Panel(RailwayWorkspace::OutlinerTab);
+		const auto Widget = Root ? OfType(Root.ToSharedRef(), TEXT("STreeView")) : nullptr;
+		TestTrue(FString(When) + TEXT(": Route Outliner"), Widget && StaticCastSharedPtr<STreeView<FRailwayOutlineNodePtr>>(Widget)->GetRootItems().Contains(Editor->Outline()) && Editor->Outline()->Label.ToString().Contains(Name));
+		TestTrue(FString(When) + TEXT(": Route Properties"), Shown() == TArray<UObject*>{Made.Route.Get()} && Heading().Contains(Name));
+		TestTrue(FString(When) + TEXT(": Railway Mode with the status line"), GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId));
+		AddInfo(FString(When) + TEXT(": ") + Status);
+		TestTrue(FString(When) + TEXT(": status names the route"), Status.Contains(Name));
+		TestTrue(FString(When) + TEXT(": origin of this route"), !GCurrentLevelEditingViewportClient || Status.Contains(Made.Draft.Longitude.Left(4)));
+		if (GCurrentLevelEditingViewportClient)
+		{
+			const FText Place = RailwayRouteOutline::DescribePosition(*Editor->Context(), GCurrentLevelEditingViewportClient->GetViewLocation());
+			TestTrue(FString(When) + TEXT(": camera in coordinates of the route"), !Place.IsEmpty() && Status.Contains(Place.ToString()));
+		}
+	};
+	TestTrue(TEXT("Open the first"), RailwayWorkspace::OpenRoute(First->Route.Get()));
+	CheckOpen(TEXT("First route"), *First);
+	TestTrue(TEXT("Open the second"), RailwayWorkspace::OpenRoute(Second->Route.Get()));
+	CheckOpen(TEXT("Second route"), *Second);
+
+	// Unsaved changes in the level of the second route.
+	const auto Edit = [] { auto* Actor = GEditor->GetEditorWorldContext().World()->SpawnActor<AStaticMeshActor>(); Actor->SetIsSpatiallyLoaded(false); Actor->SetActorLabel(TEXT("Edit")); Actor->MarkPackageDirty(); };
+	const auto Edits = [] { int32 Count = 0; for (TActorIterator<AStaticMeshActor> It(GEditor->GetEditorWorldContext().World()); It; ++It) Count += It->GetActorLabel() == TEXT("Edit"); return Count; };
+	int32 Dialogs = 0, Questions = 0;
+	Edit();
+	RailwayWorkspace::SaveDialog = [&] { ++Dialogs; return false; };
+	TestTrue(TEXT("Cancel stays"), !RailwayWorkspace::OpenRoute(First->Route.Get()) && Dialogs == 1 && Edits() == 1);
+	CheckOpen(TEXT("After Cancel"), *Second);
+	RailwayWorkspace::SaveDialog = [&] { ++Dialogs; return true; }; // "Don't Save"
+	RailwayWorkspace::Answer = [&](const FText&) { ++Questions; return EAppReturnType::No; };
+	TestTrue(TEXT("Not discarded without a yes"), !RailwayWorkspace::OpenRoute(First->Route.Get()) && Questions == 1 && Edits() == 1);
+	CheckOpen(TEXT("After No"), *Second);
+	RailwayWorkspace::Answer = [&](const FText&) { ++Questions; return EAppReturnType::Yes; };
+	TestTrue(TEXT("Discard"), RailwayWorkspace::OpenRoute(First->Route.Get()) && Questions == 2);
+	CheckOpen(TEXT("After Discard"), *First);
+	RailwayWorkspace::SaveDialog = [&] { ++Dialogs; return UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true); };
+	TestTrue(TEXT("Back"), RailwayWorkspace::OpenRoute(Second->Route.Get()) && Dialogs == 3 && Edits() == 0);
+	Edit();
+	TestTrue(TEXT("Save"), RailwayWorkspace::OpenRoute(First->Route.Get()) && Dialogs == 4 && Questions == 2);
+	CheckOpen(TEXT("After Save"), *First);
+	TestTrue(TEXT("Back again"), RailwayWorkspace::OpenRoute(Second->Route.Get()) && Edits() == 1);
+	Editor->CloseRoute();
+	FSteps()(0, [First, Second] {});
 	return true;
 }
 

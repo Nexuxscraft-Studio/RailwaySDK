@@ -41,6 +41,8 @@ namespace RailwayWorkspace
 	bool OpenRoute(URailwayRouteDefinition* Route);
 	/** Tests answer questions with this. */
 	extern TFunction<EAppReturnType::Type(const FText& Question)> Answer;
+	/** Tests press the buttons of the save dialog with this. False: cancel. */
+	extern TFunction<bool()> SaveDialog;
 	/** Asks for a route asset and opens it. */
 	void ChooseRoute();
 	/** Moves the level viewport to a place, in cm. */

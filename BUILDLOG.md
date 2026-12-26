@@ -786,7 +786,10 @@ This is the accuracy of the conversion, not of the survey. The disk size is from
 
 Checks: Development Editor and Win64 Shipping built; after the Shipping build only a test changed. NullRHI 130/130 without failure; the 15 tests from above and the two new ones for mouse and restart only note what is missing there.
 D3D12: selection, route level, restart, workspace, wizard and geodata windows, all `Railway.Editor.Terrain.*`, and the two real routes with 250 m of official data. The restart ran with a copy of the owner's route.
-An independent review found one medium and six low points, all fixed. MQA-002 is not included: its content was not available.
+An independent review found one medium and six low points, all fixed.
+3. **MQA-002, Open Route did not load the level.** The level reference of point 1 solves it. A test of the whole description found one remaining gap: the engine ends every editor mode
+   when it loads a level, so the Railway Mode and its camera coordinates disappeared. Open Route now turns the mode on again. Opening a level without Open Route still ends the mode, as for every mode.
+   All `Railway.Editor.*` tests ran again with NullRHI, and selection, route level and Open Route with D3D12.
 
 Independent QA review found two critical points (Undo could delete terrain of others; height layers could be lost in a failed replacement) and further ones.
 All critical and medium points are fixed and were checked again; the two critical ones have regression tests. See [review](Docs/RailwayEditor/REVIEWS/BUILD006_05_REVIEW.md).
