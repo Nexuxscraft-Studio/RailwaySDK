@@ -51,4 +51,4 @@ A cut never moves track: the piece starts at the evaluated pose, parts of a para
 
 ## 7. Checks
 
-`Railway.Editor.Placement` runs the same cases as a program without the engine: hand-calculated arcs, clothoid values from numerical integration, vertical curves, joins and about 2500 random chains. Each chain is built by `FTrackAlignmentBuilder`, so the tolerances of Build 003 hold (1e-6 m, 1e-9 rad). Refusals must have a reason. The program made 14138 checks without failure.
+`Railway.Editor.Placement` runs the same cases as a program without the engine: hand-calculated arcs, clothoid values from numerical integration, vertical curves, joins and about 2500 random chains. Each chain is built by `FTrackAlignmentBuilder`, so the tolerances of Build 003 hold (1e-6 m, 1e-9 rad). Refusals must have a reason. The program made 14148 checks without failure.
