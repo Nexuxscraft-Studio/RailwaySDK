@@ -8,14 +8,12 @@
 |---|---|
 | Win64 Development Editor, `-DisableAdaptiveUnity` | succeeded |
 | Win64 Shipping | succeeded (only built, not packaged and not started) |
-| Automation, all `Railway.*`, D3D12, three parallel project copies | 156 of 156 without failure, two of the three groups only in a second run (see below); 4 tests only note a missing switch or data |
+| Automation, all `Railway.*`, D3D12, three parallel project copies | 156 of 156 without failure, two of the three groups only in a second run ([driver reset](#graphics-driver-reset)); 4 tests only note a missing switch or data |
 | of these with their switch or data | `Tracks.Restart` in two processes, `Tracks.Tour`, `Geodata.RealRoute` and `Terrain.RealRoute` with official DGM1: passed |
 | `Railway.Editor.Tracks` with NullRHI | 14 of 14 |
 | Placement cases without the engine | 14148 checks, 0 failed |
 
 The code under test is commit `6f9c92b`; later commits change documents only.
-
-**Graphics device reset.** In the first run on this commit, two editors running at the same time lost the graphics device in the same millisecond (`DXGI_ERROR_DEVICE_RESET`), during `Geodata.Files` and `Terrain.Interruption`. No test had failed until then, but 47 tests of these two groups had no result. The repeat of both groups passed completely (30 and 32), as did the full run on the commit before. Two processes at once point to the graphics card or its driver; the cause is not known.
 
 | Test | Content |
 |---|---|
@@ -33,6 +31,21 @@ The code under test is commit `6f9c92b`; later commits change documents only.
 | `Tracks.Performance` | [measured values](PERFORMANCE_STRATEGY.md) |
 
 The events of `Tracks.Tour` are made by the test. This is automation, not operation by a person.
+
+## Graphics driver reset
+
+2026-12-26, first full run on `6f9c92b`. Up to three editors ran D3D12 tests at the same time; two were running at the moment of the reset.
+
+**Observed**
+
+- Both editors lost the graphics device in the same millisecond (`DXGI_ERROR_DEVICE_RESET`), during `Geodata.Files` and `Terrain.Interruption`. No test had failed until then, but 47 tests of the two groups had no result.
+- Windows recorded a timeout of the AMD display driver at that time (LiveKernelEvent 117, `amdkmdag.sys`, driver 32.0.32015.16001) and black screen reports afterwards.
+- About two and a half minutes later Windows recorded a second timeout with the same signature. According to the logs no editor of these tests was running then.
+- The two editors used 2.1 GB and 1.2 GB of video memory, with a budget of about 15 GB each. Unreal reported no page fault. GPU load and temperatures were not measured.
+
+**Cause: not known.** Parallel load, the driver, other software and the hardware or its settings are possible; none is proven. A contribution of the parallel tests cannot be excluded. Nothing found so far points to code of Build 006.7, which does not prove that it had no part.
+
+**Handling.** The script carried on with further D3D12 tests after the reset, and both aborted groups were repeated at once and in parallel. Both groups passed completely (30 and 32), as in the full run on the commit before. This procedure was not careful enough and is no longer allowed: see "Test execution and system load" in [AGENTS.md](../../AGENTS.md).
 
 ## Test track
 

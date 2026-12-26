@@ -15,6 +15,20 @@ Applies to Codex, Claude Code and any other contributor. The project owner sets 
 - Verify the destination is writable and has enough free space before starting. Never use `C:\` or the Windows user profile as a fallback. If the destination is unavailable, report the blocker before creating a copy or starting the build.
 - After successful validation, preserve required reports and verify all changes and commits are saved outside the temporary workspace. Check untracked and ignored files too. Remove only unused temporary workspaces and artifacts created for this task. Use `git worktree remove` without force for linked worktrees. If ownership, active use or backup status is uncertain, leave the files in place and report them.
 
+## Test execution and system load
+
+These rules apply to every build and every agent, including Codex, Claude Code, their subagents and future agents. They also apply to scripts that start tests.
+
+- Run Unreal tests that use D3D12 one after another: one editor or game instance at a time, also across separate project copies and agents. Before a start, check that no other test instance is using the GPU.
+- Start several GPU-intensive Unreal instances at the same time only after explicit approval by the project owner. An approval covers the named run only.
+- Before and during long or resource-intensive tests, consider CPU, RAM, GPU load, VRAM and temperatures. Free memory alone is not sufficient. If a value cannot be read, say so; do not assume that it is fine.
+- Inform the project owner before unusually high system load: what will run, how many processes and roughly how long. The machine is also the owner's desktop.
+- After a GPU or driver reset (for example `DXGI_ERROR_DEVICE_RESET`, `DXGI_ERROR_DEVICE_REMOVED` or a Windows TDR), stop all affected test runs, including the remaining steps of scripts. Save the available diagnostics first: Unreal logs, crash reports, and Windows event log and error reporting entries with times and driver version. Report the reset to the owner. Do not start an immediate parallel repeat; repeat later, one run at a time, and record both the reset and the repeat.
+- Tests with NullRHI and C++ compilation may still run in parallel within the available resources. Keep separate project copies for tests that write assets.
+- Never state an unproven cause of a crash as fact.
+
+Reason: the driver timeouts during Build 006.7, see [Docs/RailwayEditor/BUILD006_07_VALIDATION.md](Docs/RailwayEditor/BUILD006_07_VALIDATION.md#graphics-driver-reset).
+
 ## Technical rules
 
 - Native C++ is the primary language and remains available to SDK consumers and custom vehicle/route plugins. Blueprints and data assets are optional authoring/integration tools; do not move physical computation into Blueprint graphs.
