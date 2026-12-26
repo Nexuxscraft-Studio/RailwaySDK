@@ -747,7 +747,7 @@ See [quickstart](Docs/RailwayEditor/GEODATA_QUICKSTART.md), [workflow and handov
 The wizard generates native Landscapes from the checked line and heights and adds light and sky on request. **Generate Landscape** and
 **Add Light and Sky** do the same for an open route. One service, `FRailwayTerrainBuild` in RailwayGeoEditor, runs the existing
 `FRailwayTerrainCorridorService` tile by tile with check, consent for gaps, stop, rollback and status. Changed modules: RailwayGeoEditor,
-RailwayEditor, tests. No runtime module, no Build.cs of a runtime module, no asset schema; the creation journal has format 3.
+RailwayEditor, tests; RailwayDefinitions only for schema 3 of the route (see below). No Build.cs of a runtime module; the creation journal has format 3.
 The gap of 006.4 is closed: a line or width that differs from the terrain settings is reported and blocks the generation.
 Not included: imagery (006.6), track (006.7), stored footprint of the trackbed (proposed for 006.9).
 
@@ -775,9 +775,22 @@ Gernrode (provisional origin 51.725 N, 11.135 E, 200 m; self-drawn line of 1.98 
 `Corridor.RealRoute`: 21317 collision hits after reload and again after unload and load, max 2.7 mm; 2044 border vertices, 0 different.
 This is the accuracy of the conversion, not of the survey. The disk size is from an earlier run of the same build.
 
+### Follow-up from the owner's manual QA (2026-12-26)
+
+1. **The route had no reference to its level.** `URailwayRouteDefinition` has `Level`, a soft reference to the `UWorld`, and is schema 3. The wizard sets it, Open Route opens it,
+   the asset editor and Route Properties show it with **Open Route** and **Use Open Level**. Older assets load unchanged with an empty level; it is only assigned after a question or a click.
+   Undo Creation now keeps a new level when the route that refers to it stays.
+2. **Route Properties stayed empty after a click.** Rows reported a selection only when the mouse button was released. If the editor lost the mouse before, for example because another
+   window opened, the row looked selected but nothing was shown, and further clicks on it had no effect. This was reproduced with mouse events; that it is what the owner saw is likely, not proven.
+   Rows now report on press, and the route itself is selected after opening, after a level change and after a restart. Actors of a closed level are released at once.
+
+Checks: Development Editor and Win64 Shipping built; after the Shipping build only a test changed. NullRHI 130/130 without failure; the 15 tests from above and the two new ones for mouse and restart only note what is missing there.
+D3D12: selection, route level, restart, workspace, wizard and geodata windows, all `Railway.Editor.Terrain.*`, and the two real routes with 250 m of official data. The restart ran with a copy of the owner's route.
+An independent review found one medium and six low points, all fixed. MQA-002 is not included: its content was not available.
+
 Independent QA review found two critical points (Undo could delete terrain of others; height layers could be lost in a failed replacement) and further ones.
 All critical and medium points are fixed and were checked again; the two critical ones have regression tests. See [review](Docs/RailwayEditor/REVIEWS/BUILD006_05_REVIEW.md).
-NOT RUN: any check by a person, native dialogs, killing the editor during a run (only a rebuilt journal), Play In Editor or change of the level during a run,
+NOT RUN: any check by a person except the two observations above, native dialogs, killing the editor during a run (only a rebuilt journal), Play In Editor or change of the level during a run,
 source control and locked files, full disk (only simulated), packaged run (a Shipping build does not prove it), walking over block borders in the game,
 official data of other providers, corridors longer than 2 km with official data.
 See [quickstart](Docs/RailwayEditor/LANDSCAPE_QUICKSTART.md), [environment](Docs/RailwayEditor/ENVIRONMENT_SETUP.md),

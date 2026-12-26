@@ -115,6 +115,7 @@ RailwayMarkers, Turnouts and later modules add their editor parts here. `IRailwa
 | Height at one point from source files | `SampleSourceHeight` (planned) |
 | Data root for a folder | `FRailwayDataRoots::Find/FindOrAdd` (**exists** since 006.4). The caller shows the folder and asks |
 | Place, author, default gauge | `Region`, `Author`, `DefaultGaugeMeters` in `URailwayRouteDefinition`, schema 2 (**exists** since 006.3). 0 m: not set. Track tools take it as the start value of a new track and must also work without it |
+| Level of a route | `Level`, a soft reference to the `UWorld`, in `URailwayRouteDefinition`, schema 3 (**exists** since 006.5). Empty in older assets until the user assigns it. `URailwayEditorSubsystem::OpenRouteWithLevel`, `AssignOpenLevel`, `CanAssignOpenLevel`, `LevelOf` and `FindLevels` work with it. A cook that includes the route follows this reference to its level |
 | Level and anchor, journal, undo | `FRailwayRouteCreation` (**exists** since 006.3, private to RailwayEditor). It replaces the planned `FRailwayLevelService`, because level, anchor and journal belong to one run |
 
 ## 6. Imagery

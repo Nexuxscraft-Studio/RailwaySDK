@@ -167,6 +167,7 @@ inline void CheckRoute(FAutomationTestBase& Test, const FRailwayRouteDraft& Draf
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	Test.TestEqual(TEXT("Level is open"), World->GetPackage()->GetName(), RailwayWizard::LevelPackage(Draft));
 	Test.TestTrue(TEXT("World Partition"), World->IsPartitionedWorld());
+	Test.TestTrue(TEXT("The route knows its level"), Route->Level.ToSoftObjectPath() == FSoftObjectPath(World) && !Route->GetPackage()->IsDirty());
 	TArray<ARailwayRouteAnchor*> Anchors;
 	for (TActorIterator<ARailwayRouteAnchor> It(World); It; ++It)
 		if (It->Route.ToSoftObjectPath() == FSoftObjectPath(Route)) Anchors.Add(*It);

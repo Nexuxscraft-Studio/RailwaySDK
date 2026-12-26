@@ -5,6 +5,7 @@
 #include "RailwayGeoDefinitionTypes.h"
 #include "RailwayDefinitions.generated.h"
 
+class UWorld;
 class UStaticMesh;
 class URailwayTrackVisualDefinition;
 
@@ -286,6 +287,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
 	FText Description;
 
+	/**
+	 * Level that contains the route. "Open Route" opens it. Empty in routes made before schema 3 until the user assigns it;
+	 * the route itself works without it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
+	TSoftObjectPtr<UWorld> Level;
+
 	/** Place or region of the route. Optional. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Route")
 	FText Region;
@@ -307,9 +315,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Geo")
 	TSoftObjectPtr<URailwayTerrainDefinition> Terrain;
 
-	/** Schema 2 added Region, Author and DefaultGaugeMeters. */
+	/** Schema 2 added Region, Author and DefaultGaugeMeters, schema 3 added Level. */
 	URailwayRouteDefinition();
-	virtual int32 GetCurrentSchemaVersion() const override { return 2; }
+	virtual int32 GetCurrentSchemaVersion() const override { return 3; }
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 

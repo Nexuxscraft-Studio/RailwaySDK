@@ -4,6 +4,7 @@
 
 class FLayoutExtender;
 class SWidget;
+class URailwayRouteDefinition;
 
 /** Panels of the workspace: normal dock tabs of the level editor. */
 namespace RailwayWorkspace
@@ -33,6 +34,13 @@ namespace RailwayWorkspace
 	bool AskAboutLevelChanges();
 	/** Loads the terrain blocks next to a place and shows them. False if there are none. */
 	bool ShowTerrain(FName RouteId, const FVector& Place);
+	/**
+	 * Opens a route together with its level, after asking about unsaved changes. A route without a level is offered the level
+	 * that contains it. False if the user cancelled.
+	 */
+	bool OpenRoute(URailwayRouteDefinition* Route);
+	/** Tests answer questions with this. */
+	extern TFunction<EAppReturnType::Type(const FText& Question)> Answer;
 	/** Asks for a route asset and opens it. */
 	void ChooseRoute();
 	/** Moves the level viewport to a place, in cm. */

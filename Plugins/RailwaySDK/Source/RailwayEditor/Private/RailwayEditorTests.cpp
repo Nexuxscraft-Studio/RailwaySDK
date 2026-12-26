@@ -181,7 +181,7 @@ bool FRailwayEditorContextTest::RunTest(const FString&)
 	TestTrue(TEXT("Anchor found"), Editor->Context()->Anchor() == Anchor);
 	TestTrue(TEXT("Editable: ") + Why.ToString(), Editor->CanEdit(Why));
 	for (const auto& Issue : Editor->Issues())
-		TestTrue(TEXT("Only notes: ") + Issue.What.ToString(), Issue.Severity == ERailwayIssueSeverity::Info);
+		TestTrue(TEXT("Only notes: ") + Issue.What.ToString(), Issue.Severity == ERailwayIssueSeverity::Info || Issue.Code == TEXT("Route.NoLevel")); // the level of the test is not saved
 	TestEqual(TEXT("Position of the anchor is the origin"), RailwayRouteOutline::DescribePosition(*Editor->Context(), Anchor->GetActorLocation()).ToString(),
 		FString(TEXT("51.000000 N  9.000000 E  H 200.00 m")));
 

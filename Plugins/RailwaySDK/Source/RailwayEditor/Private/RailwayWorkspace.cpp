@@ -25,6 +25,7 @@
 #include "SRailwayLandscapeWindow.h"
 #include "SRailwayRouteWizard.h"
 #include "Styling/AppStyle.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -194,9 +195,41 @@ void RailwayWorkspace::ChooseRoute()
 	Config.AssetClassNames.Add(URailwayRouteDefinition::StaticClass()->GetClassPathName());
 	const TArray<FAssetData> Chosen = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get().CreateModalOpenAssetDialog(Config);
 	if (Chosen.IsEmpty()) return;
+	OpenRoute(Cast<URailwayRouteDefinition>(Chosen[0].GetAsset()));
+}
+
+TFunction<EAppReturnType::Type(const FText&)> RailwayWorkspace::Answer;
+
+bool RailwayWorkspace::OpenRoute(URailwayRouteDefinition* Route)
+{
+	const auto Ask = [](EAppMsgType::Type Buttons, EAppReturnType::Type Default, const FText& Text) { return Answer ? Answer(Text) : FMessageDialog::Open(Buttons, Default, Text); };
+	auto* Editor = URailwayEditorSubsystem::Get();
+	const TStrongObjectPtr<URailwayRouteDefinition> Keep(Route); // the asset must survive the change of the level
 	FText Error;
-	if (!URailwayEditorSubsystem::Get()->OpenRoute(Cast<URailwayRouteDefinition>(Chosen[0].GetAsset()), Error))
-		FMessageDialog::Open(EAppMsgType::Ok, Error);
+	FString Level;
+	bool bAssign = false;
+	if (IsValid(Route))
+	{
+		Level = URailwayEditorSubsystem::LevelOf(*Route);
+		if (Level.IsEmpty())
+			if (const auto Found = URailwayEditorSubsystem::FindLevels(*Route); Found.Num() == 1)
+			{
+				const auto Choice = Ask(EAppMsgType::YesNoCancel, EAppReturnType::Cancel, FText::Format(LOCTEXT("OfferLevel", "The route '{0}' has no level yet, but the level {1} contains it.\n\nOpen this level and assign it to the route? The route asset is changed and has to be saved afterwards. 'No' opens the route without its level."),
+					Route->DisplayName, FText::FromString(Found[0])));
+				if (Choice == EAppReturnType::Cancel) return false;
+				bAssign = Choice == EAppReturnType::Yes;
+				if (bAssign) Level = Found[0];
+			}
+		const UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!Level.IsEmpty() && (!World || World->GetPackage()->GetName() != Level) && FPackageName::DoesPackageExist(Level) && !AskAboutLevelChanges()) return false;
+	}
+	if (!Editor->OpenRouteWithLevel(Route, Error, Level))
+	{
+		Ask(EAppMsgType::Ok, EAppReturnType::Ok, Error);
+		return IsValid(Route) && Editor->OpenRoute(Route, Error); // so that the user can correct it in Route Properties
+	}
+	if (bAssign && !Editor->AssignOpenLevel(Route, Error)) Ask(EAppMsgType::Ok, EAppReturnType::Ok, Error);
+	return true;
 }
 
 void RailwayWorkspace::FocusPlace(const FVector& World)

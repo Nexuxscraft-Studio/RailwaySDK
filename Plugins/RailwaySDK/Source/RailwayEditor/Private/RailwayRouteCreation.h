@@ -100,7 +100,7 @@ public:
 	const TArray<FText>& EnvironmentReport() const { return EnvironmentLines; }
 	URailwayRouteDefinition* LoadRoute() const;
 
-	/** Test hook: return true to stop at this point, before or after the work of the step. */
+	/** Test hook: return true to stop at this point, before or after the work of the step. Count: between saving the level in the route and noting that. */
 	static TFunction<bool(ERailwayCreationStep, bool bAfterWork)> Fault;
 
 private:
@@ -109,6 +109,8 @@ private:
 	bool IsStillFree(ERailwayCreationStep Step, FText& Error) const;
 	bool CreateAssets(FText& Error);
 	bool OpenLevel(FText& Error);
+	/** Writes the level into the route asset. Only possible once the level exists. */
+	bool LinkLevel(FText& Error);
 	bool PlaceAnchor(FText& Error);
 	/** One unit of work. bMore: the step is not finished yet. */
 	bool ImportGeodata(bool& bMore, FText& Error);

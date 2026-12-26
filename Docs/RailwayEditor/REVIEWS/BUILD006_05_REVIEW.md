@@ -51,6 +51,20 @@ The fix of C1 to C3 was checked again.
 
 The reviewer confirmed that M1 is closed and found no other defect of medium or higher severity in the changes.
 
+## Follow-up: level of the route and selection
+
+Read-only review of the changes after the owner's manual QA. The reviewer ran nothing. The fixes were tested, but not reviewed again.
+
+| # | Severity | Finding | Result |
+|---|---|---|---|
+| F1 | medium | Undo could delete a new level but keep the edited route that refers to it | the level stays with the route; test |
+| F2 | low | after a crash and a continuation, a later edit of the route lost its protection | the journal marks only the save itself; test |
+| F3 | low | a creation begun with an earlier build could take its own change for one of the user | same mark in each step; **not tested** with such a journal |
+| F4 | low | wrong reason in the undo list | own list of ignored files |
+| F5 | low | a level could be offered that only refers to the route, or while the project is still read | only actors that are route anchors count, no offer while reading; **not tested**. In levels without external actors any reference still counts; the assignment then checks the anchor |
+| F6 | low | advice to open a level that is already open | other advice; test |
+| F7 | low | an old error text could stop the opening | cleared at the start |
+
 ## Confirmed by the review
 
 Units, axes and offsets; heights against the source; one generation service for wizard and window; cancel and consent; detection of a different line or width; lifetimes of background work; visibility and collision of cut areas.

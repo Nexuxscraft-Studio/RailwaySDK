@@ -7,7 +7,9 @@
 #include "GeoUnreal/RailwayGeoSubsystem.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
 #include "GeoTerrainBuild.h"
+#include "Misc/PackageName.h"
 #include "RailwayDefinitions.h"
+#include "RailwayEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
 
@@ -222,9 +224,20 @@ void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<F
 			Report(Info, TEXT("Geodata.Gaps"), FText::Format(LOCTEXT("GapsWhat", "The elevation data covers {0} of {1} tiles completely."), Full, Tiles), LOCTEXT("GapsFix", "Add files for the missing area with Import Geodata, or use a narrower corridor."), Manifest);
 	}
 
+	const FString Level = URailwayEditorSubsystem::LevelOf(*Route), OpenLevel = GetNameSafe(GEditor->GetEditorWorldContext().World() ? GEditor->GetEditorWorldContext().World()->GetPackage() : nullptr);
+	if (Level.IsEmpty())
+		Report(Warning, TEXT("Route.NoLevel"), LOCTEXT("NoLevelWhat", "The route has no level, so Open Route cannot open it."),
+			LOCTEXT("NoLevelFix", "Open the level that contains the route, select the route and press 'Use Open Level' in its properties. Then save the route."), Route);
+	else if (!FPackageName::DoesPackageExist(Level))
+		Report(Error, TEXT("Route.LevelMissing"), FText::Format(LOCTEXT("LevelGoneWhat", "The level of the route was not found: {0}."), FText::FromString(Level)),
+			LOCTEXT("LevelGoneFix", "Restore the level, or open the right one and press 'Use Open Level' in the properties of the route."), Route);
+	else if (!Context.Anchors.IsEmpty() && Level != OpenLevel)
+		Report(Warning, TEXT("Route.OtherLevel"), FText::Format(LOCTEXT("OtherLevelWhat", "This level contains the route, but another level is assigned to it: {0}."), FText::FromString(Level)),
+			LOCTEXT("OtherLevelFix", "Open the assigned level with Open Route, or press 'Use Open Level' in the properties of the route."), Route);
 	if (Context.Anchors.IsEmpty())
 		Report(Warning, TEXT("Level.NoAnchor"), LOCTEXT("NoAnchorWhat", "This level does not contain the route."),
-			LOCTEXT("NoAnchorFix", "Open the level of the route, or place a Railway Route Anchor and choose this route in it."), Route);
+			Route->Level.IsNull() || Level == OpenLevel ? LOCTEXT("NoAnchorFix", "Open the level of the route, or place a Railway Route Anchor and choose this route in it.")
+				: LOCTEXT("OpenLevelFix", "Use Open Route to open the level of the route."), Route);
 	for (const auto& Weak : Context.Anchors)
 	{
 		const auto* Anchor = Weak.Get();

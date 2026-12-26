@@ -100,11 +100,14 @@ private:
 	TSharedRef<ITableRow> MakeRow(FRailwayOutlineNodePtr Node, const TSharedRef<STableViewBase>& Owner)
 	{
 		return SNew(STableRow<FRailwayOutlineNodePtr>, Owner).Padding(FMargin(0, 2))
+		// The default reports a selection when the button is released. If the mouse is lost before, the row looks selected but
+		// nobody knows, and further clicks on it report nothing because it already is selected.
+		.SignalSelectionMode(ETableRowSignalSelectionMode::Instantaneous)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)
 			[SNew(SBox).WidthOverride(16).HeightOverride(16)[SNew(SImage).Image(FAppStyle::GetBrush(Node->Icon)).ColorAndOpacity(FSlateColor::UseForeground())]]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(STextBlock).Text(Node->Label)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(STextBlock).Tag(Node->Item.Kind).Text(Node->Label)]
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(8, 0)
 			[SNew(STextBlock).Text(Node->Status).ToolTipText(Node->Status).ColorAndOpacity(FSlateColor::UseSubduedForeground()).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
 		];
@@ -137,10 +140,14 @@ private:
 
 	void ShowSelection()
 	{
+		TArray<FRailwayOutlineNodePtr> Wanted;
+		for (const auto& Item : Editor().Selection())
+			if (const auto Node = Roots.IsEmpty() ? nullptr : RailwayRouteOutline::Find(Roots[0], Item)) Wanted.Add(Node);
+		const auto Now = Tree->GetSelectedItems();
+		if (Now.Num() == Wanted.Num() && !Now.ContainsByPredicate([&Wanted](const auto& Node) { return !Wanted.Contains(Node); })) return;
 		TGuardValue Guard(bUpdating, true);
 		Tree->ClearSelection();
-		for (const auto& Item : Editor().Selection())
-			if (const auto Node = Roots.IsEmpty() ? nullptr : RailwayRouteOutline::Find(Roots[0], Item)) Tree->SetItemSelection(Node, true);
+		for (const auto& Node : Wanted) Tree->SetItemSelection(Node, true);
 	}
 
 	void OnTreeSelection(FRailwayOutlineNodePtr, ESelectInfo::Type)
@@ -183,7 +190,7 @@ public:
 		ChildSlot
 		[
 			WithRoute(SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(4)[SNew(STextBlock).Text(this, &SRouteProperties::Title).AutoWrapText(true)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4)[SNew(STextBlock).Tag(TEXT("Properties.Title")).Text(this, &SRouteProperties::Title).AutoWrapText(true)]
 			+ SVerticalBox::Slot().FillHeight(1)[Details.ToSharedRef()])
 		];
 		Editor().OnChanged.AddSP(this, &SRouteProperties::Update);
