@@ -62,16 +62,22 @@ void ARailwayTrackActor::Update()
 #if WITH_EDITOR
 	if (GIsTransacting || GUndo) return; // the component must not become part of a transaction; the next tick follows
 #endif
-	if (BuiltAsset.IsValid() && BuiltRevision == BuiltAsset->GetRevision() && Geometry.Get() == BuiltAsset.Get()) return;
+	const auto* Loaded = Geometry.Get();
+	if (Loaded && Loaded == BuiltAsset.Get() && BuiltRevision == Loaded->GetRevision() && bScaleValid == Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform())) return;
+	if (!Loaded && !Unavailable.IsNull() && Unavailable == Geometry.ToSoftObjectPath()) return;
 	if (IsLoading()) return;
 	const auto* Asset = Geometry.LoadSynchronous();
 	if (!Asset)
 	{
-		if (Problem.IsEmpty()) UE_LOG(LogRailwayRendering, Warning, TEXT("%s: the track geometry could not be loaded: %s"), *GetName(), *Geometry.ToString());
+		UE_LOG(LogRailwayRendering, Warning, TEXT("%s: the track geometry could not be loaded: %s"), *GetName(), *Geometry.ToString());
+		Unavailable = Geometry.ToSoftObjectPath();
+		BuiltAsset.Reset();
+		Built = {};
 		Problem = TEXT("The track geometry could not be loaded.");
 		Render->SetInputError(Problem);
 		return;
 	}
+	Unavailable.Reset();
 	BuiltAsset = Asset;
 	BuiltRevision = Asset->GetRevision();
 	Build(*Asset);
@@ -88,7 +94,8 @@ void ARailwayTrackActor::Build(const URailwayTrackGeometryDefinition& Asset)
 	};
 	const auto* Track = Asset.FindTrack(TrackId);
 	if (!Track) return Fail(FString::Printf(TEXT("The asset does not contain the track %s."), *TrackId.ToString()));
-	if (!Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform())) return Fail(TEXT("The scale of the track must be 1."));
+	bScaleValid = Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform());
+	if (!bScaleValid) return Fail(TEXT("The scale of the track must be 1."));
 #if WITH_EDITOR
 	const bool bVisualChanged = Render->ConsumeDefinitionChange();
 #else
@@ -124,6 +131,7 @@ void ARailwayTrackActor::Build(const URailwayTrackGeometryDefinition& Asset)
 	}
 	BuiltVisual = Track->Visual;
 	Render->StreamingViewLocation = ViewLocation();
+	LastView = FVector(UE_MAX_FLT);
 	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Report, &Assets);
 	if (Render->GetState() == ERailwayRenderState::Error) Problem = Render->GetLastError();
 }
@@ -156,6 +164,18 @@ void ARailwayTrackActor::Tick(float DeltaSeconds)
 void ARailwayTrackActor::Advance()
 {
 	if (LastFrame == GFrameCounter) return;
+	// All tracks share the time of a frame, so that many of them do not add up. The first ones are finished first.
+	static uint64 Frame = 0;
+	static double Used = 0;
+	if (Frame != GFrameCounter)
+	{
+		Frame = GFrameCounter;
+		Used = 0;
+	}
+	constexpr double Share = 0.004; // s
+	if (Used > Share) return;
+	const double Began = FPlatformTime::Seconds();
+	ON_SCOPE_EXIT { Used += FPlatformTime::Seconds() - Began; };
 	LastFrame = GFrameCounter;
 #if WITH_EDITOR
 	if (GIsTransacting || GUndo) return;
@@ -167,13 +187,20 @@ void ARailwayTrackActor::Advance()
 	}
 #endif
 	Update();
-	if (Render->GetAlignment()) Render->PumpStreaming(ViewLocation());
+	if (!Render->GetAlignment()) return;
+	const FVector View = ViewLocation();
+	if (Render->GetState() == ERailwayRenderState::Ready && View.Equals(LastView, 1)) return;
+	LastView = View;
+	Render->PumpStreaming(View);
 }
 
 #if WITH_EDITOR
 void ARailwayTrackActor::PostEditUndo()
 {
 	Super::PostEditUndo();
+	// A deleted actor comes back without its meshes, which are not part of the undo history.
+	Built = {};
+	BuiltVisual = nullptr;
 	Invalidate();
 }
 #endif

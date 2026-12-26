@@ -32,7 +32,7 @@ FRailwayTrackLaying::FRailwayTrackLaying(URailwayTrackEditing& InEditing) : Edit
 		S.ElevationRoute = Route;
 		S.Changed();
 	}
-	Settings = S.OnChanged.AddRaw(this, &FRailwayTrackLaying::Refresh);
+	Settings = S.OnChanged.AddRaw(this, &FRailwayTrackLaying::OnSettingsChanged);
 }
 
 FRailwayTrackLaying::~FRailwayTrackLaying()
@@ -70,9 +70,10 @@ TArray<double> FRailwayTrackLaying::Offsets() const
 
 void FRailwayTrackLaying::SetTarget(const FRay& World)
 {
+	// A turn of the wheel reports the same place again; its message stays until the mouse moves.
+	if (!Ray || !Ray->Origin.Equals(World.Origin, 1e-3) || !Ray->Direction.Equals(World.Direction, 1e-9)) Notice = {};
 	Ray = World;
 	Plan.Reset();
-	Notice = {};
 	Refresh();
 }
 
@@ -82,13 +83,6 @@ void FRailwayTrackLaying::SetTarget(const FVector2D& InPlan)
 	Plan = InPlan;
 	Notice = {};
 	Refresh();
-}
-
-void FRailwayTrackLaying::ClearTarget()
-{
-	Ray.Reset();
-	Plan.Reset();
-	Now = {};
 }
 
 /** Plan position under the mouse and the track end that holds it. */
@@ -114,7 +108,7 @@ void FRailwayTrackLaying::FindTarget()
 	if (!Lines.IsEmpty()) Own = FVector2D(Lines[0].End.Position.X, Lines[0].End.Position.Y);
 	// Track above the ground: what the user points at counts, not the ground behind it.
 	if (Ray)
-		if (const auto Hit = Editing.Pick(*Ray, 0.02))
+		if (const auto Hit = Editing.Pick(*Ray, 0.02); Hit && Hit->Distance <= Set().SnapDistanceMeters)
 		{
 			const auto* View = Editing.Find(Hit->Track);
 			const bool bEnd = Hit->Station * 2 > View->Track->GetHorizontalLength();
@@ -150,24 +144,64 @@ void FRailwayTrackLaying::Refresh()
 
 bool FRailwayTrackLaying::HeightAt(const FVector2D& Place, double& Z, FRailwayLayPreview& Out) const
 {
-	if (Set().bSnapToTerrain && !Set().bGradientLock)
+	// Gradient Lock sets the height of segments, not of a start.
+	if (Set().bSnapToTerrain)
 	{
 		const auto State = Editing.Ground(Place, Z);
 		if (State == ERailwayGround::NotLoaded) Out.Say(Error, LOCTEXT("GroundNotLoaded", "The terrain is not loaded here, so its height is unknown. Load the region in the World Partition window, or switch off Snap to Terrain."));
 		else if (State == ERailwayGround::None) Out.Say(Error, LOCTEXT("GroundNone", "There is no terrain here. Switch off Snap to Terrain to use Elevation or Gradient."));
+		Out.bHeight = State == ERailwayGround::Ok;
 		Z += Set().ElevationOffsetMeters;
 		return State == ERailwayGround::Ok;
 	}
 	const auto Height = Editing.ToLocalHeight(Place, Set().ElevationMeters + Set().ElevationOffsetMeters);
 	if (Height) Z = *Height;
-	else Out.Say(Error, LOCTEXT("NoHeight", "The height cannot be converted. Check the geo reference of the route."));
+	else Out.bHeight = false, Out.Say(Error, LOCTEXT("NoHeight", "The height cannot be converted. Check the geo reference of the route."));
 	return Height.IsSet();
+}
+
+double FRailwayTrackLaying::GaugeOfSettings() const
+{
+	const auto* Context = URailwayEditorSubsystem::Get()->Context();
+	return !Set().bGaugeFromRoute ? Set().GaugeMillimeters / 1000 : Context && Context->Route.IsValid() ? Context->Route->DefaultGaugeMeters : 0;
+}
+
+/** Until the first segment is confirmed, direction, gauge and parallels of the start follow the settings. Its height stays. */
+void FRailwayTrackLaying::OnSettingsChanged()
+{
+	if (bBusy) return;
+	if (!Lines.IsEmpty() && StartPlan && Lines[0].Track.IsNone() && !StartedAt)
+	{
+		const auto Before = Lines;
+		const auto GaugeBefore = Gauge;
+		const TOptional<FVector2D> PlanBefore = Plan;
+		const auto HeldBefore = Held;
+		FRailwayLayPreview Out;
+		Out.bValid = true;
+		TArray<FLine> Begin;
+		bool bDirection, bGrade;
+		Held.Reset();
+		Plan = StartPlan;
+		if (StartAt(Out, Begin, bDirection, bGrade, false))
+		{
+			for (auto& Line : Begin) Line.End.Elevation = Before[0].End.Elevation;
+			Lines = MoveTemp(Begin);
+			bHasDirection = bDirection;
+			bHasGrade = bGrade;
+			GaugeSetting = GaugeOfSettings();
+			if (Lines.Num() == 1) Group.Invalidate();
+			else if (!Group.IsValid()) Group = FGuid::NewGuid();
+		}
+		else Gauge = GaugeBefore; // the reason is named by the preview or at the next start
+		Plan = PlanBefore;
+		Held = HeldBefore;
+	}
+	Refresh();
 }
 
 bool FRailwayTrackLaying::GaugeOf(FTrackGaugeDesc& Out, FRailwayLayPreview& Say) const
 {
-	const auto* Context = URailwayEditorSubsystem::Get()->Context();
-	const double Value = !Set().bGaugeFromRoute ? Set().GaugeMillimeters / 1000 : Context && Context->Route.IsValid() ? Context->Route->DefaultGaugeMeters : 0;
+	const double Value = GaugeOfSettings();
 	if (Value <= 0)
 	{
 		Say.Say(Error, LOCTEXT("NoGauge", "The route has no default gauge. Switch off Gauge of Route and enter the gauge, or set the default gauge in the route."));
@@ -175,7 +209,7 @@ bool FRailwayTrackLaying::GaugeOf(FTrackGaugeDesc& Out, FRailwayLayPreview& Say)
 	}
 	double Width;
 	FText Warn;
-	const FText Why = URailwayTrackEditing::CheckVisual(Set().Visual, Value, GaugeDepth, 0, Width, Warn);
+	const FText Why = Editing.CheckVisualAgain(Set().Visual, Value, GaugeDepth, 0, Width, Warn);
 	if (!Why.IsEmpty()) Say.Say(Error, Why);
 	else if (!Warn.IsEmpty()) Say.Say(Warning, Warn);
 	Out = {Value, Width, GaugeDepth};
@@ -245,7 +279,7 @@ bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLin
 		}
 		End.Position = {Place.X, Place.Y};
 		const bool bHeight = HeightAt(Place, End.Elevation, Out);
-		if (bHeight && S.bSnapToTerrain && !S.bGradientLock) Out.Snaps.Add(LOCTEXT("SnapTerrain", "Terrain"));
+		if (bHeight && S.bSnapToTerrain) Out.Snaps.Add(LOCTEXT("SnapTerrain", "Terrain"));
 		if (!GaugeOf(Gauge, Out) || !bHeight) return false;
 		if (S.bStartDirection)
 		{
@@ -269,7 +303,8 @@ void FRailwayTrackLaying::PreviewStart()
 	{
 		// The place of an invalid start is still shown, at the height of the plane.
 		double Z = 0;
-		if (Editing.Ground(FVector2D(Now.From), Z) == ERailwayGround::Ok) Now.From.Z = Now.To.Z = Z;
+		if (Editing.Ground(FVector2D(Now.From), Z) != ERailwayGround::Ok) Z = Editing.ToLocalHeight(FVector2D(Now.From), Set().ElevationMeters).Get(0);
+		Now.From.Z = Now.To.Z = Z;
 	}
 }
 
@@ -392,8 +427,21 @@ void FRailwayTrackLaying::PreviewSegment()
 			for (const auto& Issue : Side.Issues) Explain(Issue);
 			Now.Parts.Add(MoveTemp(Side));
 		}
-	if (!TrackIds().IsEmpty() && (Parallels.Num() != Lines.Num() || [&] { for (int32 I = 0; I < Lines.Num(); ++I) if (Parallels[I] != Lines[I].Offset) return true; return false; }()))
+	if (Parallels.Num() != Lines.Num() || [&] { for (int32 I = 0; I < Lines.Num(); ++I) if (Parallels[I] != Lines[I].Offset) return true; return false; }())
 		Now.Say(Info, LOCTEXT("ParallelLater", "Changed parallel settings take effect with the next track. Finish this one first."));
+
+	if (GaugeOfSettings() != GaugeSetting)
+		Now.Say(Info, LOCTEXT("GaugeLater", "The changed gauge takes effect with the next track. Finish this one first."));
+	const auto* Goes = Editing.Find(Lines[0].Track);
+	if (!Goes || !Goes->Stored() || Goes->Stored()->Visual != S.Visual)
+	{
+		// This part begins a new track, so its construction has to fit.
+		double Width;
+		FText Warn;
+		const FText Why = Editing.CheckVisualAgain(S.Visual, Gauge.Gauge, Gauge.GaugeMeasurementDepth, Part.Start.Cant != 0 ? Gauge.CantReferenceWidth : 0, Width, Warn);
+		if (!Why.IsEmpty()) Now.Say(Error, Why);
+		else if (!Warn.IsEmpty()) Now.Say(Warning, Warn);
+	}
 
 	// The same builder as for saved track, so that a green preview can always be confirmed.
 	std::shared_ptr<const FTrackAlignment> Reference;
@@ -481,6 +529,7 @@ void FRailwayTrackLaying::Explain(const FIssue& I)
 	case EIssue::JoinTransition: Text = FText::Format(LOCTEXT("IssueJoinTransition", "The curve would be only {0} m long, which is too short for the transitions. Use a larger radius or shorter transitions."), Number(I.Limit, 1)); break;
 	case EIssue::JoinShift: Text = FText::Format(LOCTEXT("IssueShift", "A sideways shift of {0} m is not possible with this radius and these transitions. Change one of them."), Number(I.Value, 3)); break;
 	case EIssue::JoinMode: Text = LOCTEXT("IssueJoinMode", "A single transition cannot reach the end of another track. Use a curve; its transitions are added."); break;
+	case EIssue::JoinSide: Text = I.Value < 0 ? LOCTEXT("IssueSideLeft", "This end needs a curve to the left, but Side is set to Right.") : LOCTEXT("IssueSideRight", "This end needs a curve to the right, but Side is set to Left."); break;
 	case EIssue::GradeTooShort: Text = FText::Format(LOCTEXT("IssueVertical", "The vertical curve needs {0} m, but the segment is {1} m long. Use a longer segment or a smaller vertical curve radius."), Number(I.Value, 1), Number(I.Limit, 1)); break;
 	case EIssue::HeightNotReachable:
 		{
@@ -494,6 +543,7 @@ void FRailwayTrackLaying::Explain(const FIssue& I)
 	case EIssue::LockAtJoin: Text = LOCTEXT("IssueLock", "With the locked gradient, the track does not meet the height or gradient of the other end. Switch off Gradient Lock or change the gradient."); break;
 	case EIssue::ParallelRadius: Text = FText::Format(LOCTEXT("IssueParallel", "Parallel track {0} would get a radius of {1} m. Use a larger radius or a smaller track spacing."), I.Track, Number(I.Value, 2)); break;
 	case EIssue::ParallelAccuracy: Text = FText::Format(LOCTEXT("IssueAccuracy", "The transition of parallel track {0} would leave the parallel by more than {1} mm. Use a longer radius or a shorter transition."), I.Track, Number(I.Limit * 1000, 1)); break;
+	case EIssue::ParallelGrade: Text = FText::Format(LOCTEXT("IssueParallelGrade", "there is no room for its second vertical curve, so its gradient at the end differs by {0} per mille. Use a longer segment or a smaller vertical curve radius."), Number(I.Value * 1000, 2)); break;
 	case EIssue::CurvatureJump: Text = LOCTEXT("IssueJump", "The curvature changes suddenly. Automatic Transition Curves avoid this."); break;
 	default: Text = LOCTEXT("IssueBuild", "This segment cannot be calculated. Change the values."); break;
 	}
@@ -521,6 +571,8 @@ bool FRailwayTrackLaying::Click(FText& Error)
 		}
 		Lines = MoveTemp(Begin);
 		StartedAt = Held;
+		StartPlan = Plan;
+		GaugeSetting = GaugeOfSettings();
 		Group.Invalidate();
 		if (Lines.Num() > 1)
 		{
@@ -550,11 +602,11 @@ bool FRailwayTrackLaying::Click(FText& Error)
 		double Width;
 		FText Warn;
 		const bool bChain = Now.Parts[0].Start.Cant != 0; // the reference width belongs to the cant that goes on
-		Error = URailwayTrackEditing::CheckVisual(Set().Visual, Gauge.Gauge, Gauge.GaugeMeasurementDepth, bChain ? Gauge.CantReferenceWidth : 0, Width, Warn);
+		Error = Editing.CheckVisualAgain(Set().Visual, Gauge.Gauge, Gauge.GaugeMeasurementDepth, bChain ? Gauge.CantReferenceWidth : 0, Width, Warn);
 		if (!Error.IsEmpty()) return false;
 		Commit.Gauge.CantReferenceWidth = Gauge.CantReferenceWidth = Width;
 	}
-	const bool bJoined = Held.IsSet();
+	bool bJoined = Held.IsSet();
 	{
 		TGuardValue Guard(bBusy, true);
 		if (!Editing.Commit(Commit, Error)) return false;
@@ -570,7 +622,9 @@ bool FRailwayTrackLaying::Click(FText& Error)
 	StartedAt.Reset();
 	Pairs = Set().Connect == ERailwayConnectMode::Manual ? Editing.OpenPairs(Ids) : TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>();
 	AfterCommit();
-	if (bJoined) Lines.Reset(); // the end of another track is the end of this one
+	// The end of another track is the end of this one, also if it was met without the snap.
+	for (const auto& Line : Lines) bJoined |= Editing.ConnectionAt({Line.Track}) != nullptr;
+	if (bJoined) Lines.Reset();
 	Refresh();
 	return true;
 }
@@ -629,7 +683,7 @@ void FRailwayTrackLaying::OnTracksChanged()
 	if (!bGone && !TrackIds().IsEmpty())
 		for (int32 I = 1; I < Lines.Num(); ++I)
 			if (Length(Lines[I].End.Position - Beside(Lines[0].End, Lines[I].Offset).Position) > 1e-3) bGone = true;
-	if (!bGone && !TrackIds().IsEmpty() && Editing.ConnectionAt({Lines[0].Track})) bGone = true;
+	for (const FName Id : TrackIds()) bGone |= Editing.ConnectionAt({Id}) != nullptr;
 	if (bGone)
 	{
 		Lines.Reset();
@@ -709,7 +763,7 @@ TArray<TPair<FText, FText>> FRailwayTrackLaying::Values() const
 	if (!Now.bShown) return Rows;
 	if (!IsActive() || Now.Parts.IsEmpty() || Now.Parts[0].Elements.empty())
 	{
-		Add(LOCTEXT("ValueStart", "Start elevation"), FText::Format(LOCTEXT("ValueMetres", "{0} m"), Height(Now.From)));
+		Add(LOCTEXT("ValueStart", "Start elevation"), FText::Format(LOCTEXT("ValueMetres", "{0} m"), Now.bHeight ? Height(Now.From) : LOCTEXT("Unknown", "unknown")));
 		return Rows;
 	}
 	const auto& P = Now.Parts[0];

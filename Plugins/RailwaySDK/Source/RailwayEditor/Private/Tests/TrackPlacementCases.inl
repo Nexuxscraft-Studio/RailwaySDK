@@ -440,7 +440,9 @@ inline void Appends(const FCheck& C)
 			{
 				const double T = Cut->GetHorizontalLength() * I / 20;
 				const auto X = Cut->EvaluateTrackFrame(FStation(T)).Value, Y = Track->EvaluateTrackFrame(FStation((std::min)(S0 + T, Track->GetHorizontalLength()))).Value;
-				C.Near("Cut position", Length(X.ReferencePoint - Y.ReferencePoint), 0, 2e-6);
+				// A vertical curve that is cut ends 1 mm before the edge, which changes heights by less than 0.02 mm.
+				C.Near("Cut plan position", std::hypot(X.ReferencePoint.X - Y.ReferencePoint.X, X.ReferencePoint.Y - Y.ReferencePoint.Y), 0, 2e-6);
+				C.Near("Cut height", X.ReferencePoint.Z, Y.ReferencePoint.Z, 2e-5);
 				C.Near("Cut cant", X.Cant.Height, Y.Cant.Height, 1e-8);
 			}
 		}
@@ -515,6 +517,116 @@ inline void Parallels(const FCheck& C)
 	C.True("Tight inside: valid within the bound, or refused", Inner.IsValid() || Has(Inner, EIssue::ParallelAccuracy));
 }
 
+/** Findings of the review of Build 006.7. */
+inline void Regressions(const FCheck& C)
+{
+	// Height and gradient at the end: a parallel of a straight has the same profile.
+	auto Q = Request(EMode::Straight, {});
+	Q.Length = 100;
+	auto P = MakePlan(Q);
+	FHeightRequest H;
+	H.EndElevation = P.Start.Elevation + 1;
+	H.EndGrade = 0;
+	H.VerticalRadius = 1000;
+	MakeProfile(P, H);
+	MakeCant(P, 0);
+	auto S = MakeParallel(P, Beside(P.Start, 4), 4, true, 1000, 1);
+	C.True("Both values: valid", P.IsValid() && S.IsValid() && P.Profile.size() == S.Profile.size());
+	for (std::size_t I = 0; I < P.Profile.size() && I < S.Profile.size(); ++I)
+	{
+		C.Near("Both values: station", S.Profile[I].Station, P.Profile[I].Station, 1e-6);
+		C.Near("Both values: height", S.Profile[I].Elevation, P.Profile[I].Elevation, 1e-8);
+	}
+	C.Near("Both values: gradient", S.End.Grade, 0, 1e-9);
+	// In a curve: the gradient of the same cross-section, 20 per mille / (1 - 4 / 200)
+	auto R = Request(EMode::Curve, {});
+	R.Side = ESide::Right;
+	R.Radius = 200;
+	R.Length = 60;
+	auto B = MakePlan(R);
+	H.EndElevation = B.Start.Elevation + 0.9;
+	H.EndGrade = 0.02;
+	MakeProfile(B, H);
+	MakeCant(B, 0);
+	S = MakeParallel(B, Beside(B.Start, 4), 4, true, 1000, 1);
+	C.True("Curve with both values", B.IsValid() && S.IsValid());
+	C.Near("Curve: gradient", S.End.Grade, 0.02 / 0.98, 1e-9);
+	C.Near("Curve: height", S.End.Elevation, B.End.Elevation, 1e-9);
+	// Limit that is named: 7 m, 30 per mille at both ends, 100 m, R 2000 reach 8.75 to 11.25 m.
+	Q.Start.Elevation = 7;
+	Q.Start.Grade = 0.03;
+	P = MakePlan(Q);
+	H.EndElevation = 8;
+	H.EndGrade = 0.03;
+	H.VerticalRadius = 2000;
+	MakeProfile(P, H);
+	C.True("Too low", Has(P, EIssue::HeightNotReachable));
+	C.Near("Nearest height", P.Issues.back().Limit, 8.75, 1e-5);
+	// Free start: the gradient is known afterwards.
+	P = MakePlan(Q);
+	FHeightRequest Free;
+	Free.bHasGrade = false;
+	Free.EndElevation = 9;
+	MakeProfile(P, Free);
+	C.Near("Free start gradient", P.Start.Grade, 0.02, 1e-12);
+	Free.EndElevation = std::nan("");
+	P = MakePlan(Q);
+	MakeProfile(P, Free);
+	C.True("No height", !P.IsValid());
+	// Radii that are nearly equal
+	for (const double Near : {300., 300.0000001, 300.001, 300.01, 299.9, 310.})
+	{
+		auto N = Request(EMode::Curve, {});
+		N.Start.Curvature = 1 / 300.;
+		N.Side = ESide::Right;
+		N.Radius = Near;
+		N.Length = 40;
+		const auto Next = MakePlan(N);
+		C.True("Nearly equal radius", Next.IsValid());
+		for (const auto& E : Next.Elements) C.True("No tiny element", E.Length >= 0.0999);
+		C.True("Transition only if needed", Next.Elements.size() == (std::abs(Near - 300) < 1e-6 ? 1u : 2u));
+		if (Next.Elements.size() == 1) C.Near("Curvature goes on", Next.Elements[0].StartCurvature, 1 / 300., 0);
+	}
+	Q = Request(EMode::Curve, {});
+	Q.Side = ESide::Right;
+	Q.Radius = -200;
+	Q.Length = 20;
+	C.True("Negative radius", Has(MakePlan(Q), EIssue::Radius));
+	// Joins: side, and the largest radius between parallel ends
+	auto J = Request(EMode::Curve, {});
+	J.Start = {{0, 0}, 0, 0, 0, 0, 0};
+	J.TransitionLength = 20;
+	J.Join = FEnd{{200, 6}, 0, 0, 0, 0, 0};
+	J.Side = ESide::Left;
+	C.True("Shift to the wrong side", Has(MakePlan(J), EIssue::JoinSide));
+	J.Side = ESide::Right;
+	J.Radius = 300;
+	C.True("Shift to the right side", MakePlan(J).IsValid());
+	J.bRadiusFromTarget = true;
+	const auto Largest = MakePlan(J);
+	C.True("Largest radius of a shift", Largest.IsValid());
+	if (Largest.IsValid())
+	{
+		C.Near("Shift x", Largest.End.Position.X, 200, 1e-6);
+		C.Near("Shift y", Largest.End.Position.Y, 6, 1e-6);
+		double Tight = 0;
+		for (const auto& E : Largest.Elements) Tight = (std::max)(Tight, std::abs(E.EndCurvature));
+		J.bRadiusFromTarget = false;
+		J.Radius = 0.99 / Tight;
+		C.True("A smaller radius fits", MakePlan(J).IsValid());
+		J.Radius = 1.01 / Tight;
+		C.True("A larger one does not", !MakePlan(J).IsValid());
+	}
+	// Tangents of 200 m and 200.0005 m that meet at 60 degrees
+	J.bRadiusFromTarget = true;
+	J.Join = FEnd{{200 + 200.0005 * std::cos(1.), 200.0005 * std::sin(1.)}, 1, 0, 0, 0, 0};
+	const auto Even = MakePlan(J);
+	C.True("Nearly equal tangents", Even.IsValid());
+	C.Near("Nearly equal tangents: end", Length(Even.End.Position - J.Join->Position), 0, 1e-6);
+	J.Side = ESide::Left;
+	C.True("Tangents to the wrong side", Has(MakePlan(J), EIssue::JoinSide));
+}
+
 inline int Counts[3] = {};
 /** Random chains: a part that calls itself valid must build, in the track and in its parallels. Fixed seed. */
 inline void Fuzz(const FCheck& C, int Chains, double* OutWorst = nullptr)
@@ -525,12 +637,13 @@ inline void Fuzz(const FCheck& C, int Chains, double* OutWorst = nullptr)
 		State ^= State << 13; State ^= State >> 7; State ^= State << 17;
 		return A + (B - A) * double(State >> 11) / double(1ull << 53);
 	};
-	int Laid = 0, Beyond = 0, Refused = 0;
+	int Laid = 0, Beyond = 0, Refused = 0, Tried[2] = {}, Inexact[2] = {};
 	double Worst = 0;
 	for (int N = 0; N < Chains; ++N)
 	{
 		const auto NewId = Ids();
-		const double Start = Random(0, 1) < 0.3 ? Random(-1e6, 1e6) : Random(-3000, 3000), Offset = Random(0, 1) < 0.5 ? Random(3, 12) : -Random(3, 12);
+		const bool Far = Random(0, 1) < 0.3;
+		const double Start = Far ? Random(-1e6, 1e6) : Random(-3000, 3000), Offset = Random(0, 1) < 0.5 ? Random(3, 12) : -Random(3, 12);
 		FTrackAlignmentDesc Track, Side;
 		FEnd Now{{Start, Start * 0.7}, Random(-3, 3), 0, Random(-50, 900), 0, 0}, NowSide = Beside(Now, Offset);
 		bool bSide = true;
@@ -549,20 +662,36 @@ inline void Fuzz(const FCheck& C, int Chains, double* OutWorst = nullptr)
 			FHeightRequest H;
 			H.bHasGrade = I > 0 && !Track.Horizontal.empty();
 			H.VerticalRadius = Random(200, 5000);
-			if (Random(0, 1) < 0.5) H.EndGrade = Random(-0.06, 0.06);
-			else H.EndElevation = Now.Elevation + Random(-3, 3);
+			const double Given = Random(0, 1);
+			if (Given < 0.6) H.EndGrade = Random(-0.02, 0.02);
+			if (Given > 0.3) H.EndElevation = Now.Elevation + Random(-2, 2);
 			MakeProfile(P, H);
 			MakeCant(P, 0.04);
 			if (!P.IsValid()) continue;
 			if (Track.Horizontal.empty()) Track = ToDesc(P, Narrow, ECantPivot::Centerline, NewId);
 			else Append(Track, P, NewId);
 			++Laid;
-			C.True("Fuzz: valid part builds", BuildPart(Track) != nullptr);
+			const auto Whole = BuildPart(Track);
+			C.True("Fuzz: valid part builds", Whole != nullptr);
+			// Single precision of a mesh: about 0.01 mm at 100 m.
+			std::vector<FStation> At;
+			if (Whole && Whole->SampleStations(FStation(0), FStation(Whole->GetHorizontalLength()), 0.001, 25, At) == ETrackStatus::Ok)
+				for (std::size_t K = 1; K < At.size(); ++K)
+					if (At[K].Value - At[K - 1].Value < 4e-4) C.True("Fuzz: stations " + std::to_string(At[K].Value) + " are too close for a mesh: " + std::to_string((At[K].Value - At[K - 1].Value) * 1e3) + " mm", false);
+			if (Whole && Track.Horizontal.size() > 2)
+			{
+				const std::size_t First = std::size_t(Random(0, double(Track.Horizontal.size()) - 1.01));
+				C.True("Fuzz: a piece of it builds", BuildPart(Extract(Track, *Whole, First, Track.Horizontal.size() - 1)) != nullptr);
+				C.True("Fuzz: the piece before it builds", BuildPart(Extract(Track, *Whole, 0, First)) != nullptr);
+			}
 			if (bSide)
 			{
 				double Error = 0;
 				const auto S = MakeParallel(P, NowSide, Offset, H.bHasGrade, H.VerticalRadius, 1, &Error);
 				bSide = S.IsValid();
+				++Tried[Far];
+				if (Has(S, EIssue::ParallelAccuracy)) ++Inexact[Far];
+				if (bSide && !Has(S, EIssue::ParallelGrade)) C.Near("Fuzz: parallel gradient", S.End.Grade, Beside(P.End, Offset).Grade, 1e-9);
 				if (bSide)
 				{
 					++Beyond;
@@ -580,6 +709,7 @@ inline void Fuzz(const FCheck& C, int Chains, double* OutWorst = nullptr)
 		}
 	}
 	C.True("Fuzz lays enough: " + std::to_string(Laid) + ", parallels " + std::to_string(Beyond) + ", refused " + std::to_string(Refused), Laid > Chains * 3 && Beyond > Chains * 2);
+	for (const int I : {0, 1}) C.True((I ? "Fuzz: far away inexact " : "Fuzz: near inexact ") + std::to_string(Inexact[I]) + " of " + std::to_string(Tried[I]), Inexact[I] * 10 <= Tried[I]);
 	if (OutWorst) *OutWorst = Worst;
 	Counts[0] = Laid; Counts[1] = Beyond; Counts[2] = Refused;
 }

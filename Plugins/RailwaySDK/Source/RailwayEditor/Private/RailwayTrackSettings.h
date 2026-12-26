@@ -193,8 +193,8 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Snapping", meta = (DisplayName = "Track Direction", EditCondition = "bSnapEndpoint"))
 	bool bSnapDirection = true;
 
-	/** Take over the gradient of the track at that end. */
-	UPROPERTY(config, EditAnywhere, Category = "Snapping", meta = (DisplayName = "Track Gradient", EditCondition = "bSnapEndpoint"))
+	/** Take over the gradient of the track at that end. Needs Track Direction. */
+	UPROPERTY(config, EditAnywhere, Category = "Snapping", meta = (DisplayName = "Track Gradient", EditCondition = "bSnapEndpoint && bSnapDirection"))
 	bool bSnapGradient = true;
 
 	/** An end is used if the mouse pointer is closer than this. The nearest one wins. */
@@ -229,8 +229,8 @@ public:
 	FName ElevationRoute;
 
 	static URailwayTrackSettings& Get() { return *GetMutableDefault<URailwayTrackSettings>(); }
-	/** After a change in code: panels and preview follow, and the value is remembered. */
-	void Changed() { SaveConfig(); OnChanged.Broadcast(); }
+	/** After a change in code: panels and preview follow. The tool saves the values when it ends. */
+	void Changed() { OnChanged.Broadcast(); }
 	FSimpleMulticastDelegate OnChanged;
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override

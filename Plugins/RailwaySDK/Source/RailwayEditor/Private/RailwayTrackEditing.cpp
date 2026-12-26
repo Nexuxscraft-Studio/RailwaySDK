@@ -62,13 +62,28 @@ void URailwayTrackEditing::Initialize(FSubsystemCollectionBase& Collection)
 		Reread();
 		Update();
 	});
-	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &URailwayTrackEditing::ShowTracks));
+	Collection.InitializeDependency<URailwayEditorSubsystem>()->OnSelectionChanged.AddWeakLambda(this, [this] { ++Version; });
+	const auto Forget = [this](const UObject* Object)
+	{
+		if (Object && (Object->IsA<URailwayDefinition>() || Object->IsA<UStaticMesh>()) && !Object->IsA<URailwayTrackGeometryDefinition>()) CheckedVisuals.Reset();
+	};
+	PropertyHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddWeakLambda(this, [Forget](UObject* Object, FPropertyChangedEvent&) { Forget(Object); });
+	TransactionHandle = FCoreUObjectDelegates::OnObjectTransacted.AddWeakLambda(this, [Forget](UObject* Object, const FTransactionObjectEvent&) { Forget(Object); });
+	FilesHandle = IAssetRegistry::GetChecked().OnFilesLoaded().AddWeakLambda(this, [] { if (auto* Editor = URailwayEditorSubsystem::Get()) Editor->RefreshSoon(); });
+	if (!IsRunningCommandlet()) Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &URailwayTrackEditing::ShowTracks));
 }
 
 void URailwayTrackEditing::Deinitialize()
 {
 	FTSTicker::RemoveTicker(Ticker);
-	if (auto* Editor = URailwayEditorSubsystem::Get()) Editor->OnChanged.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(PropertyHandle);
+	FCoreUObjectDelegates::OnObjectTransacted.Remove(TransactionHandle);
+	if (auto* Registry = IAssetRegistry::Get()) Registry->OnFilesLoaded().Remove(FilesHandle);
+	if (auto* Editor = URailwayEditorSubsystem::Get())
+	{
+		Editor->OnChanged.RemoveAll(this);
+		Editor->OnSelectionChanged.RemoveAll(this);
+	}
 	Views.Reset();
 	Super::Deinitialize();
 }
@@ -123,9 +138,12 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 	}
 	Known.Reset();
 	Protected.Reset();
+	Blocked = {};
 	for (auto* Asset : Found)
 	{
 		Known.Add(Asset);
+		if (Asset->SchemaVersion > Asset->GetCurrentSchemaVersion())
+			Blocked = FText::Format(LOCTEXT("TracksNewer", "{0} was saved by a newer RailwaySDK. It is shown but not changed, because newer values would be lost."), FText::FromString(Asset->GetName()));
 		FString File;
 		if (const FString Name = Asset->GetPackage()->GetName(); FPackageName::DoesPackageExist(Name, &File) && IFileManager::Get().IsReadOnly(*File)) Protected = Name;
 	}
@@ -174,6 +192,9 @@ void URailwayTrackEditing::Update()
 	Views.Reset();
 	ById.Reset();
 	EndGrid.Reset();
+	Elements.Reset();
+	Twice = {};
+	++Version;
 	for (const auto& Asset : Now)
 	{
 		if (!Asset.IsValid()) continue;
@@ -187,7 +208,15 @@ void URailwayTrackEditing::Update()
 			else Evaluate(View, Stored);
 			View.Asset = Asset;
 			View.Id = Stored.Data.SegmentId;
+			if (const int32* First = ById.Find(View.Id))
+			{
+				// The first asset counts, and nothing is changed until there is only one.
+				Twice = FText::Format(LOCTEXT("TracksTwice", "The assets {0} and {1} contain the same track, for example after copying one. Nothing can be changed until the copy is deleted."),
+					FText::FromString(GetNameSafe(Views[*First].Asset.Get())), FText::FromString(Asset->GetName()));
+				continue;
+			}
 			ById.Add(View.Id, Views.Num() - 1);
+			for (int32 I = 0; I < Stored.Data.HorizontalElements.Num(); ++I) Elements.Add(Stored.Data.HorizontalElements[I].ElementId, {Views.Num() - 1, I});
 			if (!View.Track) continue;
 			for (const auto End : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End})
 			{
@@ -223,12 +252,19 @@ const FRailwayTrackView* URailwayTrackEditing::FindOwner(const FRailwaySelection
 	}
 	FGuid Id;
 	if (!FGuid::Parse(Item.Id, Id)) return nullptr;
+	Update();
+	if (Item.Kind == RailwaySelection::Segment)
+	{
+		const auto* Place = Elements.Find(Id);
+		if (!Place) return nullptr;
+		First = Last = Place->Y;
+		return &Views[Place->X];
+	}
 	for (const auto& View : Tracks())
 	{
 		const auto* Stored = View.Stored();
 		if (!Stored) continue;
-		if (Item.Kind == RailwaySelection::Segment) First = Last = Stored->FindElement(Id);
-		else if (Item.Kind == RailwaySelection::Section)
+		if (Item.Kind == RailwaySelection::Section)
 			if (const auto* Section = Stored->Sections.FindByPredicate([&Id](const auto& S) { return S.SectionId == Id; }))
 			{
 				First = Stored->FindElement(Section->FirstElement);
@@ -368,6 +404,7 @@ TOptional<FRailwayTrackHit> URailwayTrackEditing::Pick(const FRay& World, double
 				const double Part = FVector::Distance(View.Points[I], OnTrack) / FMath::Max(FVector::Distance(View.Points[I], View.Points[I + 1]), 1e-9);
 				FRailwayTrackHit& Hit = Best.Emplace();
 				Hit.Track = View.Id;
+				Hit.Distance = FVector::Distance(OnRay, OnTrack);
 				Hit.Station = FMath::Lerp(View.Stations[I], View.Stations[I + 1], FMath::Clamp(Part, 0., 1.));
 			}
 		}
@@ -473,10 +510,33 @@ FText URailwayTrackEditing::CheckVisual(const TSoftObjectPtr<URailwayTrackVisual
 	return {};
 }
 
+FText URailwayTrackEditing::CheckVisualAgain(const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, double Gauge, double Depth, double Width, double& OutWidth, FText& OutWarning)
+{
+	const FSoftObjectPath Path = Visual.ToSoftObjectPath();
+	const auto* Found = Visual.IsNull() || Visual.Get() ? CheckedVisuals.FindByPredicate([&](const auto& C) { return C.Visual == Path && C.Gauge == Gauge && C.Depth == Depth && C.Width == Width; }) : nullptr;
+	if (!Found)
+	{
+		FChecked New{Path, Gauge, Depth, Width, 0, {}, {}};
+		New.Why = CheckVisual(Visual, Gauge, Depth, Width, New.OutWidth, New.Warning);
+		if (CheckedVisuals.Num() > 200) CheckedVisuals.Reset();
+		Found = &CheckedVisuals.Add_GetRef(MoveTemp(New));
+	}
+	OutWidth = Found->OutWidth;
+	OutWarning = Found->Warning;
+	return Found->Why;
+}
+
 bool URailwayTrackEditing::CanEdit(FText& WhyNot)
 {
 	if (!URailwayEditorSubsystem::Get()->CanEdit(WhyNot)) return false;
-	Assets();
+	if (IAssetRegistry::GetChecked().IsLoadingAssets())
+	{
+		WhyNot = LOCTEXT("TracksScanning", "The editor is still searching for assets. Wait until it has finished.");
+		return false;
+	}
+	Update();
+	if (WhyNot = Blocked; !WhyNot.IsEmpty()) return false;
+	if (WhyNot = Twice; !WhyNot.IsEmpty()) return false;
 	if (Protected.IsEmpty()) return true;
 	WhyNot = FText::Format(LOCTEXT("TracksReadOnly", "The file of the tracks is write-protected: {0}. Check it out or remove the protection."), FText::FromString(Protected));
 	return false;
@@ -530,7 +590,7 @@ struct URailwayTrackEditing::FEdit
 {
 	URailwayTrackEditing& Owner;
 	FScopedTransaction Transaction;
-	struct FBackup { URailwayTrackGeometryDefinition* Asset; TArray<FRailwayStoredTrack> Tracks; TArray<FRailwayTrackConnection> Connections; };
+	struct FBackup { URailwayTrackGeometryDefinition* Asset; TArray<FRailwayStoredTrack> Tracks; TArray<FRailwayTrackConnection> Connections; TSet<FName> Broken; bool bDirty; };
 	TArray<FBackup> Backups;
 	bool bDone = false;
 
@@ -538,8 +598,12 @@ struct URailwayTrackEditing::FEdit
 	void Touch(URailwayTrackGeometryDefinition* Asset)
 	{
 		if (Backups.ContainsByPredicate([Asset](const auto& B) { return B.Asset == Asset; })) return;
+		TSet<FName> Broken;
+		for (const auto& View : Owner.Tracks())
+			if (View.Asset == Asset && !View.Track) Broken.Add(View.Id);
+		const bool bDirty = Asset->GetPackage()->IsDirty();
 		Asset->Modify();
-		Backups.Add({Asset, Asset->Tracks, Asset->Connections});
+		Backups.Add({Asset, Asset->Tracks, Asset->Connections, MoveTemp(Broken), bDirty});
 	}
 	void Changed()
 	{
@@ -554,8 +618,7 @@ struct URailwayTrackEditing::FEdit
 				if (const auto* View = Owner.Find(Track.Data.SegmentId); !View || !View->Track)
 				{
 					// Data that were broken before must not block work on other tracks.
-					const auto* Before = B.Tracks.FindByPredicate([&](const auto& T) { return T.Data.SegmentId == Track.Data.SegmentId; });
-					if (Before && FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&Before->Data, &Track.Data, 0)) continue;
+					if (B.Broken.Contains(Track.Data.SegmentId)) continue;
 					Error = FText::Format(LOCTEXT("EditInvalid", "The change is not possible: {0}."), FText::FromString(View ? View->Error : FString()));
 					return false;
 				}
@@ -576,6 +639,8 @@ struct URailwayTrackEditing::FEdit
 		FText Ignored;
 		if (!Backups.IsEmpty()) Owner.PlaceActors(Ignored);
 		Transaction.Cancel();
+		for (const auto& B : Backups)
+			if (!B.bDirty) B.Asset->GetPackage()->SetDirtyFlag(false);
 	}
 };
 
@@ -656,7 +721,11 @@ bool URailwayTrackEditing::PlaceActors(FText& Error)
 
 bool URailwayTrackEditing::RestoreActors(FText& Error)
 {
-	if (!CanChange(Error)) return false;
+	// Only the level changes, so the asset may be write-protected.
+	Reread();
+	if (!URailwayEditorSubsystem::Get()->CanEdit(Error)) return false;
+	if (!CanEdit(Error) && Protected.IsEmpty()) return false;
+	Error = {};
 	FScopedTransaction Transaction(LOCTEXT("RestoreActorsUndo", "Show Tracks in Level"));
 	const bool bComplete = ActorsAreComplete();
 	if (bComplete || !PlaceActors(Error)) Transaction.Cancel();
@@ -696,6 +765,11 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 			if (!View || !Unreal::ToDesc(View->Data, Desc, Errors))
 			{
 				Error = LOCTEXT("ExtendGone", "The track to continue does not exist any more. Start again.");
+				return false;
+			}
+			if (ConnectionAt({Line.Extend}))
+			{
+				Error = FText::Format(LOCTEXT("ExtendConnected", "The end of '{0}' is connected with another track. Disconnect it first."), View->Stored()->DisplayName);
 				return false;
 			}
 			auto* Asset = View->Asset.Get();
@@ -1008,7 +1082,6 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 	};
 	const FText Repair = LOCTEXT("TrackDataFix", "Undo the last change, or delete this track and lay it again.");
 	TSet<FName> Ids;
-	TSet<FGuid> Elements;
 	for (const auto& Asset : Assets())
 	{
 		if (!Asset.IsValid()) continue;
@@ -1020,7 +1093,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 			// Twice within one asset is reported above.
 			if (Ids.Contains(Track.Data.SegmentId))
 				Report(Error, TEXT("Track.TwoAssets"), FText::Format(LOCTEXT("TrackTwice", "The track '{0}' exists in two assets of this route, for example after copying one."), Track.DisplayName),
-					LOCTEXT("TrackTwiceFix", "Delete the copy of the asset."), Asset.Get());
+					LOCTEXT("TrackTwiceFix", "Delete the copy. The tracks cannot be changed before that, so the copy contains no newer work."), Asset.Get());
 		}
 		for (const auto& Track : Asset->Tracks) Ids.Add(Track.Data.SegmentId);
 	}
@@ -1030,7 +1103,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		if (!Stored || !View.Track) continue;
 		double Width;
 		FText Warn;
-		if (const FText Why = CheckVisual(Stored->Visual, View.Data.GaugeMeters, View.Data.GaugeMeasurementDepthMeters, View.Data.CantReferenceWidthMeters, Width, Warn); !Why.IsEmpty())
+		if (const FText Why = CheckVisualAgain(Stored->Visual, View.Data.GaugeMeters, View.Data.GaugeMeasurementDepthMeters, View.Data.CantReferenceWidthMeters, Width, Warn); !Why.IsEmpty())
 			Report(Error, TEXT("Track.Construction"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Stored->DisplayName, Why), LOCTEXT("ConstructionFix", "Select the track and choose another construction in Properties. The geometry is not affected."), View.Asset.Get(), &View);
 		else if (!Warn.IsEmpty())
 			Report(Warning, TEXT("Track.ConstructionGauge"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Stored->DisplayName, Warn), LOCTEXT("ConstructionGaugeFix", "Check the construction in Properties."), View.Asset.Get(), &View);

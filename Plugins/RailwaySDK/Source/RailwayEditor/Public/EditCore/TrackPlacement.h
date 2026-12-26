@@ -17,6 +17,8 @@ namespace Railway::Edit
 using namespace Railway::Track;
 
 inline constexpr double K_ShortestElement = 1e-3; // m, shortest element an edit may create
+inline constexpr double K_ShortestTransition = 0.1; // m, automatic transition between nearly equal radii
+inline constexpr double K_SameCurvature = 1e-9; // 1/m
 inline constexpr double K_ParallelTolerance = 1e-4; // m, largest lateral error of a parallel transition
 inline constexpr double K_Level = 1e-10; // grades closer than this are the same grade
 
@@ -39,11 +41,11 @@ enum class EIssue : std::uint8_t
 {
 	// Errors
 	NeedsDirection, TooShort, Behind, NoSide, Radius, Transition, SameCurvature, Contradiction, FullCircle, NoRadius,
-	JoinNotInLine, JoinOpposite, JoinBehind, JoinNoSpace, JoinTransition, JoinShift, JoinMode,
+	JoinNotInLine, JoinOpposite, JoinBehind, JoinNoSpace, JoinTransition, JoinShift, JoinMode, JoinSide,
 	GradeTooShort, HeightNotReachable, GradeLimit, CantNeedsTransition, CantAtJoin, LockAtJoin,
 	ParallelRadius, ParallelAccuracy, Build,
 	// Warnings
-	CurvatureJump, ParallelHeight
+	CurvatureJump, ParallelGrade
 };
 
 struct FIssue
@@ -106,7 +108,8 @@ RAILWAYEDITOR_API void MakeCant(FPart& Part, double CantInCurves, std::optional<
 RAILWAYEDITOR_API FEnd Beside(const FEnd& End, double Offset);
 /**
  * Parallel of a finished part. Straights and arcs are exact. A transition becomes a chain of clothoids that hits both ends
- * exactly and stays within K_ParallelTolerance in between.
+ * exactly and stays within K_ParallelTolerance in between. Height and grade at the end belong to the same cross-section; without
+ * room for the second vertical curve only the height does, with the warning ParallelGrade.
  */
 RAILWAYEDITOR_API FPart MakeParallel(const FPart& Reference, const FEnd& Start, double Offset, bool bHasGrade, double VerticalRadius, int Track, double* OutLateralError = nullptr);
 

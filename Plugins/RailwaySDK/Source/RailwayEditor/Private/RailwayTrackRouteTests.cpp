@@ -3,6 +3,7 @@
 // Synthetic data; the files of the user only with -RealRouteData=<folder>. No track here is a survey of an existing railway.
 #include "RailwayTrackTestTools.h"
 #include "EngineUtils.h"
+#include "UObject/UObjectIterator.h"
 #include "InteractiveToolManager.h"
 #include "LandscapeStreamingProxy.h"
 #include "RailwayTerrainTestTools.h"
@@ -533,7 +534,6 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 		const auto& P = Laying()->Preview();
 		if (!TestTrue(TEXT("Preview of the first straight"), P.bValid && P.Parts.Num() == 1)) return;
 		const FVector2D Wanted = Tour->Plan(70, 0);
-		TestTrue(FString::Printf(TEXT("The preview ends at the mouse: %.3f m"), FVector2D::Distance(Wanted, FVector2D(P.To))), true);
 		TestTrue(TEXT("Within a few pixels"), FVector2D::Distance(Wanted, FVector2D(P.Parts[0].End.Position.X, P.Parts[0].End.Position.Y)) < 1.5);
 	});
 	Shot(TEXT("01_PreviewStraight"));
@@ -564,7 +564,25 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 	Step([this, Tour] { TestTrue(TEXT("Alt + wheel is used"), Tour->Mouse->WheelWith(EKeys::LeftAlt, 1)); });
 	Step([this, Tour] { TestEqual(TEXT("Alt + wheel changes the offset"), Tour->S().ElevationOffsetMeters, .6, 1e-9); });
 	Step([this, Tour] { Tour->S().GradientPermille = 0; TestTrue(TEXT("Shift + wheel is used"), Tour->Mouse->WheelWith(EKeys::LeftShift, 1)); });
-	Step([this, Tour] { TestEqual(TEXT("Shift + wheel changes the gradient"), Tour->S().GradientPermille, 1.); });
+	Step([this, Tour, Laying]
+	{
+		TestEqual(TEXT("Shift + wheel changes the gradient"), Tour->S().GradientPermille, 1.);
+		TestTrue(TEXT("and says that the terrain sets the height"), Laying()->Preview().Messages.ContainsByPredicate([](const auto& M) { return M.Text.ToString().Contains(TEXT("The terrain sets the height")); }));
+	});
+	Set([](auto& S) { S.Geometry = ERailwayLayGeometry::Curve; S.RadiusMode = ERailwayLayRadius::Mouse; });
+	Step([Tour] { Tour->Mouse->Aim(Tour->At(230, 90)); });
+	Step([this, Tour, Laying]
+	{
+		double Shown = 0;
+		if (!Laying()->Preview().Parts.IsEmpty())
+			for (const auto& E : Laying()->Preview().Parts[0].Elements)
+				if (E.Type == Railway::Track::EHorizontalElementType::Arc) Shown = 1 / FMath::Abs(E.StartCurvature);
+		TestTrue(TEXT("Radius through the mouse"), Shown > 0);
+		TestTrue(TEXT("Ctrl + wheel is used"), Tour->Mouse->WheelWith(EKeys::LeftControl, 1));
+		TestEqual(TEXT("The wheel goes on from the shown radius"), Tour->S().RadiusMeters, Shown + Tour->S().RadiusStep, 1e-6);
+	});
+	Step([this, Laying] { TestTrue(TEXT("The preview stays after the wheel"), Laying()->Preview().bShown); });
+	Set([](auto& S) { S.Geometry = ERailwayLayGeometry::Straight; S.RadiusMode = ERailwayLayRadius::Fixed; });
 	Step([this, Tour]
 	{
 		// The plain wheel stays with the camera.
@@ -633,6 +651,27 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 	});
 	Step([] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab); }, .6f);
 	Shot(TEXT("09_MultipleValues"));
+	Step([this, Tour]
+	{
+		// Text that is being typed must not end up on the track that is selected next.
+		const auto Select = [](int32 I) { URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Editing().Tracks()[I].Id.ToString()}}); };
+		const auto Shown = [](int32 I)
+		{
+			TArray<URailwayTrackProperties*> Found;
+			for (TObjectIterator<URailwayTrackProperties> It; It; ++It) if (IsValid(*It) && It->Item.Id == Editing().Tracks()[I].Id.ToString()) Found.Add(*It);
+			return Found;
+		};
+		const auto Before = URailwayEditorSubsystem::Get()->Selection();
+		Select(0);
+		const auto First = Shown(0);
+		if (TestTrue(TEXT("Properties show the first track"), !First.IsEmpty()))
+		{
+			Select(1);
+			TestEqual(TEXT("The object of the first track still belongs to it"), First.Last()->Item.Id, Editing().Tracks()[0].Id.ToString());
+			TestTrue(TEXT("The second one has its own"), !Shown(1).IsEmpty());
+		}
+		URailwayEditorSubsystem::Get()->Select(Before);
+	});
 	Step([] { RailwayWorkspace::ShowPanel(RailwayWorkspace::SnappingTab); }, .6f);
 	Shot(TEXT("10_Snapping"));
 
@@ -655,7 +694,25 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 		for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It) TestTrue(TEXT("Track is shown: ") + It->GetProblem(), It->GetProblem().IsEmpty());
 		URailwayEditorSubsystem::Get()->Select({});
 	});
-	Step([Tour] { Tour->Look(100, 30, 45, 25); }, 2.5f);
+	// Deleted and brought back: the meshes are made again.
+	Step([this, Tour]
+	{
+		FText Error;
+		Tour->Saved = Dump();
+		TArray<FRailwaySelectionItem> All;
+		for (const auto& View : Editing().Tracks()) All.Add({RailwaySelection::Track, View.Id.ToString()});
+		TestTrue(TEXT("Delete all: ") + Error.ToString(), Editing().Delete(All, Error) && Actors() == 0);
+	}, 1);
+	Step([this, Tour] { TestTrue(TEXT("Undo of deleting"), GEditor->UndoTransaction() && Dump() == Tour->Saved && Actors() == 4); });
+	Step([Tour] { Tour->Look(100, 30, 45, 25); }, .5f);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([this]
+	{
+		if (HasAnyErrors()) return true;
+		for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
+			if (It->Render->GetState() != ERailwayRenderState::Ready || !It->Render->GetActiveChunkCount()) return false;
+		return true;
+	}, [this] { AddError(TEXT("The meshes do not come back after undo")); return true; }, 30));
+	Step([] {}, 1);
 	Shot(TEXT("11_Construction"));
 
 	// Save, open again, compare, play.

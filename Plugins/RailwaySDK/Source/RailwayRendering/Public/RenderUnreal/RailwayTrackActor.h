@@ -32,7 +32,7 @@ public:
 	/** Why nothing is shown; empty if all is well. */
 	const FString& GetProblem() const { return Problem; }
 	/** The next tick reads the asset again. */
-	void Invalidate() { BuiltRevision = 0; }
+	void Invalidate() { BuiltRevision = 0; Unavailable.Reset(); }
 	/** Reads the asset now if it changed. */
 	void Update();
 	/** One step of showing the track, once per frame. The editor calls it too, because a level without real-time viewport does not tick. */
@@ -57,6 +57,9 @@ private:
 	TSoftObjectPtr<URailwayTrackVisualDefinition> BuiltVisual;
 	uint32 BuiltRevision = 0;
 	uint64 LastFrame = 0;
+	FVector LastView = FVector(UE_MAX_FLT);
+	FSoftObjectPath Unavailable; // could not be loaded; tried again after Invalidate, or when something else loads it
+	bool bScaleValid = true;
 	TWeakObjectPtr<const URailwayTrackGeometryDefinition> BuiltAsset;
 	TArray<TSharedPtr<struct FStreamableHandle>> Loads;
 	TSet<FSoftObjectPath> Requested;

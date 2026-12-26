@@ -254,7 +254,9 @@ private:
 			}
 			// Track, section and segment show their values together, and different ones as Multiple Values.
 			if (Used == MaxItems) continue;
+			// Never the object of another item: text that is still being typed belongs to the item it was typed for.
 			if (Items.Num() == Used) Items.Emplace(NewObject<URailwayTrackProperties>());
+			else if (Items[Used]->Item != Node->Item) Items[Used].Reset(NewObject<URailwayTrackProperties>());
 			if (Items[Used]->Read(Node->Item)) Objects.Add(Items[Used++].Get());
 		}
 		Items.SetNum(Used);

@@ -132,6 +132,7 @@ void URailwayLayTrackTool::Shutdown(EToolShutdownType Type)
 {
 	// Also when the engine accepts tools before saving or playing: a preview is never kept.
 	Session.Reset();
+	URailwayTrackSettings::Get().SaveConfig();
 	if (RunningLay == this) RunningLay.Reset();
 	Super::Shutdown(Type);
 }
@@ -141,7 +142,10 @@ void URailwayLayTrackTool::OnClicked(const FInputDeviceRay& Pos)
 	Mouse = Pos.ScreenPosition;
 	Session->SetTarget(Pos.WorldRay);
 	FText Error;
+	const auto Before = URailwayTrackSettings::Get().Visual;
 	if (!Session->Click(Error)) RailwayTrackSelection::Tell(Error);
+	else if (const auto& Visual = URailwayTrackSettings::Get().Visual; Visual != Before)
+		RailwayTrackSelection::Tell(FText::Format(LOCTEXT("Adopted", "Track Construction is now {0}, as on the track that goes on."), Visual.IsNull() ? LOCTEXT("SimpleRails", "simple rails") : FText::FromString(Visual.GetAssetName())), false);
 }
 
 bool URailwayLayTrackTool::OnUpdateHover(const FInputDeviceRay& Pos)
@@ -154,8 +158,8 @@ bool URailwayLayTrackTool::OnUpdateHover(const FInputDeviceRay& Pos)
 
 void URailwayLayTrackTool::OnEndHover()
 {
-	if (Session) Session->ClearTarget();
-	GEditor->RedrawLevelEditingViewports();
+	// The engine also ends hovering for every turn of the wheel and for a click into a panel. The preview stays at the last place,
+	// so that changed settings are visible at once.
 }
 
 void URailwayLayTrackTool::Wheel(double Steps)
@@ -196,7 +200,7 @@ void URailwayLayTrackTool::Render(IToolsContextRenderAPI* API)
 
 void URailwayLayTrackTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* API)
 {
-	if (!Session || !Session->Preview().bShown || !API->GetSceneView()) return;
+	if (!Session || !Session->Preview().bShown || !API->GetSceneView() || API->GetViewInteractionState() == EViewInteractionState::None) return;
 	const auto& Now = Session->Preview();
 	const FLinearColor Color = !Now.bValid ? FLinearColor(1, .35f, .3f) : Now.HasWarnings() ? FLinearColor(1, .85f, .2f) : FLinearColor(.4f, 1, .45f);
 	TArray<FHudLine> Lines{{Session->Summary().ToString(), Color}};
@@ -254,7 +258,13 @@ void URailwaySelectTrackTool::OnClickRelease(const FInputDeviceRay& Pos)
 		for (const auto& Item : Found) Items.AddUnique(Item);
 		Editor.Select(Items);
 	}
-	else Editor.Select(RailwayTrackSelection::Click(Editor.Selection(), URailwayTrackEditing::Get()->Pick(Pos.WorldRay, PickSlope), Unit, bCtrl, bShift, Anchor));
+	else
+	{
+		// Selected elsewhere in the meantime: the range starts there.
+		if (Editor.Selection() != Selected) Anchor = RailwayTrackSelection::AnchorOf(Editor.Selection());
+		Editor.Select(RailwayTrackSelection::Click(Editor.Selection(), URailwayTrackEditing::Get()->Pick(Pos.WorldRay, PickSlope), Unit, bCtrl, bShift, Anchor));
+	}
+	Selected = Editor.Selection();
 	bDragging = bPressed = false;
 	GEditor->RedrawLevelEditingViewports();
 }

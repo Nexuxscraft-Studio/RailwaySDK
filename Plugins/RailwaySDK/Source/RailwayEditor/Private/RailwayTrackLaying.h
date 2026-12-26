@@ -19,6 +19,7 @@ struct FRailwayLayPreview
 	FVector From = FVector::ZeroVector, To = FVector::ZeroVector; // shown if there is no part
 	TOptional<FRailwayTrackEnd> Snap; // the end that the mouse holds
 	TArray<FText> Snaps; // active snaps in words
+	bool bHeight = true; // the height of From is known
 	TArray<FRailwayLayMessage> Messages;
 	double HeightDifference = 0; // largest between a parallel and the reference, m
 
@@ -40,7 +41,6 @@ public:
 	void SetTarget(const FRay& World);
 	/** The same without a viewport: a place in route-local metres. */
 	void SetTarget(const FVector2D& Plan);
-	void ClearTarget();
 	/** Calculates the preview again with the current settings. */
 	void Refresh();
 	const FRailwayLayPreview& Preview() const { return Now; }
@@ -75,6 +75,8 @@ private:
 		double Offset = 0;
 	};
 	void OnTracksChanged();
+	void OnSettingsChanged();
+	double GaugeOfSettings() const;
 	void PreviewStart();
 	void PreviewSegment();
 	void Explain(const Railway::Edit::FIssue& Issue);
@@ -93,8 +95,8 @@ private:
 	TOptional<FRailwayTrackEnd> StartedAt;
 	FGuid Group;
 	Railway::Track::FTrackGaugeDesc Gauge;
-	TSoftObjectPtr<URailwayTrackVisualDefinition> Checked; // construction for which Gauge was checked
-	double CheckedGauge = 0;
+	double GaugeSetting = 0; // of the settings when the track was started
+	TOptional<FVector2D> StartPlan;
 
 	TOptional<FRay> Ray;
 	TOptional<FVector2D> Plan; // under the mouse, before snapping

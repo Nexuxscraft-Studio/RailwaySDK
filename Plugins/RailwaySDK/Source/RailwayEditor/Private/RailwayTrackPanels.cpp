@@ -128,7 +128,7 @@ TSharedRef<SWidget> RailwayWorkspace::MakeSnapping()
 TSharedRef<SWidget> RailwayTrackPanels::MakeCommands()
 {
 	const auto Items = [] { return URailwayEditorSubsystem::Get()->Selection().FilterByPredicate(&RailwayTrackSelection::IsTrackItem); };
-	const auto Any = [Items](FName Kind) { return Items().ContainsByPredicate([Kind](const auto& Item) { return Item.Kind == Kind; }); };
+	const auto Any = [](FName Kind) { return URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate([Kind](const auto& Item) { return Item.Kind == Kind; }); };
 	const auto Do = [](TFunction<bool(FText&)> Run)
 	{
 		return [Run]
@@ -144,7 +144,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeCommands()
 		return SNew(SBox).Visibility(RailwayUi::When(MoveTemp(Shown)))[RailwayUi::Button(Id, Text, Do(MoveTemp(Run)), false, Tip, CanEdit)];
 	};
 	const auto Always = [] { return true; };
-	return SNew(SBox).Visibility(RailwayUi::When([Items] { return !Items().IsEmpty(); })).Padding(4)
+	return SNew(SBox).Visibility(RailwayUi::When([] { return URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem); })).Padding(4)
 	[
 		SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4, 4))
 		+ SWrapBox::Slot()[Button(TEXT("Track.CreateSection"), LOCTEXT("CreateSection", "Create Section"), LOCTEXT("CreateSectionTip", "Group the selected neighbouring segments of a track and give the group a name."),

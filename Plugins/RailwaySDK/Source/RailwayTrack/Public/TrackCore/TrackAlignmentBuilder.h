@@ -65,7 +65,7 @@ struct FTrackBuildReport
 struct FTrackPlanPose
 {
 	FTrackVec2 Position; // m
-	double Heading = 0; // rad, not wrapped
+	double Heading = 0; // rad, wrapped to -pi..pi
 };
 
 // Pose at the end of one element, from its own start pose. The same evaluation as in a built alignment, for editors that

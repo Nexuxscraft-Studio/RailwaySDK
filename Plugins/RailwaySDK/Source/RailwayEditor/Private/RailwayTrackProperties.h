@@ -16,6 +16,8 @@ namespace RailwayTrackSelection
 	FRailwaySelectionItem ItemAt(const FRailwayTrackView& View, int32 Element, ERailwaySelectUnit Unit);
 	/** Click: only this. bToggle (Ctrl): add or remove. bRange (Shift): everything from Anchor to here in the same track. */
 	TArray<FRailwaySelectionItem> Click(const TArray<FRailwaySelectionItem>& Selected, const TOptional<FRailwayTrackHit>& Hit, ERailwaySelectUnit Unit, bool bToggle, bool bRange, FRailwayTrackHit& Anchor);
+	/** Where a range starts after a selection made elsewhere: at its last item. */
+	FRailwayTrackHit AnchorOf(const TArray<FRailwaySelectionItem>& Selected);
 	/** Items with a point inside of a screen rectangle. Project returns false behind the camera. */
 	TArray<FRailwaySelectionItem> InRectangle(const FBox2D& Screen, const TFunction<bool(const FVector& World, FVector2D& Screen)>& Project, ERailwaySelectUnit Unit);
 	/** IDs of the tracks to which the selected items belong. */
@@ -23,6 +25,7 @@ namespace RailwayTrackSelection
 	/** World box of the track items; invalid if there are none. */
 	FBox Bounds(const TArray<FRailwaySelectionItem>& Items);
 
+	/** Items is the selection of the editor. */
 	void DrawSelected(FPrimitiveDrawInterface& PDI, const TArray<FRailwaySelectionItem>& Items);
 	void DrawPreview(FPrimitiveDrawInterface& PDI, const FRailwayTrackLaying& Laying);
 	/** A message in the corner of the editor. */

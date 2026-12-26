@@ -826,6 +826,10 @@ bool FRailwayTracksSpeedTest::RunTest(const FString&)
 	S.Geometry = ERailwayLayGeometry::Curve;
 	Many(TEXT("Mouse movement: search and preview of a curve"), 33, [&](int32 I) { Hand.Lay.SetTarget(FRay(World.TransformPosition(FVector(-300 + I * .5, -480 + I * .3, 200) * 100), FVector::DownVector)); });
 	Hand.Lay.Finish();
+	S.Visual = TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1435_CustomRail.DA_SYNTH_TrackVisual_1435_CustomRail")));
+	Hand.Lay.SetTarget(FVector2D(-900, -500)); // loads the construction
+	Many(TEXT("Mouse movement: start of a track with a construction"), 33, [&](int32 I) { Hand.Lay.SetTarget(FVector2D(-900 + I, -500)); });
+	S.Visual = nullptr;
 	S.bParallel = true;
 	S.ParallelCount = 4;
 	S.ParallelSide = ERailwayParallelSide::Both;
@@ -853,6 +857,195 @@ bool FRailwayTracksSpeedTest::RunTest(const FString&)
 	for (const auto& View : Editing().Tracks())
 		for (const auto& E : View.Data.HorizontalElements) All.Add({RailwaySelection::Segment, E.ElementId.ToString()});
 	AddInfo(FString::Printf(TEXT("Select %d segments: %.1f ms"), All.Num(), Time([&] { URailwayEditorSubsystem::Get()->Select(All); })));
+	// The target of the performance strategy is a track geometry with 1000 segments.
+	URailwayEditorSubsystem::Get()->Select({});
+	Asset->Tracks.SetNum(10);
+	Asset->MarkChanged();
+	Editing().RestoreActors(Error);
+	TArray<double> Confirm, Back;
+	for (int32 I = 0; I < 9; ++I)
+	{
+		Hand.Lay.Finish();
+		Hand.Click(1000, 10 * I);
+		Confirm.Add(Time([&] { Hand.Click(1050, 10 * I); }));
+		Back.Add(Time([] { Undo(); }));
+	}
+	Confirm.Sort();
+	Back.Sort();
+	AddInfo(FString::Printf(TEXT("1000 segments in the asset: confirm median %.1f ms, largest %.1f ms; undo median %.1f ms, largest %.1f ms; target 50 ms"), Confirm[4], Confirm.Last(), Back[4], Back.Last()));
+	if (Confirm[4] > 50 || Back[4] > 50) AddWarning(TEXT("Target of 50 ms missed"));
+	TestTrue(TEXT("No step takes longer than 250 ms"), Confirm.Last() < 250 && Back.Last() < 250);
+	return true;
+}
+
+/** Findings of the review of Build 006.7. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksReviewTest, "Railway.Editor.Tracks.Review", TestFlags)
+bool FRailwayTracksReviewTest::RunTest(const FString&)
+{
+	FBench Bench(*this);
+	auto& S = Bench.S;
+	FHand Hand{*this};
+	FText Error;
+	const FTransform World = *Editing().RouteToWorld();
+
+	// A track that meets the start of another one by the grid, without the snap to ends, is connected and must not go on.
+	Hand.Click(50, 0);
+	Hand.Click(100, 0);
+	Hand.Lay.Finish();
+	S.bSnapEndpoint = false;
+	S.bSnapGrid = true;
+	Hand.Click(0, 0);
+	Hand.Click(50, 0);
+	TestEqual(TEXT("Connected"), Editing().Assets()[0]->Connections.Num(), 1);
+	TestFalse(TEXT("The chain ends there"), Hand.Lay.IsActive());
+	{
+		FRailwayTrackCommit More;
+		const auto* View = Editing().Find(Editing().Tracks()[1].Id);
+		Railway::Edit::FPlanRequest Q;
+		Q.Start = View->EndAt(ERailwayTrackEnd::End);
+		Q.Length = 30;
+		auto Part = Railway::Edit::MakePlan(Q);
+		Railway::Edit::MakeProfile(Part, {});
+		Railway::Edit::MakeCant(Part, 0);
+		More.Lines.Add({View->Id, Part});
+		const FString Before = Dump();
+		TestTrue(TEXT("A connected end cannot be extended"), !Editing().Commit(More, Error) && !Error.IsEmpty() && Dump() == Before);
+	}
+	S.bSnapGrid = false;
+	S.bSnapEndpoint = true;
+
+	// Snap Distance also counts sideways: 4.5 m beside an end, seen from 300 m.
+	const auto RayTo = [&](const FVector& Local) { const FVector To = World.TransformPosition(Local * 100), From = To + FVector(0, -15000, 26000); return FRay(From, To - From, false); };
+	S.ElevationMeters = 200;
+	Hand.Lay.SetTarget(RayTo(FVector(100, 4.5, 0)));
+	TestFalse(TEXT("4.5 m beside an end does not snap at 3 m"), Hand.Lay.Preview().Snap.IsSet());
+	Hand.Lay.SetTarget(RayTo(FVector(100, 1.5, 0)));
+	TestTrue(TEXT("1.5 m beside it does"), Hand.Lay.Preview().Snap.IsSet());
+
+	// Settings changed after the first click
+	S.Geometry = ERailwayLayGeometry::Curve;
+	Hand.Click(0, 300);
+	Hand.Click(100, 320, false);
+	S.bStartDirection = true;
+	S.StartDirectionDegrees = 0;
+	S.Changed();
+	Hand.Lay.SetTarget(FVector2D(100, 320));
+	TestTrue(TEXT("Set Start Direction helps at once"), Hand.Lay.Preview().bValid);
+	S.bParallel = true;
+	S.Changed();
+	TestEqual(TEXT("Parallels before the first segment"), Hand.Lay.Preview().Parts.Num(), 2);
+	S.bGaugeFromRoute = false;
+	S.GaugeMillimeters = 750;
+	S.Changed();
+	Hand.Click(100, 320);
+	TestTrue(TEXT("Both have the new gauge"), Editing().Tracks().Num() == 4 && Editing().Tracks()[2].Data.GaugeMeters == .75 && Editing().Tracks()[3].Data.GaugeMeters == .75);
+	S.GaugeMillimeters = 600;
+	S.Changed();
+	Hand.Lay.SetTarget(FVector2D(180, 360));
+	TestTrue(TEXT("Later changes are explained"), Hand.Says(Noted, TEXT("changed gauge")));
+	Hand.Lay.Finish();
+	S.bParallel = S.bStartDirection = false;
+	S.bGaugeFromRoute = true;
+	S.Geometry = ERailwayLayGeometry::Straight;
+
+	// The message of the wheel stays while the mouse stands still.
+	const FRay Still = RayTo(FVector(0, 600, 0));
+	Hand.Lay.SetTarget(Still);
+	S.HeightMode = ERailwayLayHeight::Elevation;
+	Hand.Lay.AdjustGradient(1);
+	Hand.Lay.SetTarget(Still);
+	TestTrue(TEXT("Message stays"), Hand.Says(Noted, TEXT("Height From is now Gradient")));
+	Hand.Lay.SetTarget(RayTo(FVector(5, 600, 0)));
+	TestFalse(TEXT("until the mouse moves"), Hand.Says(Noted, TEXT("Height From is now Gradient")));
+
+	// A preview names a construction that does not fit, before the click.
+	Hand.Click(0, 700);
+	Hand.Click(50, 700);
+	AddExpectedError(TEXT("DA_Missing"), EAutomationExpectedErrorFlags::Contains, -1);
+	S.Visual = TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_Missing.DA_Missing")));
+	Hand.Lay.SetTarget(FVector2D(90, 700));
+	TestFalse(TEXT("Missing construction is red"), Hand.Lay.Preview().bValid);
+	S.Visual = nullptr;
+	Hand.Lay.Finish();
+
+	// Shift after a selection made elsewhere starts there.
+	const auto& Track = Editing().Tracks()[0];
+	const auto Anchor = RailwayTrackSelection::AnchorOf({{RailwaySelection::Segment, Track.Data.HorizontalElements[0].ElementId.ToString()}});
+	TestTrue(TEXT("Anchor of a selection"), Anchor.Track == Track.Id && Anchor.Element == 0 && RailwayTrackSelection::AnchorOf({}).Track.IsNone());
+
+	// The construction of several tracks changes together or not at all: the second one has cant with another rail distance.
+	{
+		auto* Asset = Editing().Assets()[0].Get();
+		const auto Saved = Asset->Tracks;
+		for (auto& P : Asset->Tracks[1].Data.CantPoints) P.CantMeters = .02;
+		Asset->Tracks[1].Data.CantReferenceWidthMeters = 1.065;
+		Asset->MarkChanged();
+		const FString Before = Dump();
+		TArray<TStrongObjectPtr<URailwayTrackProperties>> Both;
+		TArray<const UObject*> Objects;
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Both.Emplace(NewObject<URailwayTrackProperties>());
+			Both[I]->Read({RailwaySelection::Track, Asset->Tracks[I].Data.SegmentId.ToString()});
+			Both[I]->Visual = FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast"));
+			Objects.Add(Both[I].Get());
+		}
+		for (int32 I = 0; I < 2; ++I)
+		{
+			FPropertyChangedEvent Event(URailwayTrackProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual)), EPropertyChangeType::ValueSet, Objects);
+			Both[I]->PostEditChangeProperty(Event);
+		}
+		TestEqual(TEXT("None of them was changed"), Dump(), Before);
+		TestTrue(TEXT("The refused value is gone"), Both[0]->Visual.IsNull() && Both[1]->Visual.IsNull());
+		Asset->Tracks = Saved;
+		Asset->MarkChanged();
+	}
+
+	// Rollback leaves the asset as it was, also not marked as changed.
+	auto* Asset = Editing().Assets()[0].Get();
+	FString Data = Dump();
+	Asset->GetPackage()->SetDirtyFlag(false);
+	TestFalse(TEXT("Refused section"), Editing().CreateSection({}, {}, Error));
+	TestFalse(TEXT("Not marked as changed"), Asset->GetPackage()->IsDirty());
+
+	// Values of a newer version are not touched.
+	const int32 Schema = Asset->SchemaVersion;
+	Asset->SchemaVersion = Schema + 1;
+	Editing().Reread();
+	TestTrue(TEXT("Newer file is read-only"), !Editing().CanEdit(Error) && Error.ToString().Contains(TEXT("newer")));
+	Asset->SchemaVersion = Schema;
+	Editing().Reread();
+	TestTrue(TEXT("Editable again"), Editing().CanEdit(Error));
+
+	// A copy of the asset: reported, and nothing is changed until it is gone.
+	{
+		const TStrongObjectPtr<URailwayTrackGeometryDefinition> Copy(DuplicateObject(Asset, GetTransientPackage()));
+		Copy->SetFlags(RF_Transactional);
+		Editing().Reread();
+		TestTrue(TEXT("Copy is reported"), HasTrackIssue(TEXT("Track.TwoAssets")));
+		TestTrue(TEXT("and blocks changes: ") + Error.ToString(), !Editing().CanEdit(Error) && !Error.IsEmpty() && !Editing().Delete({{RailwaySelection::Track, Track.Id.ToString()}}, Error));
+		TestTrue(TEXT("Search still works"), Editing().NearestEnd(FVector2D(100, 0), 1).IsSet());
+		Copy->Route = nullptr;
+		Editing().Reread();
+		TestTrue(TEXT("Without the copy it goes on"), Editing().CanEdit(Error) && Dump() == Data);
+	}
+
+	// A missing asset is tried once, not in every frame.
+	for (TActorIterator<ARailwayTrackActor> It(Bench.Test.World); It; ++It)
+	{
+		AddExpectedError(TEXT("could not be loaded"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedError(TEXT("Gone"), EAutomationExpectedErrorFlags::Contains, -1);
+		It->Geometry = FSoftObjectPath(TEXT("/Game/Gone.Gone"));
+		It->Update();
+		TestFalse(TEXT("The problem is named"), It->GetProblem().IsEmpty());
+		const double T = FPlatformTime::Seconds();
+		for (int32 I = 0; I < 1000; ++I) It->Update();
+		TestTrue(TEXT("1000 further frames cost nothing"), FPlatformTime::Seconds() - T < .05);
+		It->Geometry = Asset;
+		It->Update();
+		TestTrue(TEXT("Back again: ") + It->GetProblem(), It->GetProblem().IsEmpty());
+		break;
+	}
 	return true;
 }
 #endif

@@ -103,4 +103,5 @@ private:
 	FMatrix ViewProjection = FMatrix::Identity;
 	FIntRect ViewRect;
 	FRailwayTrackHit Anchor;
+	TArray<FRailwaySelectionItem> Selected; // by this tool
 };

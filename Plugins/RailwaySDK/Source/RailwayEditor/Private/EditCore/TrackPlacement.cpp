@@ -45,6 +45,15 @@ FTrackVec2 Local(const FPose& Frame, FTrackVec2 Point)
 
 double Sign(double Value) { return Value < 0 ? -1. : 1.; }
 
+/**
+ * Vertical curves end 1 mm before their neighbours and are at least 1 cm long. So the rounding of stations never makes them
+ * overlap, and no two stations of the track are so close that a mesh in single precision could not separate them.
+ */
+constexpr double K_ShortestCurve = 1e-2, K_CurveGap = 1e-3;
+double Shorter(double Curve) { return Curve - 2 * K_CurveGap; }
+/** Length of the vertical curve for a change of grade. */
+double CurveFor(double Change, double Radius) { return std::abs(Change) <= K_Level ? 0 : (std::max)(Radius * std::abs(Change), K_ShortestCurve); }
+
 struct FPlanner
 {
 	const FPlanRequest& Q;
@@ -69,12 +78,14 @@ struct FPlanner
 	/** One rate for all transitions of a kind: from curve to counter-curve it takes the length of both transitions. */
 	double TransitionLength(double K0, double K1) const
 	{
-		return Q.TransitionLength * std::abs(K1 - K0) / (std::max)(std::abs(K0), std::abs(K1));
+		const double L = Q.TransitionLength * std::abs(K1 - K0) / (std::max)(std::abs(K0), std::abs(K1));
+		return (std::max)(L, (std::min)(Q.TransitionLength, K_ShortestTransition));
 	}
 
-	/** Leads to the curvature with which the next element starts. */
-	void Lead(double Wanted)
+	/** Leads to the curvature with which the next element starts. A difference that is only rounding is taken over. */
+	void Lead(double& Wanted)
 	{
+		if (Wanted != 0 && std::abs(Curvature - Wanted) <= K_SameCurvature) Wanted = Curvature;
 		if (Curvature == Wanted) return;
 		if (Q.bAutoTransitions) Add(TransitionLength(Curvature, Wanted), Curvature, Wanted);
 		else Part.Issues.push_back({EIssue::CurvatureJump, false, Wanted - Curvature});
@@ -97,7 +108,8 @@ struct FPlanner
 			if (!Check(Track::Length(D))) return;
 			Now.Heading = Part.Start.Heading = std::atan2(D.Y, D.X);
 		}
-		Lead(0);
+		double Zero = 0;
+		Lead(Zero);
 		double L = Q.Length.value_or(0);
 		if (!Q.Length)
 		{
@@ -153,6 +165,7 @@ struct FPlanner
 		if (Q.Length && Q.Angle) return Error(EIssue::Contradiction);
 		const double Side = SideOf(Now);
 		if (Side == 0) return Error(EIssue::NoSide);
+		if (!Q.bRadiusFromTarget && !(Q.Radius > 0)) return Error(EIssue::Radius, Q.Radius, 1);
 		double K = Side / Q.Radius;
 		if (Q.bRadiusFromTarget)
 		{
@@ -187,9 +200,9 @@ struct FPlanner
 			const double Side = SideOf(Now);
 			if (Side == 0) return Error(EIssue::NoSide);
 			K = Side / Q.Radius;
-			if (!(std::abs(K) <= 1)) return Error(EIssue::Radius, Q.Radius, 1);
+			if (!(Q.Radius >= 1)) return Error(EIssue::Radius, Q.Radius, 1);
 		}
-		if (K == Curvature) return Error(EIssue::SameCurvature);
+		if (std::abs(K - Curvature) <= K_SameCurvature) return Error(EIssue::SameCurvature);
 		const double L = Q.Length ? *Q.Length : Rounded(Track::Length(Q.Target - Now.Position));
 		if (Check(L)) Add(L, Curvature, K);
 	}
@@ -238,7 +251,9 @@ struct FPlanner
 		if (Q.bRadiusFromTarget)
 		{
 			// The largest radius that fits uses up one of the straights.
-			const double Space = (std::min)(Ta, Tb);
+			double Space = (std::min)(Ta, Tb);
+			// Nearly equal tangents: the other straight would be too short to exist, so both keep a short one.
+			if (const double Rest = std::abs(Ta - Tb); Rest > 1e-7 && Rest < K_ShortestElement) Space -= K_ShortestElement;
 			double Lo = (std::max)(1., (Ls + K_ShortestElement) / Angle * (1 + 1e-9)), Hi = 2 * Space / std::tan(Angle / 2) + 2 * Lo;
 			if (!Tangent(Lo, E, T1, T2) || (std::max)(T1, T2) > Space) return Error(EIssue::JoinNoSpace, Lo);
 			for (int I = 0; I < 200; ++I)
@@ -257,25 +272,47 @@ struct FPlanner
 	void ShiftCurve(const FPose& B, double Ls)
 	{
 		const FTrackVec2 D = Local(Now, B.Position);
-		if (!(Q.Radius >= 1)) return Error(EIssue::Radius, Q.Radius, 1);
-		const double Side = Sign(D.Y), Shift = std::abs(D.Y);
+		double Radius = Q.Radius;
+		if (Q.bRadiusFromTarget)
+		{
+			// The curves become longer with the radius: the largest one uses up the whole length.
+			const auto Fits = [&](double R) { const auto E = Shift(D.Y, R, Ls); return !E.empty() && Advance(FPose{}, E).Position.X <= D.X; };
+			double Hi = D.X > 0 ? D.X * D.X / std::abs(D.Y) + D.X : 0, Lo = Hi;
+			while (Lo >= 1 && !Fits(Lo)) { Hi = Lo; Lo /= 1.15; }
+			if (!(Lo >= 1)) return Error(EIssue::JoinNoSpace, D.X);
+			for (int I = 0; I < 60 && Hi - Lo > Lo * 1e-14; ++I)
+			{
+				const double Mid = (Lo + Hi) / 2;
+				(Fits(Mid) ? Lo : Hi) = Mid;
+			}
+			Radius = Lo;
+		}
+		if (!(Radius >= 1)) return Error(EIssue::Radius, Radius, 1);
+		const auto E = Shift(D.Y, Radius, Ls);
+		if (E.empty()) return Error(EIssue::JoinShift, std::abs(D.Y));
+		AddWithStraights(0, E, D.X - Advance(FPose{}, E).Position.X);
+	}
+
+	/** Curve and counter-curve that lead Y to the right. Empty: not possible with these values. */
+	static std::vector<FHorizontalElementDesc> Shift(double Y, double Radius, double Ls)
+	{
+		const double Side = Sign(Y), Wanted = std::abs(Y);
 		const auto Make = [&](double Arc)
 		{
-			auto E = Bend(Q.Radius, Ls, Arc, Side);
-			const auto Back = Bend(Q.Radius, Ls, Arc, -Side);
+			auto E = Bend(Radius, Ls, Arc, Side);
+			const auto Back = Bend(Radius, Ls, Arc, -Side);
 			E.insert(E.end(), Back.begin(), Back.end());
 			return E;
 		};
 		const auto Reach = [&](double Arc) { return std::abs(Advance(FPose{}, Make(Arc)).Position.Y); };
-		double Lo = K_ShortestElement, Hi = Q.Radius * K_Pi / 2 - Ls;
-		if (Hi <= Lo || Reach(Lo) > Shift || Reach(Hi) < Shift) return Error(EIssue::JoinShift, Shift);
-		for (int I = 0; I < 200; ++I)
+		double Lo = K_ShortestElement, Hi = Radius * K_Pi / 2 - Ls;
+		if (Hi <= Lo || Reach(Lo) > Wanted || Reach(Hi) < Wanted) return {};
+		for (int I = 0; I < 60; ++I)
 		{
 			const double Mid = (Lo + Hi) / 2;
-			(Reach(Mid) < Shift ? Lo : Hi) = Mid;
+			(Reach(Mid) < Wanted ? Lo : Hi) = Mid;
 		}
-		const auto E = Make((Lo + Hi) / 2);
-		AddWithStraights(0, E, D.X - Advance(FPose{}, E).Position.X);
+		return Make((Lo + Hi) / 2);
 	}
 
 	void Join()
@@ -291,7 +328,8 @@ struct FPlanner
 		}
 		if (Q.Length || Q.Angle) return Error(EIssue::Contradiction);
 		if (Q.Mode == EMode::Transition) return Error(EIssue::JoinMode);
-		Lead(0);
+		double Zero = 0;
+		Lead(Zero);
 		// Leave the other end backwards until its curvature is gone; that piece comes last.
 		FPose B{Q.Join->Position, Q.Join->Heading};
 		const double K = Q.Join->Curvature;
@@ -316,6 +354,7 @@ struct FPlanner
 			Add(D.X, 0, 0);
 		}
 		else if (Q.Mode == EMode::Straight) return Error(EIssue::JoinNotInLine, std::abs(D.Y));
+		else if (Q.Side != ESide::FromTarget && (Q.Side == ESide::Left) != ((bParallel ? D.Y : Turn) < 0)) return Error(EIssue::JoinSide, bParallel ? D.Y : Turn);
 		else if (bParallel) ShiftCurve(B, Ls);
 		else if (std::abs(std::sin(Turn)) < 1e-6) return Error(EIssue::JoinOpposite);
 		else TangentCurve(B, Turn, Ls);
@@ -368,6 +407,8 @@ void MakeProfile(FPart& Part, const FHeightRequest& Q)
 	const double L = Part.Length, Z = Part.Start.Elevation, Rv = Q.VerticalRadius, Fits = L * (1 - 1e-9);
 	const auto Error = [&Part](EIssue Code, double Value, double Limit) { Part.Issues.push_back({Code, true, Value, Limit}); };
 	if (!(Rv > 0) || !std::isfinite(Rv)) return Error(EIssue::GradeLimit, Rv, 0);
+	for (const double Value : {Q.EndElevation.value_or(0), Q.EndGrade.value_or(0), Z})
+		if (!std::isfinite(Value)) return Error(EIssue::Build, 0, 0);
 	double G0 = Part.Start.Grade, Main = 0, End = 0;
 	if (!Q.bHasGrade)
 	{
@@ -379,7 +420,7 @@ void MakeProfile(FPart& Part, const FHeightRequest& Q)
 		End = *Q.EndGrade;
 		const auto Height = [&](double G)
 		{
-			const double A = Q.bHasGrade ? Rv * std::abs(G - G0) : 0, B = Rv * std::abs(End - G);
+			const double A = Q.bHasGrade ? CurveFor(G - G0, Rv) : 0, B = CurveFor(End - G, Rv);
 			return Z + (Q.bHasGrade ? G0 : G) * A / 2 + G * (L - (A + B) / 2) + End * B / 2;
 		};
 		// Between these grades both vertical curves fit, and the height at the end grows with the grade.
@@ -387,7 +428,7 @@ void MakeProfile(FPart& Part, const FHeightRequest& Q)
 		const double Room = Q.bHasGrade ? (Fits / Rv - std::abs(End - G0)) / 2 : Fits / Rv;
 		if (Room < 0) return Error(EIssue::GradeTooShort, Rv * std::abs(End - G0), L);
 		double Lo = (std::min)(From, End) - Room, Hi = (std::max)(From, End) + Room;
-		if (Height(Lo) > *Q.EndElevation || Height(Hi) < *Q.EndElevation) return Error(EIssue::HeightNotReachable, *Q.EndElevation, *Q.EndElevation < Z ? Height(Lo) : Height(Hi));
+		if (Height(Lo) > *Q.EndElevation || Height(Hi) < *Q.EndElevation) return Error(EIssue::HeightNotReachable, *Q.EndElevation, Height(Lo) > *Q.EndElevation ? Height(Lo) : Height(Hi));
 		// A solution without vertical curves is exact; bisection would leave a tiny change of the grade.
 		if (std::abs(Height(From) - *Q.EndElevation) <= 1e-9) Lo = Hi = From;
 		for (int I = 0; I < 200 && Lo < Hi; ++I)
@@ -407,24 +448,26 @@ void MakeProfile(FPart& Part, const FHeightRequest& Q)
 			const double H = *Q.EndElevation - Z - G0 * L, Root = L * L - 2 * Rv * std::abs(H);
 			if (Root < 0) return Error(EIssue::HeightNotReachable, *Q.EndElevation, Z + G0 * L + Sign(H) * L * L / (2 * Rv));
 			Main = G0 + Sign(H) * 2 * std::abs(H) / (L + std::sqrt(Root));
+			if (Rv * std::abs(Main - G0) < K_ShortestCurve && L > K_ShortestCurve) Main = G0 + H / (L - K_ShortestCurve / 2);
 		}
 		else Main = Q.EndGrade.value_or(G0);
 		End = Main;
 	}
 	if (std::abs(Main - G0) <= K_Level) Main = G0;
 	if (std::abs(End - Main) <= K_Level) End = Main;
-	const double A = Rv * std::abs(Main - G0), B = Rv * std::abs(End - Main);
+	const double A = CurveFor(Main - G0, Rv), B = CurveFor(End - Main, Rv);
 	if (A + B > Fits) return Error(EIssue::GradeTooShort, A + B, L);
 	for (const double G : {Main, End})
 		if (!(std::abs(G) < 0.5)) return Error(EIssue::GradeLimit, G, 0.5);
+	Part.Start.Grade = G0;
 	Part.Profile = {{0, Z, 0}};
 	double S = 0, Now = Z;
-	if (A > 0) Part.Profile.push_back({S = A / 2, Now = Z + G0 * A / 2, A});
+	if (A > 0) Part.Profile.push_back({S = A / 2, Now = Z + G0 * A / 2, Shorter(A)});
 	if (B > 0)
 	{
 		Now += Main * (L - B / 2 - S);
 		S = L - B / 2;
-		Part.Profile.push_back({S, Now, B});
+		Part.Profile.push_back({S, Now, Shorter(B)});
 	}
 	Part.End.Elevation = Q.EndElevation ? *Q.EndElevation : Now + End * (L - S); // equal up to the rounding of the solution
 	Part.End.Grade = End;
@@ -466,8 +509,11 @@ FEnd Beside(const FEnd& End, double Offset)
 namespace
 {
 /** Chain of clothoids along the parallel of one clothoid. Empty: not accurate enough. */
-std::vector<FHorizontalElementDesc> ParallelTransition(const FHorizontalElementDesc& E, const FPose& Reference, const FPose& Start, double Offset, double& OutError)
+std::vector<FHorizontalElementDesc> ParallelTransition(const FHorizontalElementDesc& E, FPose Reference, FPose Start, double Offset, double& OutError)
 {
+	// Close to zero: far from the origin the rounding of the places would be larger than the gap that is closed here.
+	Reference.Position = Reference.Position - Start.Position;
+	Start.Position = {};
 	const double K0 = E.StartCurvature, Rate = (E.EndCurvature - K0) / E.Length;
 	const auto Turn = [&](double S) { return K0 * S + Rate * S * S / 2; };
 	const auto Along = [&](double S) { return S - Offset * Turn(S); }; // exact length of the parallel
@@ -606,13 +652,48 @@ FPart MakeParallel(const FPart& Reference, const FEnd& Start, double Offset, boo
 	Height.bHasGrade = bHasGrade;
 	Height.EndElevation = Reference.End.Elevation;
 	Height.VerticalRadius = VerticalRadius;
-	MakeProfile(Part, Height);
+	Height.EndGrade = Beside(Reference.End, Offset).Grade;
+	FPart Both = Part;
+	MakeProfile(Both, Height);
+	if (Both.IsValid()) Part = std::move(Both);
+	else
+	{
+		const double Wanted = *Height.EndGrade;
+		Height.EndGrade.reset();
+		MakeProfile(Part, Height);
+		if (Part.IsValid() && std::abs(Part.End.Grade - Wanted) > 1e-8) Part.Issues.push_back({EIssue::ParallelGrade, false, Part.End.Grade - Wanted});
+	}
 	for (auto& I : Part.Issues) I.Track = Track;
 	// Same cant on the same cross-section.
 	Part.Cant = {{0, Start.Cant}};
 	for (std::size_t I = 1; I < Reference.Cant.size(); ++I) Part.Cant.push_back({Part.Bounds[I - 1], Reference.Cant[I].Cant});
 	Part.End.Cant = Reference.End.Cant;
 	return Part;
+}
+
+namespace
+{
+/** Stations between the elements, summed as the builder does it. */
+std::vector<double> Borders(const std::vector<FHorizontalElementDesc>& Elements)
+{
+	std::vector<double> Result{0};
+	double Sum = 0, Correction = 0; // Neumaier
+	for (const auto& E : Elements)
+	{
+		const double Next = Sum + E.Length;
+		Correction += Sum >= E.Length ? (Sum - Next) + E.Length : (E.Length - Next) + Sum;
+		Sum = Next;
+		Result.push_back(Sum + Correction);
+	}
+	return Result;
+}
+
+/** The border itself instead of a value beside it by rounding: two stations that close could not be separated in a mesh. */
+double OnBorder(const std::vector<double>& Sorted, double Station)
+{
+	const auto Next = std::lower_bound(Sorted.begin(), Sorted.end(), Station - 1e-6);
+	return Next != Sorted.end() && std::abs(*Next - Station) <= 1e-6 ? *Next : Station;
+}
 }
 
 FTrackAlignmentDesc ToDesc(const FPart& Part, const FTrackGaugeDesc& Gauge, ECantPivot Pivot, const FNewId& NewId)
@@ -627,19 +708,15 @@ FTrackAlignmentDesc ToDesc(const FPart& Part, const FTrackGaugeDesc& Gauge, ECan
 	for (auto& E : D.Horizontal) E.Id = NewId();
 	D.Profile = Part.Profile;
 	D.Cant = Part.Cant;
+	const auto At = Borders(D.Horizontal);
+	for (auto& P : D.Cant) P.Station = OnBorder(At, P.Station);
+	D.Profile.back().Station = At.back();
 	return D;
 }
 
 double LengthOf(const FTrackAlignmentDesc& Track)
 {
-	double Sum = 0, Correction = 0; // Neumaier, as in the builder
-	for (const auto& E : Track.Horizontal)
-	{
-		const double Next = Sum + E.Length;
-		Correction += Sum >= E.Length ? (Sum - Next) + E.Length : (E.Length - Next) + Sum;
-		Sum = Next;
-	}
-	return Sum + Correction;
+	return Borders(Track.Horizontal).back();
 }
 
 void Append(FTrackAlignmentDesc& Track, const FPart& Part, const FNewId& NewId)
@@ -650,7 +727,8 @@ void Append(FTrackAlignmentDesc& Track, const FPart& Part, const FNewId& NewId)
 		E.Id = NewId();
 		Track.Horizontal.push_back(E);
 	}
-	const double Total = LengthOf(Track);
+	const auto At = Borders(Track.Horizontal);
+	const double Total = At.back();
 	// The old last point lies on the continued grade. It would be a joint without vertical curve, so it goes.
 	Track.Profile.pop_back();
 	for (std::size_t I = 1; I < Part.Profile.size(); ++I)
@@ -661,7 +739,7 @@ void Append(FTrackAlignmentDesc& Track, const FPart& Part, const FNewId& NewId)
 	}
 	Track.Cant.back().Station = Before;
 	for (std::size_t I = 1; I < Part.Cant.size(); ++I)
-		Track.Cant.push_back({I + 1 == Part.Cant.size() ? Total : Before + Part.Cant[I].Station, Part.Cant[I].Cant, Part.Cant[I].RampToNext});
+		Track.Cant.push_back({I + 1 == Part.Cant.size() ? Total : OnBorder(At, Before + Part.Cant[I].Station), Part.Cant[I].Cant, Part.Cant[I].RampToNext});
 }
 
 FTrackAlignmentDesc Extract(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, std::size_t First, std::size_t Last)
@@ -673,24 +751,25 @@ FTrackAlignmentDesc Extract(const FTrackAlignmentDesc& Desc, const FTrackAlignme
 	const FTrackFrame Start = Track.EvaluateTrackFrame(FStation(S0)).Value, End = Track.EvaluateTrackFrame(FStation(S1), ETrackSide::Before).Value;
 	D.StartPosition = {Start.ReferencePoint.X, Start.ReferencePoint.Y};
 	D.StartHeading = Start.Heading;
-	const double Total = LengthOf(D);
+	const auto At = Borders(D.Horizontal);
+	const double Total = At.back();
 
 	D.Profile = {{0, Start.ReferencePoint.Z, 0}};
 	for (const auto& P : Desc.Profile)
 	{
 		// The part of a parabola inside the cut is a parabola again, with its joint in the middle.
 		const double From = (std::max)(P.Station - P.VerticalCurveLength / 2, S0), To = (std::min)(P.Station + P.VerticalCurveLength / 2, S1);
-		if (P.VerticalCurveLength <= 0 || To - From <= 1e-9) continue;
+		if (P.VerticalCurveLength <= 0 || To - From <= K_ShortestCurve / 2) continue;
 		const double Grade = Track.EvaluateGradient(FStation(From), ETrackSide::After).Value, Z = Track.EvaluateElevation(FStation(From)).Value;
 		const double L = To - From;
-		// Slightly shorter at a cut edge, so that rounding never lets it leave the track.
-		D.Profile.push_back({From - S0 + L / 2, Z + Grade * L / 2, From == S0 || To == S1 ? L * (1 - 1e-9) : L});
+		// Slightly shorter at a cut edge, as in MakeProfile.
+		D.Profile.push_back({From - S0 + L / 2, Z + Grade * L / 2, From == S0 || To == S1 ? Shorter(L) : L});
 	}
 	D.Profile.push_back({Total, End.ReferencePoint.Z, 0});
 
 	D.Cant = {{0, Start.Cant.Height}};
 	for (const auto& C : Desc.Cant)
-		if (C.Station > S0 + 1e-6 && C.Station < S1 - 1e-6) D.Cant.push_back({C.Station - S0, C.Cant, C.RampToNext});
+		if (C.Station > S0 + 1e-6 && C.Station < S1 - 1e-6) D.Cant.push_back({OnBorder(At, C.Station - S0), C.Cant, C.RampToNext});
 	D.Cant.push_back({Total, End.Cant.Height});
 	return D;
 }

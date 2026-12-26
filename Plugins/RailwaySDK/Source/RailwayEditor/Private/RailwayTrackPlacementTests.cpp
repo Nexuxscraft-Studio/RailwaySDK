@@ -10,7 +10,7 @@ const TMap<FString, FCase>& Cases()
 {
 	using namespace Railway::Edit::Tests;
 	static const TMap<FString, FCase> All = {{TEXT("Straights"), &Straights}, {TEXT("Curves"), &Curves}, {TEXT("Transitions"), &Transitions}, {TEXT("Joins"), &Joins}, {TEXT("Heights"), &Heights},
-		{TEXT("Cants"), &Cants}, {TEXT("Appends"), &Appends}, {TEXT("Parallels"), &Parallels}, {TEXT("Fits"), &Fits}};
+		{TEXT("Cants"), &Cants}, {TEXT("Appends"), &Appends}, {TEXT("Parallels"), &Parallels}, {TEXT("Fits"), &Fits}, {TEXT("Regressions"), &Regressions}};
 	return All;
 }
 }

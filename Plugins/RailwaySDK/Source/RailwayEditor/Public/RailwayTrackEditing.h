@@ -45,6 +45,7 @@ struct FRailwayTrackHit
 	FName Track;
 	int32 Element = INDEX_NONE;
 	double Station = 0;
+	double Distance = 0; // from the ray, m
 };
 
 enum class ERailwayGround : uint8 { Ok, NotLoaded, None };
@@ -129,9 +130,13 @@ public:
 
 	/** Empty if the construction fits. Width 0: a new track, which takes over OutWidth. */
 	static FText CheckVisual(const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, double Gauge, double Depth, double Width, double& OutWidth, FText& OutWarning);
+	/** The same, remembered until a construction or mesh is changed. For every movement of the mouse. */
+	FText CheckVisualAgain(const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, double Gauge, double Depth, double Width, double& OutWidth, FText& OutWarning);
 	static double DefaultRailCentres(double Gauge) { return Gauge + 0.065; }
 
 	void Validate(TArray<FRailwayEditorIssue>& Issues);
+	/** Changes with the tracks and with the selection. */
+	uint32 GetVersion() const { return Version; }
 
 	/** Tracks were changed, also by undo. */
 	FSimpleMulticastDelegate OnTracksChanged;
@@ -155,6 +160,12 @@ private:
 	TMultiMap<FIntPoint, FRailwayTrackEnd> EndGrid;
 	FSoftObjectPath KnownRoute;
 	FString Protected; // package with a write-protected file
+	FText Blocked, Twice; // why nothing can be changed: newer file; the same track in two assets
+	TMap<FGuid, FIntPoint> Elements; // view and place in it
+	struct FChecked { FSoftObjectPath Visual; double Gauge, Depth, Width, OutWidth; FText Why, Warning; };
+	TArray<FChecked> CheckedVisuals;
+	FDelegateHandle PropertyHandle, TransactionHandle, FilesHandle;
+	uint32 Version = 0;
 	FTSTicker::FDelegateHandle Ticker;
 	bool bAssetsKnown = false, bUpdating = false;
 };

@@ -37,7 +37,11 @@ void URailwayEditorMode::Enter()
 	IRailwayEditorExtensions::Get().OnChanged.AddUObject(this, &URailwayEditorMode::SyncTools);
 	URailwayEditorSubsystem::Get()->OnChanged.AddUObject(this, &URailwayEditorMode::StopToolIfBlocked);
 	SyncTools();
-	if (auto* Tools = Cast<UEditorInteractiveToolsContext>(GetInteractiveToolsContext())) Tools->OnRender.AddUObject(this, &URailwayEditorMode::DrawSelection);
+	if (auto* Tools = Cast<UEditorInteractiveToolsContext>(GetInteractiveToolsContext()))
+	{
+		Tools->OnRender.AddUObject(this, &URailwayEditorMode::DrawSelection);
+		Tools->SetDeactivateToolsOnSaveWorld(false); // our tools keep nothing in the level, so saving need not interrupt them
+	}
 }
 
 void URailwayEditorMode::Exit()

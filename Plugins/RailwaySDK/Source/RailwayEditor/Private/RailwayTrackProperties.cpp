@@ -1,4 +1,5 @@
 #include "RailwayTrackProperties.h"
+#include "Algo/BinarySearch.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
 #include "RailwayEditorSubsystem.h"
@@ -77,6 +78,13 @@ TArray<FRailwaySelectionItem> RailwayTrackSelection::Click(const TArray<FRailway
 	return {Item};
 }
 
+FRailwayTrackHit RailwayTrackSelection::AnchorOf(const TArray<FRailwaySelectionItem>& Selected)
+{
+	int32 First = 0, Last = 0;
+	const auto* View = !Selected.IsEmpty() && IsTrackItem(Selected.Last()) ? URailwayTrackEditing::Get()->FindOwner(Selected.Last(), First, Last) : nullptr;
+	return View ? FRailwayTrackHit{View->Id, First} : FRailwayTrackHit();
+}
+
 TArray<FRailwaySelectionItem> RailwayTrackSelection::InRectangle(const FBox2D& Screen, const TFunction<bool(const FVector&, FVector2D&)>& Project, ERailwaySelectUnit Unit)
 {
 	TArray<FRailwaySelectionItem> Result;
@@ -138,8 +146,7 @@ void ForPoints(const TArray<FRailwaySelectionItem>& Items, TFunctionRef<void(con
 		TArray<FVector> Points;
 		const auto At = [&](double S) { const auto P = View->Track->EvaluateReferencePosition(FStation(S)).Value; Points.Emplace(P.X, P.Y, P.Z); };
 		At(Range.X);
-		for (int32 I = 0; I < View->Points.Num(); ++I)
-			if (View->Stations[I] > Range.X + 1e-3 && View->Stations[I] < Range.Y - 1e-3) Points.Add(View->Points[I]);
+		for (int32 I = Algo::UpperBound(View->Stations, Range.X + 1e-3); I < View->Points.Num() && View->Stations[I] < Range.Y - 1e-3; ++I) Points.Add(View->Points[I]);
 		At(Range.Y);
 		Use(Points);
 	}
@@ -158,11 +165,20 @@ void RailwayTrackSelection::DrawSelected(FPrimitiveDrawInterface& PDI, const TAr
 {
 	const auto World = URailwayTrackEditing::Get()->RouteToWorld();
 	if (!World) return;
-	ForPoints(Items, [&](const TArray<FVector>& Points)
+	// Drawn in every frame, collected only after a change.
+	static TArray<TArray<FVector>> Paths;
+	static uint32 Version = 0;
+	if (const uint32 Now = URailwayTrackEditing::Get()->GetVersion(); Now != Version)
+	{
+		Version = Now;
+		Paths.Reset();
+		ForPoints(Items, [](const TArray<FVector>& Points) { Paths.Add(Points); });
+	}
+	for (const auto& Points : Paths)
 	{
 		DrawPath(PDI, *World, Points, SelectedColor, 7, 8);
 		for (const FVector& End : {Points[0], Points.Last()}) PDI.DrawPoint(World->TransformPosition(End * 100 + FVector(0, 0, 8)), SelectedColor, 12, SDPG_Foreground);
-	});
+	}
 }
 
 void RailwayTrackSelection::DrawPreview(FPrimitiveDrawInterface& PDI, const FRailwayTrackLaying& Laying)
@@ -274,10 +290,25 @@ void URailwayTrackProperties::PostEditChangeProperty(FPropertyChangedEvent& Even
 	const auto* View = Editing.FindOwner(Item, First, Last);
 	if (!View) return;
 	if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Name)) Editing.SetName(Item, Name, Error);
-	else if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual) && View->Stored()->Visual != Visual) Editing.SetVisual({View->Id}, Visual, Error);
+	else if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual))
+	{
+		// Several selected objects get one event each; the last one changes all tracks together, or none.
+		TArray<URailwayTrackProperties*> All;
+		for (int32 I = 0; I < Event.GetNumObjectsBeingEdited(); ++I)
+			if (auto* Other = Cast<URailwayTrackProperties>(const_cast<UObject*>(Event.GetObjectBeingEdited(I)))) All.AddUnique(Other);
+		if (All.Num() < 2) All = {this};
+		if (All.Last() != this) return;
+		TArray<FName> Ids;
+		for (const auto* Other : All)
+			if (const auto* Of = Editing.FindOwner(Other->Item, First, Last); Of && Of->Stored()->Visual != Visual) Ids.AddUnique(Of->Id);
+		if (Ids.IsEmpty() || Editing.SetVisual(Ids, Visual, Error)) return;
+		RailwayTrackSelection::Tell(Error);
+		for (auto* Other : All) Other->Read(FRailwaySelectionItem(Other->Item));
+		return;
+	}
 	if (Error.IsEmpty()) return;
 	RailwayTrackSelection::Tell(Error);
-	Read(Item); // the refused value disappears again
+	Read(FRailwaySelectionItem(Item)); // the refused value disappears again
 }
 
 #undef LOCTEXT_NAMESPACE
