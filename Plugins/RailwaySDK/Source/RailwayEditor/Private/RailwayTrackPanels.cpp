@@ -70,6 +70,17 @@ TSharedRef<SWidget> Status()
 			SNew(STextBlock).Tag(TEXT("Lay.State")).AutoWrapText(true).Font(FAppStyle::GetFontStyle("BoldFont"))
 			.Text_Lambda([] { const auto* Now = Laying(); return Now ? Now->Summary() : LOCTEXT("PanelOff", "Press Lay Track in the toolbar to begin."); })
 		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(SVerticalBox).Visibility(RailwayUi::When([] { return !Laying() && URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem); }))
+			+ SVerticalBox::Slot().AutoHeight()
+			[SNew(STextBlock).Tag(TEXT("Lay.NotSelected")).AutoWrapText(true).Text(LOCTEXT("OnlyNew", "These settings are for new track. They do not change the selected track."))]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 0)
+			[
+				RailwayUi::Button(TEXT("Lay.ShowSelected"), LOCTEXT("ShowSelected", "Change Selected Track"), [] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab); }, false,
+					LOCTEXT("ShowSelectedTip", "Show Route Properties, for example to change the construction of the selected track."))
+			]
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)
 		[
 			SNew(STextBlock).Tag(TEXT("Lay.Values")).AutoWrapText(true).Text_Lambda([]

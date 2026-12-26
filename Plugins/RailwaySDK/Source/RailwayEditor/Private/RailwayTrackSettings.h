@@ -158,8 +158,8 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Height", meta = (DisplayName = "Cant (mm)", ClampMin = "0", UIMax = "150"))
 	double CantMillimeters = 0;
 
-	/** How new track looks. Empty: simple rails. */
-	UPROPERTY(config, EditAnywhere, Category = "Construction", meta = (DisplayName = "Track Construction"))
+	/** How new track looks. Empty: simple rails. Track that is already laid is changed in Route Properties. */
+	UPROPERTY(config, EditAnywhere, Category = "Construction", meta = (DisplayName = "Track Construction (new track)"))
 	TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
 
 	/** Uses the default gauge of the route. */

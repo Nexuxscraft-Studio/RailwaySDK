@@ -1,6 +1,6 @@
 # Build 006.7 — validation
 
-2026-12-26, UE 5.9.0, Win64, D3D12 on an AMD RX 9070 XT. All results come from automated runs. **No person has used the tool yet**; the owner's check is in the [quickstart](TRACK_PLACEMENT_QUICKSTART.md).
+2026-12-26, UE 5.9.0, Win64, D3D12 on an AMD RX 9070 XT. All results come from automated runs. The manual check by the owner is in progress; its first finding is in [its own section](#change-of-the-construction).
 
 ## Results
 
@@ -13,7 +13,7 @@
 | `Railway.Editor.Tracks` with NullRHI | 14 of 14 |
 | Placement cases without the engine | 14148 checks, 0 failed |
 
-The code under test is commit `6f9c92b`; later commits change documents only.
+These results belong to commit `6f9c92b`. The code changed after that for the change of the construction and was tested again completely, see below.
 
 | Test | Content |
 |---|---|
@@ -31,6 +31,32 @@ The code under test is commit `6f9c92b`; later commits change documents only.
 | `Tracks.Performance` | [measured values](PERFORMANCE_STRATEGY.md) |
 
 The events of `Tracks.Tour` are made by the test. This is automation, not operation by a person.
+
+## Change of the construction
+
+Correction after a finding of the owner, 2026-12-26 ([causes](REVIEWS/BUILD006_07_REVIEW.md#manual-check-by-the-owner-2026-12-26)). D3D12 tests ran strictly one after another in one editor at a time; only the restart test with NullRHI and the Shipping build ran beside them. No graphics reset.
+
+| Check | Result |
+|---|---|
+| Development Editor (`-DisableAdaptiveUnity`), Win64 Shipping | succeeded |
+| Automation, all `Railway.*`, D3D12 | 157 of 157 in the first run; 4 only note a missing switch or data |
+| `Tracks.Restart` in two processes, now with a construction set afterwards on track with cant | passed |
+| `Tracks.Tour`, `Geodata.RealRoute`, `Terrain.RealRoute` with official DGM1 | passed |
+
+New test `Railway.Editor.Tracks.Construction` on its own synthetic route: a track with gradient, transition and 40 mm cant, a track connected to it, and a third one, all with simple rails. Mouse events go to the real panels. It covers
+
+- one track through the outliner, one segment through Select Track, three tracks with different constructions
+- simple rails to `DA_SYNTH_TrackVisual_1000_Ballast_Wood` and back, one undo step each, undo and redo
+- after each step the drawn parts: sleepers, fasteners and trackbed present, or none of them
+- after each step all stored values except the construction: identical
+- saved, level and route opened again, Simulate in the editor
+
+| | |
+|---|---|
+| ![](Build006_07/21_ConstructionOfSeveral.png) three tracks changed | ![](Build006_07/22_PlacementIsForNewTrack.png) settings for new track |
+| ![](Build006_07/23_ConstructionPlaying.png) Simulate | |
+
+**Known limit.** The materials `Guide`, `Zinc`, `MI_SYNTH_47_Clip` and `MI_SYNTH_47_Timber` in the repository lack the usage flag for instanced meshes. The editor sets it when they are first drawn. With `-game`, sleepers and fasteners get the default material until the materials are saved with the flag ([found in 005.10](../RailwayGeo/BUILD005_10_VALIDATION.md)). The tests ran with the saved copies of the owner, which are not part of this change.
 
 ## Graphics driver reset
 
@@ -65,7 +91,7 @@ Further pictures: `Build006_07/`.
 
 ## NOT RUN
 
-- any use by a person; Play with a player character; several viewports; view from above; scaled display
+- complete manual check by the owner; Play with a player character; several viewports; view from above; scaled display
 - packaged game, cook of the new asset type, Shipping at runtime
 - source control, two users on one asset, crash while saving
 - tracks in data layers and Level Instances, moved anchor with a camera at rest

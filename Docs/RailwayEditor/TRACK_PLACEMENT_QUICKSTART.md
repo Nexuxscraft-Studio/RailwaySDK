@@ -28,7 +28,7 @@ Grün: möglich. Gelb: möglich mit Hinweis. Rot: nicht möglich, der Grund steh
 | feste Neigung | *Gradient* und *Gradient Lock*. Umschalt + Mausrad ändert die Neigung |
 | Überhöhung | *Cant*, nur im Bogen; braucht Übergangsbögen |
 | Parallelgleise | *Enable Parallel Track Placement*, Anzahl, Abstand, Seite – vor dem ersten Stück |
-| Aussehen | *Track Construction* |
+| Aussehen von neuem Gleis | *Track Construction (new track)* |
 
 Ein neues Gleis braucht zuerst eine Richtung. Es beginnt daher mit einer Geraden, an einem Gleisende oder mit *Set Start Direction*.
 
@@ -62,9 +62,9 @@ Mit einer Kopie der Strecke:
 8. *Elevation* und *Gradient* ändern, auch mit dem Mausrad.
 9. **Finish Track**, dann zwei Parallelgleise mit einer Geraden und einem Bogen legen.
 10. Zwei freie Enden verbinden.
-11. *Track Construction* wählen und ein Stück legen.
+11. *Track Construction (new track)* wählen und ein Stück legen. Schon gelegtes Gleis ändert sich dadurch nicht.
 12. **Select Track**: ein Stück wählen, aus drei Stücken einen Abschnitt machen und benennen.
-13. Mit Strg, Umschalt und Rechteck mehrere Teile wählen, das Aussehen gemeinsam ändern.
+13. Mit Strg, Umschalt und Rechteck mehrere Teile wählen, das Aussehen gemeinsam ändern: Nach dem Anklicken liegt *Route Properties* vorn, dort *Track Construction (whole track)* wählen. Es gilt für das ganze Gleis. *Clear* in der Liste führt zurück zu einfachen Schienen.
 14. Mehrmals Strg+Z und Strg+Y. Gleis, Outliner und Auswahl müssen zusammenpassen.
 15. **Save All**, Editor beenden, neu starten, **Open Route**: Alles muss unverändert da sein.
 16. **Play** drücken und das Gleis ansehen, dann beenden. *Route Validation* prüfen.

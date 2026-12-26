@@ -24,6 +24,8 @@ namespace RailwayWorkspace
 	void Open();
 	void ShowPanels();
 	void ShowPanel(FName Id);
+	/** The user selected track: its values come to the front, unless the panel is closed or track is being laid. */
+	void ShowSelected();
 	/** Shows the route wizard. */
 	void NewRoute();
 	/** Shows the import of geodata for the open route. */

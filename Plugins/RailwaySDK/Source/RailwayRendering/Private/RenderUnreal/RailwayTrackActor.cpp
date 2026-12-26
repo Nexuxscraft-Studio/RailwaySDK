@@ -120,7 +120,8 @@ void ARailwayTrackActor::Build(const URailwayTrackGeometryDefinition& Asset)
 	if (!Track->Visual.IsNull())
 	{
 		const auto* Visual = Track->Visual.LoadSynchronous();
-		if (Visual) Compiled = CompilePreviewVisual(Visual, {Track->Data.GaugeMeters, Track->Data.GaugeMeasurementDepthMeters, Track->Data.CantReferenceWidthMeters}, Report, Assets, false);
+		// The rails follow the gauge, the cant keeps its angle: the reference width of the geometry may differ from the distance of these rails.
+		if (Visual) Compiled = CompilePreviewVisual(Visual, {Track->Data.GaugeMeters, Track->Data.GaugeMeasurementDepthMeters, Track->Data.CantReferenceWidthMeters}, Report, Assets, true);
 #if WITH_EDITOR
 		Render->WatchDefinitions(Track->Visual.Get());
 #endif

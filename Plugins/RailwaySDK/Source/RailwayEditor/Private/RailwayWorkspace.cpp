@@ -22,6 +22,8 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayEnvironment.h"
 #include "RailwayRouteWizard.h"
+#include "RailwayTrackProperties.h"
+#include "RailwayTrackTools.h"
 #include "SRailwayGeodataPanel.h"
 #include "SRailwayLandscapeWindow.h"
 #include "SRailwayRouteWizard.h"
@@ -106,6 +108,15 @@ void RailwayWorkspace::ShowPanels()
 void RailwayWorkspace::ShowPanel(FName Id)
 {
 	if (const auto Tabs = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()) Tabs->TryInvokeTab(Id);
+}
+
+void RailwayWorkspace::ShowSelected()
+{
+	if (URailwayLayTrackTool::Active() || !URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem)) return;
+	const auto Tabs = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager();
+	const auto Tab = Tabs ? Tabs->FindExistingLiveTab(PropertiesTab) : nullptr;
+	// The keyboard stays where it is, so that Del and Ctrl + click go on in the viewport or the outliner.
+	if (Tab && !Tab->IsForeground()) Tab->ActivateInParent(ETabActivationCause::SetDirectly);
 }
 
 void RailwayWorkspace::Open()

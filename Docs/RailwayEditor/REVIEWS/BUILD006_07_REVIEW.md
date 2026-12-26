@@ -67,3 +67,19 @@ Points of the track a few nanometres apart made the mesh of a whole chunk fail; 
 These last three changes were tested, but not reviewed again.
 
 A snap to an end high above the mouse is intended and [documented](../SNAPPING.md).
+
+## Manual check by the owner, 2026-12-26
+
+Finding: track laid with simple rails could not be changed to `DA_SYNTH_TrackVisual_1000_Ballast_Wood` afterwards. Examined on a separate synthetic route with real mouse events in the panels.
+
+| # | Severity | Finding | Result |
+|---|---|---|---|
+| F1 | high | after selecting track, Track Placement stayed in front of Route Properties. Both had a field *Track Construction*; the visible one is only for new track, and changing it did nothing to the selected track, without a message | selected track brings Route Properties to the front; the other field is named *(new track)*, with a note and a button; test |
+| F2 | high | simple track with cant was refused by every SDK construction, because the rails are 15 mm nearer than the cant reference width | allowed, geometry stays bit by bit; test |
+| F3 | medium | changing the construction of track without cant changed the stored cant reference width | stays; test |
+
+Asset list, comparison with the gauge, meshes, undo, redo and saving worked before. F1 fits the saved data of the owner (new construction in the settings for new track, track without cant and still simple). That these were the steps of the owner is a **conclusion, not observed**.
+
+The list of constructions is not filtered by gauge: constructions for 1435 mm are offered and accepted on 1000 mm too. Route Validation only warns if the sleepers are unusually long for the gauge (ED-O17); this was not checked for each SDK construction.
+
+These changes were tested, but not reviewed independently.

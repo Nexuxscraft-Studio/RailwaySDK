@@ -224,14 +224,19 @@ bool FRailwayTracksUndoTest::RunTest(const FString&)
 		if (bWide) Undo();
 	}
 	{
-		// A track with cant keeps its reference width, so a construction with another rail distance is refused.
+		// A track with cant keeps its geometry bit by bit, also with a construction with another rail distance.
 		auto* Asset = Editing().Find(First)->Asset.Get();
 		const auto Saved = *Asset->FindTrack(First);
 		for (auto& P : Asset->FindTrack(First)->Data.CantPoints) P.CantMeters = .02;
 		Asset->FindTrack(First)->Data.CantReferenceWidthMeters = 1.065;
 		Asset->MarkChanged();
-		TestFalse(TEXT("Construction with another rail distance on cant"), Editing().SetVisual({First}, Visual, Error));
-		TestTrue(TEXT("Rail distances are named: ") + Error.ToString(), Error.ToString().Contains(TEXT("1050.0 mm")) && Error.ToString().Contains(TEXT("1065.0 mm")));
+		const auto Canted = Asset->FindTrack(First)->Data;
+		for (const auto& Next : {TSoftObjectPtr<URailwayTrackVisualDefinition>(), Visual})
+		{
+			TestTrue(TEXT("Construction on cant: ") + Error.ToString(), Editing().SetVisual({First}, Next, Error) && Asset->FindTrack(First)->Visual == Next);
+			TestTrue(TEXT("The geometry is the same"), FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&Asset->FindTrack(First)->Data, &Canted, 0));
+			Undo();
+		}
 		*Asset->FindTrack(First) = Saved;
 		Asset->MarkChanged();
 	}
@@ -979,12 +984,12 @@ bool FRailwayTracksReviewTest::RunTest(const FString&)
 	const auto Anchor = RailwayTrackSelection::AnchorOf({{RailwaySelection::Segment, Track.Data.HorizontalElements[0].ElementId.ToString()}});
 	TestTrue(TEXT("Anchor of a selection"), Anchor.Track == Track.Id && Anchor.Element == 0 && RailwayTrackSelection::AnchorOf({}).Track.IsNone());
 
-	// The construction of several tracks changes together or not at all: the second one has cant with another rail distance.
+	// The construction of several tracks changes together or not at all: the gauge of the second one is too wide for the sleepers.
 	{
 		auto* Asset = Editing().Assets()[0].Get();
 		const auto Saved = Asset->Tracks;
-		for (auto& P : Asset->Tracks[1].Data.CantPoints) P.CantMeters = .02;
-		Asset->Tracks[1].Data.CantReferenceWidthMeters = 1.065;
+		Asset->Tracks[1].Data.GaugeMeters = 2;
+		Asset->Tracks[1].Data.CantReferenceWidthMeters = 2.065;
 		Asset->MarkChanged();
 		const FString Before = Dump();
 		TArray<TStrongObjectPtr<URailwayTrackProperties>> Both;

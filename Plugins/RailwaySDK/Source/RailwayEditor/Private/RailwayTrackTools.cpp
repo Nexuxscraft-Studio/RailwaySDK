@@ -267,6 +267,7 @@ void URailwaySelectTrackTool::OnClickRelease(const FInputDeviceRay& Pos)
 		Editor.Select(RailwayTrackSelection::Click(Editor.Selection(), URailwayTrackEditing::Get()->Pick(Pos.WorldRay, PickSlope), Unit, bCtrl, bShift, Anchor));
 	}
 	Selected = Editor.Selection();
+	RailwayWorkspace::ShowSelected();
 	bDragging = bPressed = false;
 	GEditor->RedrawLevelEditingViewports();
 }

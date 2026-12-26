@@ -74,7 +74,11 @@ Radius 300 m, transition 30 m, vertical curve 1000 m, offset 0.5 m, spacing 4 m,
 
 The cant reference width is the distance of the rail centres. A new track without cant takes it from its construction; without construction it is gauge + 65 mm.
 
+The reference width belongs to the geometry and stays when the construction is changed later. The rails always follow the gauge, so their distance may then differ from it: 1050 mm for the synthetic 1000 mm constructions, 1065 mm for simple rails. The angle of the cant stays the same. With 40 mm cant, the height difference between these rails is 39.4 mm instead of 40 mm. The actor of laid track therefore does not report `RailWidthMismatch`; the preview actor of RailwayRendering still does ([RR-D07 check](../RailwayRendering/MATHEMATICS.md)).
+
 ## 6. Construction
+
+*Track Construction (new track)* in Track Placement is for new track only. Track that is already laid is changed in Route Properties; *Change Selected Track* leads there.
 
 *Track Construction* takes an existing `URailwayTrackVisualDefinition`; empty means simple rails. Before use it is compiled and compared with the gauge: a sleeper that does not reach the rails is refused, a very long one gives a warning. There is still no gauge field in the visual (ED-O17). A missing construction does not affect the geometry; validation names it.
 

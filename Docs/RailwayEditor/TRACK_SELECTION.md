@@ -16,4 +16,8 @@ Status: implemented in Build 006.7.
 
 **Route Properties** shows name, construction and values of the selection. Different values appear as *Multiple Values*. *Track Construction* set there changes all selected tracks in one undo step, or none if it does not fit one of them. Geometry values are read-only until 006.8.
 
+Selecting track in the outliner or with Select Track brings Route Properties to the front, also if the clicked track was selected already. It does not while track is being laid, or if the panel is closed.
+
+A change of the construction only changes `FRailwayStoredTrack::Visual`. Alignment, IDs, connections, heights, cant and the cant reference width stay as they are.
+
 Selected track is drawn in blue. Picking uses bounding boxes and takes the track nearest to the mouse ray within 2 % of the distance from the camera. A rectangle tests points on the track, about 25 m apart or closer in curves; a very short piece between two points can be missed.

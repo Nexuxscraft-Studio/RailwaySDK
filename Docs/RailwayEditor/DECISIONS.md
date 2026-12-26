@@ -94,4 +94,5 @@ Within the brief; the owner can change them.
 | connection | geometric fact with an own ID in the geometry asset; no network node | [connections](TRACK_CONNECTIONS.md) |
 | extending or new track | a chain that starts at a free last end extends that track; everything else is a new track | [placement §2](INTERACTIVE_TRACK_PLACEMENT.md) |
 | nearly equal stations | at least 1 mm between vertical curves, borders exactly equal | [mathematics §4](TRACK_PLACEMENT_MATHEMATICS.md) |
+| changing the construction of laid track | only the look changes; the cant reference width stays, although the rails may be some millimetres nearer | [placement §5](INTERACTIVE_TRACK_PLACEMENT.md) |
 | tolerances of 003 | unchanged | — |

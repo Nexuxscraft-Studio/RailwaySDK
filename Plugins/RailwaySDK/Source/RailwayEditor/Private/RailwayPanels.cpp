@@ -80,6 +80,8 @@ public:
 				.OnGetChildren_Lambda([](FRailwayOutlineNodePtr Node, TArray<FRailwayOutlineNodePtr>& Out) { Out = Node->Children; })
 				.OnGenerateRow(this, &SRouteOutliner::MakeRow)
 				.OnSelectionChanged(this, &SRouteOutliner::OnTreeSelection)
+				// Track is selected after laying it. A click on its row does not change the selection, but the user wants to see its values.
+				.OnMouseButtonClick_Lambda([](FRailwayOutlineNodePtr) { RailwayWorkspace::ShowSelected(); })
 				.OnExpansionChanged_Lambda([this](FRailwayOutlineNodePtr Node, bool bExpanded)
 				{
 					if (bUpdating) return;
@@ -192,6 +194,7 @@ private:
 		for (const auto& Node : Tree->GetSelectedItems()) Items.Add(Node->Item);
 		TGuardValue Guard(bFromTree, true);
 		Editor().Select(Items);
+		RailwayWorkspace::ShowSelected();
 		// The anchor is an actor: select it in the level as well, so that the normal gizmo works.
 		const auto* Context = Editor().Context();
 		if (Context && Context->Anchor() && Items.Num() == 1 && Items[0].Kind == RailwaySelection::Anchor && !GEditor->PlayWorld)

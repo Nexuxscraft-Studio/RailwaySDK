@@ -484,11 +484,9 @@ FText URailwayTrackEditing::CheckVisual(const TSoftObjectPtr<URailwayTrackVisual
 	if (!Definition) return FText::Format(LOCTEXT("VisualMissing", "The construction {0} could not be loaded. Choose another one."), Name);
 	Railway::Rendering::FRenderReport Report;
 	double Centres = 0;
-	if (!FitsTrackVisual(Definition, {Gauge, Depth, Width}, Centres, Report))
+	// The rails follow the gauge. A cant refers to Width and keeps its angle, also if the rails of this construction are a few centimetres nearer.
+	if (!FitsTrackVisual(Definition, {Gauge, Depth, 0}, Centres, Report))
 	{
-		Railway::Rendering::FRenderReport Free;
-		if (Width > 0 && FitsTrackVisual(Definition, {Gauge, Depth, 0}, Centres, Free))
-			return FText::Format(LOCTEXT("VisualWidth", "The rails of {0} are {1} mm apart, but the cant of the track refers to {2} mm. Changing this would change the geometry. Choose another construction or lay the track again."), Name, Metres(Centres * 1000, 1), Metres(Width * 1000, 1));
 		FString Why;
 		for (const auto& Issue : Report.Issues)
 			if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Error) { Why = UTF8_TO_TCHAR(Issue.Field.c_str()); break; }
@@ -1056,26 +1054,20 @@ bool URailwayTrackEditing::SetName(const FRailwaySelectionItem& Item, const FTex
 bool URailwayTrackEditing::SetVisual(const TArray<FName>& TrackIds, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, FText& Error)
 {
 	if (!CanChange(Error)) return false;
-	TMap<FName, double> Widths;
 	for (const FName Id : TrackIds)
 		if (const auto* View = Find(Id))
 		{
-			// The reference width only has a meaning for cant. Without cant the track takes over the width of its rails.
-			const bool bCant = View->Data.CantPoints.ContainsByPredicate([](const auto& P) { return P.CantMeters != 0; });
 			double Width;
 			FText Warning;
-			Error = CheckVisual(Visual, View->Data.GaugeMeters, View->Data.GaugeMeasurementDepthMeters, bCant ? View->Data.CantReferenceWidthMeters : 0, Width, Warning);
+			Error = CheckVisual(Visual, View->Data.GaugeMeters, View->Data.GaugeMeasurementDepthMeters, View->Data.CantReferenceWidthMeters, Width, Warning);
 			if (!Error.IsEmpty()) return false;
-			Widths.Add(Id, Width);
 		}
 	FEdit Edit(*this, LOCTEXT("VisualUndo", "Change Track Construction"));
 	for (const FName Id : TrackIds)
 		if (const auto* View = Find(Id))
 		{
 			Edit.Touch(View->Asset.Get());
-			auto* Stored = View->Asset->FindTrack(Id);
-			Stored->Visual = Visual;
-			Stored->Data.CantReferenceWidthMeters = Widths[Id];
+			View->Asset->FindTrack(Id)->Visual = Visual; // only the look: no value of the geometry changes
 		}
 	return Edit.Finish(Error);
 }

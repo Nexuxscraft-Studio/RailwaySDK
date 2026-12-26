@@ -17,6 +17,9 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "WorldPartition/WorldPartition.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "Widgets/Text/STextBlock.h"
 
 namespace RailwayTrackRouteTest
 {
@@ -208,13 +211,16 @@ bool FRailwayTracksRestartTest::RunTest(const FString&)
 		if (!TestTrue(TEXT("Create"), Creation && RunAll(*Creation, Error))) return false;
 		TestTrue(TEXT("Open"), URailwayEditorSubsystem::Get()->OpenRoute(Creation->LoadRoute(), Error));
 		FHand Hand{*this};
-		Settings.S.Visual = Ballast;
 		Settings.S.bParallel = true;
 		Hand.Click(0, 0);
 		Hand.Click(100, 0);
 		Settings.S.Geometry = ERailwayLayGeometry::Curve;
+		Settings.S.CantMillimeters = 40;
 		Hand.Click(200, 30);
 		Hand.Lay.Finish();
+		TArray<FName> Laid;
+		for (const auto& View : Editing().Tracks()) Laid.Add(View.Id);
+		TestTrue(TEXT("Construction of track that is already laid: ") + Error.ToString(), Editing().SetVisual(Laid, Ballast, Error));
 		TestTrue(TEXT("Save"), SaveAll());
 		return TestTrue(TEXT("Note"), FFileHelper::SaveStringToFile(RailwayWizard::LevelPackage(Draft) + LINE_TERMINATOR + Creation->LoadRoute()->GetPathName() + LINE_TERMINATOR + Dump(), *File));
 	}
@@ -224,6 +230,7 @@ bool FRailwayTracksRestartTest::RunTest(const FString&)
 	TestTrue(TEXT("Open"), URailwayEditorSubsystem::Get()->OpenRoute(Cast<URailwayRouteDefinition>(FSoftObjectPath(Route).TryLoad()), Error));
 	TestEqual(TEXT("Same data after the restart"), Dump(), Data);
 	TestTrue(TEXT("Actors"), Actors() == 2 && Editing().ActorsAreComplete());
+	for (const auto& View : Editing().Tracks()) TestTrue(TEXT("Construction after the restart"), View.Stored()->Visual == Ballast);
 	for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
 	{
 		It->Update();
@@ -797,6 +804,313 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 	{
 		URailwayEditorSubsystem::Get()->CloseRoute();
 		Tour->Made.Clean(*this, Tour->Run.Clean);
+		return true;
+	}));
+	return true;
+}
+
+namespace RailwayTrackRouteTest
+{
+/** Widgets as the user sees them: visible, in front, found by their text or type. */
+bool Walk(const TSharedRef<SWidget>& Root, TFunctionRef<bool(const TSharedRef<SWidget>&)> Do)
+{
+	if (!Root->GetVisibility().IsVisible()) return false;
+	if (Do(Root)) return true;
+	FChildren* Children = Root->GetChildren();
+	for (int32 I = 0; Children && I < Children->Num(); ++I)
+		if (Walk(Children->GetChildAt(I), Do)) return true;
+	return false;
+}
+TSharedPtr<SWidget> ByText(const FString& Text)
+{
+	TArray<TSharedRef<SWindow>> Windows;
+	FSlateApplication::Get().GetAllVisibleWindowsOrdered(Windows);
+	TSharedPtr<SWidget> Found;
+	for (int32 I = Windows.Num() - 1; I >= 0 && !Found; --I) // menus lie above the main window
+		Walk(Windows[I], [&](const TSharedRef<SWidget>& W)
+		{
+			if (W->GetType() == TEXT("STextBlock") && StaticCastSharedRef<STextBlock>(W)->GetText().ToString() == Text && W->GetTickSpaceGeometry().GetLocalSize().X > 1) Found = W;
+			return Found.IsValid();
+		});
+	return Found;
+}
+TSharedPtr<SWidget> ByType(const TSharedRef<SWidget>& Root, FName Type)
+{
+	TSharedPtr<SWidget> Found;
+	Walk(Root, [&](const TSharedRef<SWidget>& W) { if (W->GetType() == Type) Found = W; return Found.IsValid(); });
+	return Found;
+}
+void ClickOn(const TSharedRef<SWidget>& Widget, bool bControl = false)
+{
+	auto& Slate = FSlateApplication::Get();
+	const FGeometry& Place = Widget->GetTickSpaceGeometry();
+	const FVector2D Point = Place.LocalToAbsolute(FVector2D(FMath::Min(12., Place.GetLocalSize().X / 2), Place.GetLocalSize().Y / 2));
+	const auto Window = Slate.FindWidgetWindow(Widget);
+	const auto Event = [&](const TSet<FKey>& Down) { return FPointerEvent(0, FSlateApplication::CursorPointerIndex, Point, Point, Down, EKeys::LeftMouseButton, 0, FModifierKeysState(false, false, bControl, false, false, false, false, false, false)); };
+	Slate.ProcessMouseMoveEvent(Event({}));
+	Slate.ProcessMouseButtonDownEvent(Window ? Window->GetNativeWindow() : nullptr, Event({EKeys::LeftMouseButton}));
+	Slate.ProcessMouseButtonUpEvent(Event({}));
+}
+bool InFront(FName Panel)
+{
+	const auto Tab = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(Panel);
+	return Tab && Tab->IsForeground();
+}
+
+/** What is drawn of a track. */
+struct FParts
+{
+	bool bReady = false, bBed = false;
+	int32 Sleepers = 0, Fasteners = 0;
+	bool IsWood() const { return bReady && bBed && Sleepers > 20 && Fasteners > Sleepers; }
+	bool IsSimple() const { return bReady && !bBed && !Sleepers && !Fasteners; }
+	FString ToString() const { return FString::Printf(TEXT("ready %d, bed %d, %d sleepers, %d fasteners"), bReady, bBed, Sleepers, Fasteners); }
+};
+FParts PartsOf(const UWorld* In, FName Track)
+{
+	FParts Parts;
+	for (TActorIterator<ARailwayTrackActor> It(In); It; ++It)
+	{
+		if (It->TrackId != Track) continue;
+		Parts.bReady = It->GetProblem().IsEmpty() && It->Render->GetState() == ERailwayRenderState::Ready && It->Render->GetActiveChunkCount() > 0;
+		It->ForEachComponent<UStaticMeshComponent>(true, [&](const UStaticMeshComponent* C)
+		{
+			if (!C->IsVisible() || !C->IsRegistered()) return;
+			TArray<UMaterialInterface*> Materials;
+			C->GetUsedMaterials(Materials);
+			const auto Uses = [&](const TCHAR* Name) { return Materials.ContainsByPredicate([Name](const auto* M) { return M && M->GetName().Contains(Name); }); };
+			if (const auto* Many = Cast<UInstancedStaticMeshComponent>(C)) (Uses(TEXT("Timber")) ? Parts.Sleepers : Parts.Fasteners) += Many->GetInstanceCount();
+			else Parts.bBed |= Uses(TEXT("Brown"));
+		});
+	}
+	return Parts;
+}
+
+struct FConstructionRun
+{
+	FWindowRun Window;
+	FSettings Settings;
+	FRailwayRouteDraft Draft = Gernrode();
+	TUniquePtr<FMouse> Mouse;
+	TArray<FName> Ids;
+	FString Geometry, Saved;
+	int32 Undo = 0;
+
+	/** Everything of the tracks except the construction. */
+	static FString Bare()
+	{
+		FString Text;
+		for (const auto& Asset : Editing().Assets())
+		{
+			const TStrongObjectPtr<URailwayTrackGeometryDefinition> Copy(NewObject<URailwayTrackGeometryDefinition>());
+			Copy->Tracks = Asset->Tracks;
+			Copy->Connections = Asset->Connections;
+			for (auto& Track : Copy->Tracks) Track.Visual.Reset();
+			for (const FName Name : {FName("Tracks"), FName("Connections")})
+				Copy->GetClass()->FindPropertyByName(Name)->ExportText_InContainer(0, Text, Copy.Get(), Copy.Get(), Copy.Get(), PPF_None);
+		}
+		return Text;
+	}
+};
+}
+
+/** The construction of track that is already laid, changed with the mouse in the panels: simple rails to sleepers, fasteners and ballast, and back. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksConstructionTest, "Railway.Editor.Tracks.Construction", RailwayWizardTest::Flags)
+bool FRailwayTracksConstructionTest::RunTest(const FString&)
+{
+	using namespace RailwayTrackRouteTest;
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("NOT RUN: needs a renderer"));
+		return true;
+	}
+	const auto Run = MakeShared<FConstructionRun>();
+	FText Error;
+	const auto Creation = FRailwayRouteCreation::Start(Run->Draft, Error);
+	if (!TestTrue(TEXT("Create: ") + Error.ToString(), Creation && RunAll(*Creation, Error))) return false;
+	if (!TestTrue(TEXT("Open: ") + Error.ToString(), URailwayEditorSubsystem::Get()->OpenRoute(Creation->LoadRoute(), Error))) return false;
+	{
+		// Simple rails: a chain with gradient and cant, a track connected to it, and one beside them.
+		FHand Hand{*this};
+		auto& S = Run->Settings.S;
+		S.GradientPermille = 12;
+		Hand.Click(0, 0);
+		Hand.Click(40, 0);
+		S.Geometry = ERailwayLayGeometry::Curve;
+		S.TransitionMeters = 15;
+		S.CantMillimeters = 40;
+		Hand.Click(80, 5);
+		Hand.Lay.Finish();
+		S.Geometry = ERailwayLayGeometry::Straight;
+		S.CantMillimeters = 0;
+		Hand.Click(0, 0);
+		Hand.Click(-30, 0);
+		Hand.Lay.Finish();
+		Hand.Click(0, 12);
+		Hand.Click(60, 12);
+		Hand.Lay.Finish();
+		for (const auto& View : Editing().Tracks()) Run->Ids.Add(View.Id);
+		if (!TestEqual(TEXT("Tracks"), Run->Ids.Num(), 3)) return false;
+		TestTrue(TEXT("One of them has cant"), Editing().Tracks()[0].Data.CantPoints.ContainsByPredicate([](const auto& P) { return P.CantMeters != 0; }));
+		TestEqual(TEXT("Connected"), Editing().Assets()[0]->Connections.Num(), 1);
+	}
+	Run->Geometry = FConstructionRun::Bare();
+	RailwayWorkspace::Open();
+
+	const FUser User{*this};
+	const auto Step = [this](TFunction<void()> Do, float Pause = .4f)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Do] { if (!HasAnyErrors()) Do(); return true; }));
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(Pause));
+	};
+	const auto Shot = [Step, User](const TCHAR* Name) { Step([User, Name] { User.Shot(Name, true); }, .1f); };
+	/** Waits until each track is drawn as it should be. */
+	const auto Expect = [this, Run](const TCHAR* What, TArray<bool> Wood)
+	{
+		const auto World = [] { return GEditor->PlayWorld ? GEditor->PlayWorld.Get() : GEditor->GetEditorWorldContext().World(); };
+		const auto Right = [Run, World](int32 I, bool bWood) { const auto Parts = PartsOf(World(), Run->Ids[I]); return bWood ? Parts.IsWood() : Parts.IsSimple(); };
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([this, Wood, Right] { for (int32 I = 0; I < Wood.Num(); ++I) if (!Right(I, Wood[I])) return HasAnyErrors(); return true; },
+			[this, Run, Wood, World, What] { for (int32 I = 0; I < Wood.Num(); ++I) AddError(FString::Printf(TEXT("%s: track %d should have %s: %s"), What, I + 1, Wood[I] ? TEXT("sleepers, fasteners and ballast") : TEXT("simple rails"), *PartsOf(World(), Run->Ids[I]).ToString())); return true; }, 20));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, Wood, What]
+		{
+			if (HasAnyErrors()) return true;
+			for (int32 I = 0; I < Wood.Num(); ++I)
+				TestTrue(FString::Printf(TEXT("%s: construction of track %d in the asset"), What, I + 1), Wood[I] ? Editing().Find(Run->Ids[I])->Stored()->Visual == Ballast : Editing().Find(Run->Ids[I])->Stored()->Visual.IsNull());
+			TestEqual(FString(What) + TEXT(": geometry, IDs, heights, cant and connections"), FConstructionRun::Bare(), Run->Geometry);
+			return true;
+		}));
+	};
+	const auto Row = [this, Step](const TCHAR* Name, bool bControl = false)
+	{
+		Step([this, Name, bControl]
+		{ // the Outliner of Unreal lists the same names
+			const auto Tab = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(RailwayWorkspace::OutlinerTab);
+			TSharedPtr<SWidget> Text;
+			if (Tab) Walk(Tab->GetContent(), [&](const TSharedRef<SWidget>& W) { if (W->GetType() == TEXT("STextBlock") && StaticCastSharedRef<STextBlock>(W)->GetText().ToString() == Name) Text = W; return Text.IsValid(); });
+			if (TestTrue(FString(TEXT("Row in the outliner: ")) + Name, Text.IsValid())) ClickOn(Text.ToSharedRef(), bControl);
+		});
+	};
+	/** Opens the list of Track Construction in Route Properties and clicks an entry. */
+	const auto Choose = [this, Run, Step](const FString& Entry)
+	{
+		Step([this]
+		{
+			if (!TestTrue(TEXT("Route Properties are in front"), InFront(RailwayWorkspace::PropertiesTab))) return;
+			const auto Tab = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(RailwayWorkspace::PropertiesTab);
+			const auto Field = ByType(Tab->GetContent(), TEXT("SPropertyEditorAsset"));
+			const auto Button = Field ? ByType(Field.ToSharedRef(), TEXT("SComboButton")) : nullptr;
+			if (TestTrue(TEXT("Track Construction can be used"), Button && Field->IsEnabled())) ClickOn(Button.ToSharedRef());
+		}, 1.5f);
+		Step([this, Run, Entry]
+		{
+			Run->Undo = UndoSteps();
+			if (const auto Item = ByText(Entry); TestTrue(TEXT("Offered: ") + Entry, Item.IsValid())) ClickOn(Item.ToSharedRef());
+		}, 1);
+		Step([this, Run] { TestEqual(TEXT("One undo step"), UndoSteps(), Run->Undo + 1); }, .1f);
+	};
+	const FString Wood = Ballast.GetAssetName();
+
+	Step([this, Run]
+	{
+		for (auto* Client : GEditor->GetLevelViewportClients())
+			if (Client->IsPerspective() && Client->GetEditorViewportWidget() && Client->Viewport && Client->Viewport->GetSizeXY().X > 100) { Run->Mouse = MakeUnique<FMouse>(FMouse{*this, Client}); break; }
+		if (!TestTrue(TEXT("Level viewport"), Run->Mouse.IsValid())) return;
+		const FTransform W = *Editing().RouteToWorld();
+		const FVector From = W.TransformPosition(FVector(12, 22, 7) * 100), To = W.TransformPosition(FVector(24, 6, 0) * 100);
+		Run->Mouse->Client->SetViewLocation(From);
+		Run->Mouse->Client->SetViewRotation((To - From).Rotation());
+		Run->Mouse->Client->Invalidate();
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::PlacementTab);
+		// The automation of Unreal opens its log above the viewport, where it would take the clicks.
+		if (const auto Log = FGlobalTabmanager::Get()->FindExistingLiveTab(FName(TEXT("MessageLog")))) Log->RequestCloseTab();
+	}, 1.5f);
+	Expect(TEXT("Before"), {false, false, false});
+	Shot(TEXT("19_Before"));
+
+	// Outliner, one track. Track Placement was in front, as after laying.
+	Row(TEXT("Track 3"));
+	Choose(Wood);
+	Expect(TEXT("One track"), {false, false, true});
+	Shot(TEXT("20_ConstructionChanged"));
+	Step([this] { TestTrue(TEXT("Undo"), GEditor->UndoTransaction()); });
+	Expect(TEXT("Undo"), {false, false, false});
+	Step([this] { TestTrue(TEXT("Redo"), GEditor->RedoTransaction()); });
+	Expect(TEXT("Redo"), {false, false, true});
+
+	// Select Track in the viewport: a segment stands for its whole track. This one has cant.
+	Step([this]
+	{
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::PlacementTab);
+		URailwayEditorSubsystem::Get()->Select({});
+		Cast<URailwayEditorMode>(GLevelEditorModeTools().GetActiveScriptableMode(URailwayEditorMode::ModeId))->Run(RailwayTools::Select);
+	});
+	Step([Run]
+	{
+		const auto P = Editing().Find(Run->Ids[0])->Track->EvaluateReferencePosition(Railway::Track::FStation(25)).Value;
+		Run->Mouse->Aim(FVector(P.X, P.Y, P.Z));
+	});
+	Step([Run] { Run->Mouse->Click(); });
+	Step([this, Run]
+	{
+		const auto Items = URailwayEditorSubsystem::Get()->Selection();
+		TestTrue(TEXT("Segment of the first track is selected"), Items.Num() == 1 && Items[0].Kind == RailwaySelection::Segment && RailwayTrackSelection::Tracks(Items) == TArray<FName>{Run->Ids[0]});
+	});
+	Choose(Wood);
+	Expect(TEXT("Segment of a track with cant"), {true, false, true});
+
+	// Several tracks with different constructions: all to simple rails, then all to the construction, one step each.
+	Row(TEXT("Track 1"));
+	Row(TEXT("Track 2"), true);
+	Row(TEXT("Track 3"), true);
+	Step([this] { TestEqual(TEXT("Three tracks are selected"), RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()).Num(), 3); });
+	Choose(TEXT("Clear"));
+	Expect(TEXT("Several to simple rails"), {false, false, false});
+	Choose(Wood);
+	Expect(TEXT("Several to the construction"), {true, true, true});
+	Shot(TEXT("21_ConstructionOfSeveral"));
+	Step([this] { TestTrue(TEXT("Undo of several"), GEditor->UndoTransaction()); });
+	Expect(TEXT("Undo of several"), {false, false, false});
+	Step([this] { TestTrue(TEXT("Redo of several"), GEditor->RedoTransaction()); });
+	Expect(TEXT("Redo of several"), {true, true, true});
+
+	// The settings of new track say that they do not change selected track, and lead to the right place.
+	Step([] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PlacementTab); }, .6f);
+	Shot(TEXT("22_PlacementIsForNewTrack"));
+	Step([this]
+	{
+		TestTrue(TEXT("Note for selected track"), ByText(TEXT("These settings are for new track. They do not change the selected track.")).IsValid());
+		if (const auto Button = ByText(TEXT("Change Selected Track")); TestTrue(TEXT("Button"), Button.IsValid())) ClickOn(Button.ToSharedRef());
+	}, .6f);
+	Step([this] { TestTrue(TEXT("Leads to Route Properties"), InFront(RailwayWorkspace::PropertiesTab)); });
+
+	Step([this, Run]
+	{
+		TArray<FRailwayEditorIssue> Issues;
+		Editing().Validate(Issues);
+		for (const auto& I : Issues) if (I.Severity != ERailwayIssueSeverity::Info) AddError(I.What.ToString());
+		Run->Saved = Dump();
+		TestTrue(TEXT("Save"), SaveAll());
+		UEditorLoadingAndSavingUtils::NewBlankMap(false);
+		TestNotNull(TEXT("Level opens again"), UEditorLoadingAndSavingUtils::LoadMap(RailwayWizard::PackageFile(RailwayWizard::LevelPackage(Run->Draft), true)));
+		FText Why;
+		TestTrue(TEXT("Open again"), URailwayEditorSubsystem::Get()->OpenRoute(LoadObject<URailwayRouteDefinition>(nullptr, *(RailwayWizard::AssetPackages(Run->Draft)[2] + TEXT(".") + Run->Draft.RouteId)), Why));
+		TestEqual(TEXT("Same tracks"), Dump(), Run->Saved);
+	}, 1);
+	Expect(TEXT("Opened again"), {true, true, true});
+	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(true));
+	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3));
+	Step([this] { TestNotNull(TEXT("PIE runs"), GEditor->PlayWorld.Get()); });
+	Expect(TEXT("Playing"), {true, true, true});
+	Step([Run] { Run->Mouse->Client->Invalidate(); }, .5f);
+	Step([Run] { Run->Mouse->Client->Invalidate(); }, .1f);
+	Shot(TEXT("23_ConstructionPlaying"));
+	ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Run]
+	{
+		FSlateApplication::Get().DismissAllMenus();
+		URailwayEditorSubsystem::Get()->CloseRoute();
+		Purge(Run->Window.Clean, Run->Draft);
 		return true;
 	}));
 	return true;
