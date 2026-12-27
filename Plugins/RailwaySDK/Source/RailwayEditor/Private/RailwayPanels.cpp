@@ -227,13 +227,17 @@ public:
 		Args.bAllowMultipleTopLevelObjects = false;
 		Details = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(Args);
 		Details->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateLambda([] { return !GEditor->PlayWorld; }));
-		ChildSlot
-		[
-			RailwayUi::KeepDelete(WithRoute(SNew(SVerticalBox)
+		const TSharedRef<SWidget> Head = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(4)[SNew(STextBlock).Tag(TEXT("Properties.Title")).Text(this, &SRouteProperties::Title).AutoWrapText(true)]
 			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeCommands()]
-			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeChange()]
-			+ SVerticalBox::Slot().FillHeight(1)[Details.ToSharedRef()]))
+			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeChange()];
+		// The buttons need several rows in a narrow panel: the values below them keep a usable height.
+		ChildSlot
+		[
+			RailwayUi::KeepDelete(WithRoute(RailwayUi::AtLeast(TEXT("Properties.Scroll"), SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Head]
+			+ SVerticalBox::Slot().FillHeight(1)[SNew(SBox).Tag(TEXT("Properties.Values"))[Details.ToSharedRef()]],
+			[Weak = TWeakPtr<SWidget>(Head)] { const auto Above = Weak.Pin(); return 300.f + (Above ? float(Above->GetDesiredSize().Y) : 0.f); })))
 		];
 		Editor().OnChanged.AddSP(this, &SRouteProperties::Update);
 		Editor().OnSelectionChanged.AddSP(this, &SRouteProperties::Update);

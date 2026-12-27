@@ -630,7 +630,8 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 		+ SSplitter::Slot().Value(.74f)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().FillHeight(1).Padding(2)[SNew(SRailwayHeightProfile, P).Tag(TEXT("Profile.View"))]
+			+ SVerticalBox::Slot().FillHeight(1).Padding(2)
+			[RailwayUi::AtLeast(TEXT("Profile.Scroll"), SNew(SRailwayHeightProfile, P).Tag(TEXT("Profile.View")), [] { return SRailwayHeightProfile::LeastHeight; })]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 1)
 			[
 				SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(16, 0))

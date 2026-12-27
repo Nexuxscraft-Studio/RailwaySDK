@@ -5,6 +5,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Views/SListView.h"
 
@@ -74,6 +75,21 @@ TSharedRef<SWidget> KeepDelete(const TSharedRef<SWidget>& Content, TFunction<voi
 	const auto Panel = SNew(SKeepDelete)[Content];
 	Panel->Run = MoveTemp(Run);
 	return Panel;
+}
+
+TSharedRef<SWidget> AtLeast(FName Id, const TSharedRef<SWidget>& Content, TFunction<float()> Least)
+{
+	const auto Scroll = SNew(SScrollBox).Tag(Id);
+	Scroll->AddSlot()
+	[
+		SNew(SBox).HeightOverride_Lambda([Weak = TWeakPtr<SScrollBox>(Scroll), Least = MoveTemp(Least)]
+		{
+			const auto Around = Weak.Pin();
+			return FOptionalSize(FMath::Max(Least(), Around ? float(FMath::FloorToDouble(Around->GetTickSpaceGeometry().GetLocalSize().Y)) : 0.f));
+		})
+		[Content]
+	];
+	return Scroll;
 }
 
 namespace

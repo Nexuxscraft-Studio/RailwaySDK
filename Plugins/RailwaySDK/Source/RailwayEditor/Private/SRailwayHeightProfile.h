@@ -14,6 +14,7 @@ public:
 
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Delta) override;
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Cull, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
+	static constexpr float LeastHeight = 200;
 	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(400, 260); }
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 

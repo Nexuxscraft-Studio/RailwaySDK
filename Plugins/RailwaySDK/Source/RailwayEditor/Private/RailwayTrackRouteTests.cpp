@@ -25,6 +25,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace RailwayTrackRouteTest
@@ -581,6 +582,38 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 	for (const FName Id : {RailwayWorkspace::OutlinerTab, RailwayWorkspace::PropertiesTab, RailwayWorkspace::PlacementTab}) RailwayWorkspace::ShowPanel(Id);
 
 	const auto Laying = [] { auto* Tool = URailwayLayTrackTool::Active(); return Tool ? Tool->Laying() : nullptr; };
+	// The size of docked panels depends on the saved layout, so low and high windows are checked on their own.
+	struct FCase { const TCHAR* Name; TSharedRef<SWidget> (*Make)(); FName Scroll, Part; float Wide, High, Least; };
+	for (const FCase& C : {
+		FCase{TEXT("Height Profile, low"), &RailwayTrackPanels::MakeHeightProfile, TEXT("Profile.Scroll"), TEXT("Profile.View"), 900, 110, 200},
+		FCase{TEXT("Height Profile, high"), &RailwayTrackPanels::MakeHeightProfile, TEXT("Profile.Scroll"), TEXT("Profile.View"), 900, 620, 200},
+		FCase{TEXT("Route Properties, low"), &RailwayWorkspace::MakeProperties, TEXT("Properties.Scroll"), TEXT("Properties.Values"), 260, 300, 300},
+		FCase{TEXT("Route Properties, high"), &RailwayWorkspace::MakeProperties, TEXT("Properties.Scroll"), TEXT("Properties.Values"), 400, 900, 300}})
+	{
+		const auto Window = MakeShared<TSharedPtr<SWindow>>();
+		Step([Window, C]
+		{
+			*Window = SNew(SWindow).ClientSize(FVector2D(C.Wide, C.High)).AutoCenter(EAutoCenter::None)[C.Make()];
+			FSlateApplication::Get().AddWindow(Window->ToSharedRef());
+		}, .6f);
+		Step([this, Window, C]
+		{
+			const auto Part = Find(Window->ToSharedRef(), C.Part);
+			const auto Scroll = StaticCastSharedPtr<SScrollBox>(Find(Window->ToSharedRef(), C.Scroll));
+			if (!TestTrue(FString(C.Name) + TEXT(": panel in its own window"), Part && Scroll)) return;
+			const double Whole = Part->GetTickSpaceGeometry().GetLocalSize().Y, Seen = Scroll->GetTickSpaceGeometry().GetLocalSize().Y, More = Scroll->GetScrollOffsetOfEnd();
+			AddInfo(FString::Printf(TEXT("%s: part %.1f, visible %.1f, scrolls by %.1f"), C.Name, Whole, Seen, More));
+			TestTrue(FString(C.Name) + TEXT(": the part keeps its height"), Whole >= C.Least - 1);
+			if (C.High <= 300) TestTrue(FString(C.Name) + TEXT(": everything can be reached by scrolling"), Seen < C.High && Seen + More >= Whole - 2);
+			else TestTrue(FString(C.Name) + TEXT(": nothing to scroll"), More < 2);
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Window] // also after an error
+		{
+			if (*Window) (*Window)->RequestDestroyWindow();
+			Window->Reset();
+			return true;
+		}));
+	}
 	const auto Mode = [] { return Cast<URailwayEditorMode>(GLevelEditorModeTools().GetActiveScriptableMode(URailwayEditorMode::ModeId)); };
 	const auto Click = [Step, Tour](double X, double Y)
 	{
@@ -1056,6 +1089,13 @@ bool FRailwayTracksConstructionTest::RunTest(const FString&)
 	const auto Choose = [this, Run, Step](const FString& Entry)
 	{
 		Step([this]
+		{ // in a low panel a user scrolls first
+			const auto Tab = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(RailwayWorkspace::PropertiesTab);
+			const auto Scroll = Tab ? StaticCastSharedPtr<SScrollBox>(Find(Tab->GetContent(), TEXT("Properties.Scroll"))) : nullptr;
+			const auto Field = Scroll ? ByType(Scroll.ToSharedRef(), TEXT("SPropertyEditorAsset")) : nullptr;
+			if (TestTrue(TEXT("Track Construction can be reached"), Field.IsValid())) Scroll->ScrollDescendantIntoView(Field, false, EDescendantScrollDestination::Center);
+		});
+		Step([this]
 		{
 			if (!TestTrue(TEXT("Route Properties are in front"), InFront(RailwayWorkspace::PropertiesTab))) return;
 			const auto Tab = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(RailwayWorkspace::PropertiesTab);
@@ -1210,6 +1250,13 @@ struct FProfileHand
 		if (!Test.TestTrue(TEXT("Height profile is shown"), W && W->GetTickSpaceGeometry().GetLocalSize().X > 200)) return false;
 		Copy.SetSize(FVector2D(W->GetTickSpaceGeometry().GetLocalSize()));
 		return Copy.Update();
+	}
+	/** Scrolls like a user if the window is too low for the whole drawing. The next frame shows it. */
+	void Reach(double LocalY)
+	{
+		const auto Scroll = StaticCastSharedPtr<SScrollBox>(Find(Panel().ToSharedRef(), TEXT("Profile.Scroll")));
+		if (!Test.TestTrue(TEXT("Every band has its place"), Scroll && View()->GetTickSpaceGeometry().GetLocalSize().Y >= 199 && Copy.CantBand().Bottom <= View()->GetTickSpaceGeometry().GetLocalSize().Y)) return;
+		Scroll->SetScrollOffset(FMath::Clamp(float(LocalY - Scroll->GetTickSpaceGeometry().GetLocalSize().Y / 2), 0.f, Scroll->GetScrollOffsetOfEnd()));
 	}
 	void Move(const FVector2D& Local, const TSet<FKey>& Down = {})
 	{
@@ -1426,6 +1473,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	Step([] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab); }, .5f);
 	DeleteOn(RailwayWorkspace::PropertiesTab, TEXT("Track.Connect"));
 	DeleteOn(RailwayWorkspace::PropertiesTab, TEXT("Properties.Title"));
+	Step([Profile] { if (Profile->Follow()) Profile->Reach(Profile->Height(1).Y); });
 	Step([Profile] { Profile->Move(Profile->Height(1)); Profile->Button(true); });
 	Step([Profile] { Profile->Move(FVector2D(Profile->Height(1)) + FVector2D(12, -14), {EKeys::LeftMouseButton}); });
 	Step([this, Draft] { TestTrue(TEXT("The point follows the mouse"), Draft().IsDragging() && Draft().IsActive()); });
@@ -1437,14 +1485,25 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		const auto* D = Draft().Find(Id);
 		if (TestNotNull(TEXT("Draft"), D)) TestTrue(FString::Printf(TEXT("Typed vertical curve: %.3f m"), D->Desc.Profile[1].VerticalCurveLength), FMath::Abs(D->Desc.Profile[1].VerticalCurveLength - 18) < .01 || Draft().Has(ERailwayIssueSeverity::Error));
 	});
+	Step([Profile] { if (Profile->Follow()) Profile->Reach(Profile->Copy.CantBand().Top); });
 	Step([this, Profile]
 	{
 		if (!Profile->Follow()) return;
 		const auto Band = Profile->Copy.CantBand();
+		AddInfo(FString::Printf(TEXT("Double-click at %.1f, %.1f in %s, band %.1f to %.1f, frame %llu"), Profile->Copy.X(40), (Band.Top + Band.Bottom) / 2 - 12, *Profile->View()->GetTickSpaceGeometry().GetLocalSize().ToString(), Band.Top, Band.Bottom, GFrameCounter));
 		Profile->Move(FVector2D(Profile->Copy.X(40), (Band.Top + Band.Bottom) / 2 - 12));
 		Profile->Button(true, true);
 		Profile->Button(false);
 	}, .4f);
+	Step([this, User, Draft, Id]
+	{
+		const auto Text = StaticCastSharedPtr<STextBlock>(User.Get(TEXT("Profile.Selected")));
+		const auto* D = Draft().Find(Id);
+		FString Said;
+		for (const auto& M : Draft().Messages()) Said += TEXT(" | ") + M.Text.ToString();
+		const auto Focus = FSlateApplication::Get().GetKeyboardFocusedWidget();
+		AddInfo(FString::Printf(TEXT("After the double-click: '%s', %d cant points, dragging %d, frame %llu, focus %s%s"), Text ? *Text->GetText().ToString() : TEXT("-"), D ? int32(D->Desc.Cant.size()) : -1, Draft().IsDragging(), GFrameCounter, Focus ? *Focus->GetTypeAsString() : TEXT("none"), *Said));
+	}, 0);
 	Step([User] { User.Type(TEXT("Profile.Cant"), TEXT("15")); FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0)); }, .4f);
 	Step([this, Draft, Id]
 	{
