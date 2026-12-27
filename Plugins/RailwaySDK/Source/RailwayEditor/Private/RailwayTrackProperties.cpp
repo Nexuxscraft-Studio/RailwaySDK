@@ -2,9 +2,12 @@
 #include "Algo/BinarySearch.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GeoUnreal/RailwayRouteAnchor.h"
+#include "RailwayDefinitions.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayTrackDraft.h"
 #include "RailwayTrackLaying.h"
 #include "RailwayTrackSettings.h"
+#include "RailwayTrackText.h"
 #include "RailwayVisualDefinitions.h"
 #include "SceneManagement.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -207,12 +210,58 @@ void RailwayTrackSelection::DrawPreview(FPrimitiveDrawInterface& PDI, const FRai
 		}
 }
 
+void RailwayTrackSelection::DrawDraft(FPrimitiveDrawInterface& PDI)
+{
+	auto& Draft = FRailwayTrackDraft::Get();
+	auto& Editing = *URailwayTrackEditing::Get();
+	const auto World = Editing.RouteToWorld();
+	if (!World) return;
+	const FLinearColor Color = Draft.IsRefused() || Draft.Has(ERailwayIssueSeverity::Error) ? InvalidColor : Draft.Has(ERailwayIssueSeverity::Warning) ? WarningColor : ValidColor;
+	for (const auto& T : Draft.Changed())
+	{
+		DrawPath(PDI, *World, T.Left, Color, 4, 6);
+		DrawPath(PDI, *World, T.Right, Color, 4, 6);
+		DrawPath(PDI, *World, T.Centre, Color, 1, 6);
+		if (const int32 N = T.Centre.Num(); N > 1) DrawArrow(PDI, *World, T.Centre[N - 1], (T.Centre[N - 1] - T.Centre[N - 2]).GetSafeNormal(), Color);
+	}
+	const auto DrawPlace = [&](const TOptional<FRailwayTrackPlace>& Place, const FLinearColor& Tint, float Thickness)
+	{
+		if (!Place) return;
+		const auto* T = Draft.Find(Place->Track);
+		const auto* View = Editing.Find(Place->Track);
+		const auto* Track = T ? T->Track.get() : View ? View->Track.get() : nullptr;
+		if (!Track) return;
+		const auto F = Track->EvaluateTrackFrame(FStation(FMath::Clamp(Place->Station, 0., Track->GetHorizontalLength()))).Value;
+		const FVector P = FVector(F.ReferencePoint.X, F.ReferencePoint.Y, F.ReferencePoint.Z) * 100, R = FVector(F.Basis.R.X, F.Basis.R.Y, F.Basis.R.Z) * 150;
+		PDI.DrawLine(World->TransformPosition(P - R), World->TransformPosition(P + R), Tint, SDPG_Foreground, Thickness, 0, true);
+		PDI.DrawLine(World->TransformPosition(P), World->TransformPosition(P + FVector(0, 0, 250)), Tint, SDPG_Foreground, Thickness, 0, true);
+	};
+	DrawPlace(Draft.Marked(), SnapColor, 4);
+	DrawPlace(Draft.Hover(), WarningColor, 2);
+}
+
 void RailwayTrackSelection::Tell(const FText& Text, bool bError)
 {
 	if (Text.IsEmpty() || !FSlateApplication::IsInitialized()) return;
 	FNotificationInfo Info(Text);
 	Info.ExpireDuration = 6;
 	if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info)) Item->SetCompletionState(bError ? SNotificationItem::CS_Fail : SNotificationItem::CS_Success);
+}
+
+namespace
+{
+/** Angle between the X axis of the route and the north of the map grid. */
+double GridNorth()
+{
+	const auto* Context = URailwayEditorSubsystem::Get()->Context();
+	return Context && Context->Geo.IsValid() ? Context->Geo->HeadingRadians : 0;
+}
+std::vector<FProfilePointDesc> ToPoints(const FRailwayAlignmentData& Data)
+{
+	std::vector<FProfilePointDesc> Points;
+	for (const auto& P : Data.ProfilePoints) Points.push_back({P.StationMeters, P.ElevationMeters, P.VerticalCurveLengthMeters});
+	return Points;
+}
 }
 
 bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
@@ -226,9 +275,18 @@ bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
 	Id = InItem.Id;
 	Track = Stored->DisplayName;
 	Visual = Stored->Visual;
-	GaugeMillimeters = Stored->Data.GaugeMeters * 1000;
+	// A change that is not applied yet is shown as well.
+	const auto* Changed = FRailwayTrackDraft::Get().Find(View->Id);
+	const FRailwayAlignmentData& Data = Changed ? Changed->Data : Stored->Data;
+	const auto Geometry = Changed ? Changed->Track : View->Track;
+	GaugeMillimeters = Data.GaugeMeters * 1000;
 	Segments = Last - First + 1;
 	bHasName = InItem.Kind != RailwaySelection::Segment;
+	bSegment = !bHasName && Geometry;
+	bTrack = InItem.Kind == RailwaySelection::Track && Geometry;
+	bValid = Geometry != nullptr;
+	bArc = bSegment && Data.HorizontalElements[First].Type == ERailwayHorizontalElementType::Arc;
+	bTransition = bSegment && Data.HorizontalElements[First].Type == ERailwayHorizontalElementType::Clothoid;
 	Name = {};
 	if (InItem.Kind == RailwaySelection::Track)
 	{
@@ -243,7 +301,7 @@ bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
 	}
 	else
 	{
-		const auto Type = Stored->Data.HorizontalElements[First].Type;
+		const auto Type = Data.HorizontalElements[First].Type;
 		Kind = Type == ERailwayHorizontalElementType::Straight ? LOCTEXT("KindStraight", "Straight") : Type == ERailwayHorizontalElementType::Arc ? LOCTEXT("KindCurve", "Curve") : LOCTEXT("KindTransition", "Transition");
 	}
 	const auto Connection = [&](ERailwayTrackEnd End)
@@ -257,26 +315,95 @@ bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
 	};
 	StartConnection = Connection(ERailwayTrackEnd::Start);
 	EndConnection = Connection(ERailwayTrackEnd::End);
-	if (!View->Track) return true;
-	const FVector2D Range = View->Range(First, Last);
+	if (!Geometry) return true;
+	const auto Begin = Geometry->GetElement(First).Value, Finish = Geometry->GetElement(Last).Value;
+	const FVector2D Range(Begin.StartStation.Value, FMath::Min(Finish.StartStation.Value + Finish.Length, Geometry->GetHorizontalLength()));
 	const auto Round = [](double Value, double Step) { return FMath::GridSnap(Value, Step); }; // equal values stay equal in a multiple selection
 	LengthMeters = Round(Range.Y - Range.X, 1e-4);
-	const auto At = [&](double S, ETrackSide Side, double& Height, double& Gradient)
+	const auto At = [&](double S, ETrackSide Side, double& Height, double& OutGradient, double& OutCant)
 	{
-		const auto F = View->Track->EvaluateTrackFrame(FStation(S), Side).Value;
+		const auto F = Geometry->EvaluateTrackFrame(FStation(S), Side).Value;
 		Height = Round(Editing.ToAbsolute(FVector(F.ReferencePoint.X, F.ReferencePoint.Y, F.ReferencePoint.Z)).Get(F.ReferencePoint.Z), 1e-4);
-		Gradient = Round(F.Grade * 1000, 1e-4);
+		OutGradient = Round(F.Grade * 1000, 1e-4);
+		OutCant = Round(F.Cant.Height * 1000, 1e-3);
+		return F.ReferencePoint.Z;
 	};
-	At(Range.X, ETrackSide::After, StartElevation, StartGradient);
-	At(Range.Y, ETrackSide::Before, EndElevation, EndGradient);
+	const double Z0 = At(Range.X, ETrackSide::After, StartElevation, StartGradient, StartCantMillimeters);
+	const double Z1 = At(Range.Y, ETrackSide::Before, EndElevation, EndGradient, EndCantMillimeters);
+	Gradient = Round((Z1 - Z0) / (Range.Y - Range.X) * 1000, 1e-4);
 	double Largest = 0;
 	for (int32 I = First; I <= Last; ++I)
-		Largest = FMath::Max3(Largest, FMath::Abs(Stored->Data.HorizontalElements[I].StartCurvaturePerMeter), FMath::Abs(Stored->Data.HorizontalElements[I].EndCurvaturePerMeter));
+		Largest = FMath::Max3(Largest, FMath::Abs(Data.HorizontalElements[I].StartCurvaturePerMeter), FMath::Abs(Data.HorizontalElements[I].EndCurvaturePerMeter));
 	Radius = Largest > 0 ? FText::FromString(FString::Printf(TEXT("%.2f m"), 1 / Largest)) : LOCTEXT("StraightRadius", "straight");
+	const auto& FirstElement = Data.HorizontalElements[First];
+	StartCurvaturePerMeter = FirstElement.StartCurvaturePerMeter;
+	EndCurvaturePerMeter = FirstElement.EndCurvaturePerMeter;
+	CurvaturePerMeter = FirstElement.StartCurvaturePerMeter;
+	RadiusMeters = bArc ? Round(1 / FMath::Abs(CurvaturePerMeter), 1e-4) : 0;
+	Side = CurvaturePerMeter < 0 ? ERailwayCurveSide::Left : ERailwayCurveSide::Right;
+	ArcAngleDegrees = bArc ? Round(FMath::RadiansToDegrees(FMath::Abs(CurvaturePerMeter) * FirstElement.LengthMeters), 1e-5) : 0;
+	StartDirectionDegrees = Round(FMath::Fmod(FMath::RadiansToDegrees(Data.StartHeadingRadians + GridNorth()) + 720, 360), 1e-5);
+	double Tightest = TNumericLimits<double>::Max();
+	const auto Points = Railway::Edit::Describe(ToPoints(Data));
+	for (size_t I = 1; I + 1 < Points.size(); ++I)
+		if (Points[I].Radius > 0 && Points[I].End > Range.X + 1e-6 && Points[I].Begin < Range.Y - 1e-6) Tightest = FMath::Min(Tightest, Points[I].Radius);
+	VerticalRadius = Tightest < TNumericLimits<double>::Max() ? FText::Format(LOCTEXT("MetresValue", "{0} m"), RailwayTrackText::Number(Tightest, 1)) : LOCTEXT("NoVerticalCurve", "no vertical curve");
 	CantMillimeters = 0;
-	for (const auto& Point : Stored->Data.CantPoints)
+	for (const auto& Point : Data.CantPoints)
 		if (Point.StationMeters >= Range.X - 1e-6 && Point.StationMeters <= Range.Y + 1e-6) CantMillimeters = FMath::Max(CantMillimeters, Round(FMath::Abs(Point.CantMeters) * 1000, 1e-3));
 	return true;
+}
+
+TFunction<Railway::Edit::FChanged(const FTrackAlignmentDesc&)> URailwayTrackProperties::ChangeFor(FName Member, FName& OutTrack) const
+{
+	using namespace Railway::Edit;
+	auto& Editing = *URailwayTrackEditing::Get();
+	int32 First = 0, Last = 0;
+	const auto* View = Editing.FindOwner(Item, First, Last);
+	if (!View || !View->Track) return {};
+	OutTrack = View->Id;
+	const auto Is = [Member](FName Name) { return Member == Name; };
+	const auto Rules = FRailwayTrackDraft::Rules();
+	const double Vertical = URailwayTrackSettings::Get().NewVerticalCurveMeters;
+	const auto Element = [First, Rules](TFunction<void(FElementChange&)> Set)
+	{
+		return [=](const FTrackAlignmentDesc& D) { FElementChange C{size_t(First)}; Set(C); return ChangeElement(D, C, Rules); };
+	};
+#define MEMBER(Name) GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Name)
+	if (Is(MEMBER(LengthMeters))) return Element([L = LengthMeters](auto& C) { C.Length = L; });
+	const double Sign = Side == ERailwayCurveSide::Left ? -1 : 1;
+	if (Is(MEMBER(RadiusMeters)) || Is(MEMBER(Side)))
+	{
+		// The curvature is not read back from the rounded radius if only the side changes.
+		const double K = Is(MEMBER(Side)) ? FMath::Abs(CurvaturePerMeter) : 1 / RadiusMeters;
+		return Element([K = K * Sign, bPositive = RadiusMeters > 0](auto& C) { C.StartCurvature = bPositive ? K : NAN; });
+	}
+	if (Is(MEMBER(CurvaturePerMeter))) return Element([K = CurvaturePerMeter](auto& C) { C.StartCurvature = K; });
+	if (Is(MEMBER(ArcAngleDegrees))) return Element([L = FMath::DegreesToRadians(ArcAngleDegrees) / FMath::Abs(CurvaturePerMeter)](auto& C) { C.Length = L; });
+	if (Is(MEMBER(StartCurvaturePerMeter))) return Element([K = StartCurvaturePerMeter](auto& C) { C.StartCurvature = K; });
+	if (Is(MEMBER(EndCurvaturePerMeter))) return Element([K = EndCurvaturePerMeter](auto& C) { C.EndCurvature = K; });
+	if (Is(MEMBER(StartDirectionDegrees))) return [H = FMath::DegreesToRadians(StartDirectionDegrees) - GridNorth()](const FTrackAlignmentDesc& D) { FTrackMove M; M.Heading = H; return MoveTrack(D, M); };
+
+	const bool bStart = Is(MEMBER(StartElevation)) || Is(MEMBER(StartCantMillimeters));
+	const auto Station = [bStart, First, Last](const FTrackAlignmentDesc& D) { return ElementBorders(D)[bStart ? First : Last + 1]; };
+	if (Is(MEMBER(StartElevation)) || Is(MEMBER(EndElevation)))
+	{
+		const auto Place = View->Track->EvaluateReferencePosition(FStation(bStart ? View->Range(First, Last).X : View->Range(First, Last).Y)).Value;
+		const double Offset = Editing.ToAbsolute(FVector(Place.X, Place.Y, Place.Z)).Get(Place.Z) - Place.Z;
+		return [=, Z = (bStart ? StartElevation : EndElevation) - Offset](const FTrackAlignmentDesc& D) { return SetHeightAt(D, Station(D), Z, Vertical, Rules.Heights); };
+	}
+	if (Is(MEMBER(Gradient)))
+		return [=, G = Gradient / 1000](const FTrackAlignmentDesc& D) { const auto At = ElementBorders(D); return SetGradeBetween(D, At[First], At[Last + 1], G, Vertical, Rules.Heights); };
+	if (Is(MEMBER(StartCantMillimeters)) || Is(MEMBER(EndCantMillimeters)))
+		return [=, H = (bStart ? StartCantMillimeters : EndCantMillimeters) / 1000](const FTrackAlignmentDesc& D)
+		{
+			const double S = Station(D);
+			for (size_t I = 0; I < D.Cant.size(); ++I)
+				if (FMath::Abs(D.Cant[I].Station - S) < 1e-6) return MoveCantPoint(D, I, {}, H);
+			return InsertCantPoint(D, S, H);
+		};
+#undef MEMBER
+	return {};
 }
 
 void URailwayTrackProperties::PostEditChangeProperty(FPropertyChangedEvent& Event)
@@ -289,14 +416,19 @@ void URailwayTrackProperties::PostEditChangeProperty(FPropertyChangedEvent& Even
 	int32 First = 0, Last = 0;
 	const auto* View = Editing.FindOwner(Item, First, Last);
 	if (!View) return;
+	// Several selected objects get one event each; the last one changes all of them together, or none.
+	const auto Edited = [this](const FPropertyChangedEvent& Of)
+	{
+		TArray<URailwayTrackProperties*> All;
+		for (int32 I = 0; I < Of.GetNumObjectsBeingEdited(); ++I)
+			if (auto* Other = Cast<URailwayTrackProperties>(const_cast<UObject*>(Of.GetObjectBeingEdited(I)))) All.AddUnique(Other);
+		if (All.Num() < 2) All = {this};
+		return All;
+	};
 	if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Name)) Editing.SetName(Item, Name, Error);
 	else if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual))
 	{
-		// Several selected objects get one event each; the last one changes all tracks together, or none.
-		TArray<URailwayTrackProperties*> All;
-		for (int32 I = 0; I < Event.GetNumObjectsBeingEdited(); ++I)
-			if (auto* Other = Cast<URailwayTrackProperties>(const_cast<UObject*>(Event.GetObjectBeingEdited(I)))) All.AddUnique(Other);
-		if (All.Num() < 2) All = {this};
+		const auto All = Edited(Event);
 		if (All.Last() != this) return;
 		TArray<FName> Ids;
 		for (const auto* Other : All)
@@ -304,6 +436,18 @@ void URailwayTrackProperties::PostEditChangeProperty(FPropertyChangedEvent& Even
 		if (Ids.IsEmpty() || Editing.SetVisual(Ids, Visual, Error)) return;
 		RailwayTrackSelection::Tell(Error);
 		for (auto* Other : All) Other->Read(FRailwaySelectionItem(Other->Item));
+		return;
+	}
+	else if (FName Of; ChangeFor(Member, Of))
+	{
+		const auto All = Edited(Event);
+		if (All.Last() != this) return;
+		TArray<TPair<FName, FRailwayTrackDraft::FChange>> Changes;
+		for (const auto* Other : All)
+			if (auto Change = Other->ChangeFor(Member, Of)) Changes.Emplace(Of, MoveTemp(Change));
+		const bool bDone = FRailwayTrackDraft::Get().Change(Changes, Error);
+		if (!bDone) RailwayTrackSelection::Tell(Error);
+		for (auto* Other : All) Other->Read(FRailwaySelectionItem(Other->Item)); // shows the values that count now
 		return;
 	}
 	if (Error.IsEmpty()) return;

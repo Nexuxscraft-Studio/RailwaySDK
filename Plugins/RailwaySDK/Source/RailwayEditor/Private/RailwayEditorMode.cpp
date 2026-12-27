@@ -123,6 +123,7 @@ void URailwayEditorMode::DrawSelection(IToolsContextRenderAPI* API)
 {
 	if (const auto* Editor = URailwayEditorSubsystem::Get(); Editor && !Editor->Selection().IsEmpty() && API->GetPrimitiveDrawInterface())
 		RailwayTrackSelection::DrawSelected(*API->GetPrimitiveDrawInterface(), Editor->Selection());
+	if (API->GetPrimitiveDrawInterface()) RailwayTrackSelection::DrawDraft(*API->GetPrimitiveDrawInterface());
 }
 
 TOptional<FBox> URailwayEditorMode::SelectedPlace() const

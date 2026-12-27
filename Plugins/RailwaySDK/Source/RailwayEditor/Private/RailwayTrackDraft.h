@@ -25,6 +25,7 @@ public:
 	{
 		FName Id;
 		FRailwayAlignmentData Base; // saved values the change starts from
+		FRailwayAlignmentData Data; // Desc as it would be saved
 		Railway::Track::FTrackAlignmentDesc Desc;
 		std::shared_ptr<const Railway::Track::FTrackAlignment> Before, Track;
 		std::vector<Railway::Edit::FStationPiece> Map; // from the saved stations
@@ -71,7 +72,11 @@ public:
 	uint32 GetVersion() const { return Version; }
 	FSimpleMulticastDelegate OnChanged;
 
-	// Places. Hover follows the mouse in the viewport or the profile; Marked is set by a click and used by Split and Insert Point.
+	/** Stations of the saved track and of the one that is shown. */
+	double ToShown(FName Track, double Saved) const;
+	double ToSaved(FName Track, double Shown) const;
+
+	// Places, as stations of the track that is shown. Hover follows the mouse in the viewport or the profile; Marked is set by a click and used by Split and Insert Point.
 	const TOptional<FRailwayTrackPlace>& Hover() const { return Under; }
 	const TOptional<FRailwayTrackPlace>& Marked() const { return Mark; }
 	void SetHover(const TOptional<FRailwayTrackPlace>& Place);
@@ -88,7 +93,7 @@ private:
 	TArray<FMessage> Said, SavedSaid;
 	TArray<TPair<FText, FText>> Shown;
 	TArray<FText> Broken, Notes;
-	TOptional<FRailwayTrackPlace> Under, Mark;
+	TOptional<FRailwayTrackPlace> Under, Mark, SavedMark;
 	FDelegateHandle TracksHandle, StationsHandle;
 	uint32 Version = 0;
 	bool bDragging = false, bRefused = false, bApplying = false;

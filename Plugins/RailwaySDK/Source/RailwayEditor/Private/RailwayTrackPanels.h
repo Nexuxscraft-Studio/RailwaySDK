@@ -1,9 +1,25 @@
 #pragma once
 
+#include "RailwayTrackDraft.h"
 #include "Widgets/SWidget.h"
 
 namespace RailwayTrackPanels
 {
 	/** Buttons for the selected track items, for the panel Route Properties. Hidden if there are none. */
 	TSharedRef<SWidget> MakeCommands();
+	/** What stays when laid track changes, and the changes that are not applied yet. */
+	TSharedRef<SWidget> MakeChange();
+	/** Only effects, messages, Apply and Cancel. Hidden without a draft and messages. */
+	TSharedRef<SWidget> MakeDraft();
+}
+
+/** Commands on the selection and on the marked place. They need a finished draft, because they write at once. */
+namespace RailwayTrackCommands
+{
+	bool Split(const TOptional<FRailwayTrackPlace>& Place, FText& Error);
+	/** The two selected tracks. The first selected one keeps its ID and name. */
+	bool Join(FText& Error);
+	bool Reverse(FText& Error);
+	/** For two selected tracks: whether they can be joined, what would be corrected, or what is in the way. */
+	FText DescribeJoin();
 }

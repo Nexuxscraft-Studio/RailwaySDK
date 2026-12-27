@@ -8,6 +8,9 @@ class FRailwayTrackLaying;
 class URailwayTrackVisualDefinition;
 enum class ERailwaySelectUnit : uint8;
 
+UENUM()
+enum class ERailwayCurveSide : uint8 { Left, Right };
+
 /** Rules of selecting track. Without viewport, so that they can be tested. */
 namespace RailwayTrackSelection
 {
@@ -28,6 +31,8 @@ namespace RailwayTrackSelection
 	/** Items is the selection of the editor. */
 	void DrawSelected(FPrimitiveDrawInterface& PDI, const TArray<FRailwaySelectionItem>& Items);
 	void DrawPreview(FPrimitiveDrawInterface& PDI, const FRailwayTrackLaying& Laying);
+	/** Changed geometry that is not applied yet, and the places shown together with the height profile. */
+	void DrawDraft(FPrimitiveDrawInterface& PDI);
 	/** A message in the corner of the editor. */
 	void Tell(const FText& Text, bool bError = true);
 }
@@ -56,20 +61,54 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Construction", meta = (DisplayName = "Gauge (mm)"))
 	double GaugeMillimeters = 0;
 
-	UPROPERTY(VisibleAnywhere, Category = "Geometry", meta = (DisplayName = "Length (m)"))
+	/** Which end stays is chosen above. The length of a whole track or section follows from its segments. */
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Length (m)", EditCondition = "bSegment"))
 	double LengthMeters = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Geometry")
 	int32 Segments = 0;
 
-	UPROPERTY(VisibleAnywhere, Category = "Geometry", meta = (DisplayName = "Smallest Radius"))
+	UPROPERTY(VisibleAnywhere, Category = "Geometry", meta = (DisplayName = "Smallest Radius", EditCondition = "!bArc", EditConditionHides))
 	FText Radius;
 
-	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "Start Elevation (m)"))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Radius (m)", EditCondition = "bArc", EditConditionHides))
+	double RadiusMeters = 0;
+
+	/** In the direction of travel. */
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (EditCondition = "bArc", EditConditionHides))
+	ERailwayCurveSide Side = ERailwayCurveSide::Right;
+
+	/** Changes the length. */
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Arc Angle (deg)", EditCondition = "bArc", EditConditionHides))
+	double ArcAngleDegrees = 0;
+
+	/** The same value as the radius: 1 / radius, positive to the right. */
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Curvature (1/m)", EditCondition = "bArc", EditConditionHides))
+	double CurvaturePerMeter = 0;
+
+	/** 1 / radius, positive to the right, 0 is straight. */
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Curvature (1/m)", EditCondition = "bTransition", EditConditionHides))
+	double StartCurvaturePerMeter = 0;
+
+	/** 1 / radius, positive to the right, 0 is straight. */
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "End Curvature (1/m)", EditCondition = "bTransition", EditConditionHides))
+	double EndCurvaturePerMeter = 0;
+
+	/** Clockwise from the north of the map grid. A new value turns the whole track around its start. */
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Direction (deg)", EditCondition = "bTrack", EditConditionHides))
+	double StartDirectionDegrees = 0;
+
+	/** A new value sets the height at this place. Whether later heights or gradients stay is chosen above. */
+	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Start Elevation (m)", EditCondition = "bValid"))
 	double StartElevation = 0;
 
-	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "End Elevation (m)"))
+	/** A new value sets the height at this place. Whether later heights or gradients stay is chosen above. */
+	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "End Elevation (m)", EditCondition = "bValid"))
 	double EndElevation = 0;
+
+	/** From start to end. A new value makes one constant gradient between both, starting from the height at the start. */
+	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Average Gradient (per mille)", EditCondition = "bValid"))
+	double Gradient = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "Start Gradient (per mille)"))
 	double StartGradient = 0;
@@ -77,7 +116,19 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "End Gradient (per mille)"))
 	double EndGradient = 0;
 
-	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "Largest Cant (mm)"))
+	/** Vertical curves with their radius are changed in the height profile. */
+	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "Smallest Vertical Radius"))
+	FText VerticalRadius;
+
+	/** Positive raises the left rail, negative the right one. */
+	UPROPERTY(EditAnywhere, Category = "Cant", meta = (DisplayName = "Start Cant (mm)", EditCondition = "bValid"))
+	double StartCantMillimeters = 0;
+
+	/** Positive raises the left rail, negative the right one. */
+	UPROPERTY(EditAnywhere, Category = "Cant", meta = (DisplayName = "End Cant (mm)", EditCondition = "bValid"))
+	double EndCantMillimeters = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Cant", meta = (DisplayName = "Largest Cant (mm)"))
 	double CantMillimeters = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Connections", meta = (DisplayName = "At Start"))
@@ -92,10 +143,24 @@ public:
 
 	UPROPERTY()
 	bool bHasName = false;
+	UPROPERTY()
+	bool bSegment = false;
+	UPROPERTY()
+	bool bArc = false;
+	UPROPERTY()
+	bool bTransition = false;
+	UPROPERTY()
+	bool bTrack = false;
+	UPROPERTY()
+	bool bValid = false;
 
 	FRailwaySelectionItem Item;
 
 	/** False if the item does not exist any more. */
 	bool Read(const FRailwaySelectionItem& InItem);
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+
+private:
+	/** The change of the track for a new value of Member. Unset if Member is not a value of the geometry. */
+	TFunction<Railway::Edit::FChanged(const Railway::Track::FTrackAlignmentDesc&)> ChangeFor(FName Member, FName& OutTrack) const;
 };

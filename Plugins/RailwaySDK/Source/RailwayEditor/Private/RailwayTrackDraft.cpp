@@ -129,6 +129,8 @@ bool FRailwayTrackDraft::Complete(FTrack& T, FText& Error) const
 	TArray<FText> Errors;
 	if (!Unreal::ToDesc(T.Base, Old, Errors)) return false;
 	FindDifference(T, Old);
+	T.Data = T.Base;
+	Unreal::FromDesc(T.Desc, T.Data);
 	T.Centre.Reset();
 	T.Left.Reset();
 	T.Right.Reset();
@@ -162,6 +164,7 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 	TArray<FTrack> Next = bDragging ? Saved : Tracks;
 	TArray<FText> NewNotes;
 	TSet<FName> Used;
+	auto NewMark = bDragging ? SavedMark : Mark;
 	for (const auto& One : Changes)
 	{
 		auto* T = Next.FindByPredicate([&](const auto& X) { return X.Id == One.Key; });
@@ -193,18 +196,15 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 			if (const FText Text = RailwayTrackText::Explain(Issue); !Text.IsEmpty() && !NewNotes.ContainsByPredicate([&Text](const auto& X) { return X.EqualTo(Text); })) NewNotes.Add(Text);
 		T->Desc = MoveTemp(Result.Track);
 		T->Map = Railway::Edit::Chain(T->Map, Result.Map);
+		if (NewMark && NewMark->Track == One.Key) NewMark->Station = Railway::Edit::MapStation(Result.Map, NewMark->Station).value_or(NewMark->Station);
 		Used.Add(One.Key);
 	}
 	for (auto& T : Next)
 		if (Used.Contains(T.Id) && !Complete(T, Error)) return Refuse();
 	// Values that came back to what is saved are no change.
-	Next.RemoveAll([](const FTrack& T)
-	{
-		FRailwayAlignmentData Data = T.Base;
-		Unreal::FromDesc(T.Desc, Data);
-		return FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&Data, &T.Base, 0);
-	});
+	Next.RemoveAll([](const FTrack& T) { return FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&T.Data, &T.Base, 0); });
 	Tracks = MoveTemp(Next);
+	Mark = NewMark;
 	Notes = MoveTemp(NewNotes);
 	bRefused = false;
 	Judge();
@@ -271,10 +271,26 @@ void FRailwayTrackDraft::Judge()
 	}
 }
 
+double FRailwayTrackDraft::ToShown(FName Id, double Station) const
+{
+	const auto* T = Find(Id);
+	return T ? Railway::Edit::MapStation(T->Map, Station).value_or(FMath::Min(Station, T->Track->GetHorizontalLength())) : Station;
+}
+
+double FRailwayTrackDraft::ToSaved(FName Id, double Station) const
+{
+	const auto* T = Find(Id);
+	if (!T) return Station;
+	std::vector<Railway::Edit::FStationPiece> Back;
+	for (const auto& M : T->Map) Back.push_back({M.To0, M.To1, M.From0, M.From1});
+	return Railway::Edit::MapStation(Back, Station).value_or(FMath::Min(Station, T->Before->GetHorizontalLength()));
+}
+
 void FRailwayTrackDraft::BeginDrag()
 {
 	if (bDragging) return;
 	Saved = Tracks;
+	SavedMark = Mark;
 	SavedSaid = bRefused ? TArray<FMessage>() : Said;
 	bDragging = true;
 }
@@ -286,6 +302,7 @@ void FRailwayTrackDraft::EndDrag(bool bKeep)
 	if (!bKeep || bRefused)
 	{
 		Tracks = MoveTemp(Saved);
+		Mark = SavedMark;
 		const TArray<FMessage> Reasons = bKeep ? Said : TArray<FMessage>();
 		Notes.Reset();
 		Judge();
@@ -331,6 +348,7 @@ bool FRailwayTrackDraft::Apply(FText& Error)
 bool FRailwayTrackDraft::Cancel()
 {
 	const bool bAny = IsActive() || bDragging || !Said.IsEmpty();
+	if (Mark) Mark->Station = ToSaved(Mark->Track, Mark->Station);
 	Tracks.Reset();
 	Saved.Reset();
 	Said.Reset();
@@ -366,7 +384,7 @@ void FRailwayTrackDraft::OnTracksChanged()
 
 void FRailwayTrackDraft::OnStationsChanged(const TArray<FRailwayStationChange>& Changes)
 {
-	if (!Mark) return;
+	if (!Mark || bApplying) return; // a draft already counts in the new stations
 	const auto Old = *Mark;
 	bool bFound = false;
 	for (const auto& Change : Changes)

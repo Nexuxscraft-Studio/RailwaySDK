@@ -231,15 +231,23 @@ public:
 			WithRoute(SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(4)[SNew(STextBlock).Tag(TEXT("Properties.Title")).Text(this, &SRouteProperties::Title).AutoWrapText(true)]
 			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeCommands()]
+			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeChange()]
 			+ SVerticalBox::Slot().FillHeight(1)[Details.ToSharedRef()])
 		];
 		Editor().OnChanged.AddSP(this, &SRouteProperties::Update);
 		Editor().OnSelectionChanged.AddSP(this, &SRouteProperties::Update);
+		FRailwayTrackDraft::Get().OnChanged.AddSP(this, &SRouteProperties::ReadAgain);
 		Update();
 	}
 
 private:
 	FText Title() const { return Heading; }
+
+	/** The same items with the values of the preview. Also called in every step of a drag. */
+	void ReadAgain()
+	{
+		for (const auto& One : Items) One->Read(FRailwaySelectionItem(One->Item));
+	}
 
 	void Update()
 	{

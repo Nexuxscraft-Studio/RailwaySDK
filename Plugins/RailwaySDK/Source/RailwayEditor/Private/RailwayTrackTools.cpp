@@ -15,6 +15,7 @@
 #include "InteractiveToolManager.h"
 #include "RailwayEditorMode.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayTrackPanels.h"
 #include "RailwayTrackProperties.h"
 #include "RailwayTrackSettings.h"
 #include "RailwayWorkspace.h"
@@ -97,6 +98,7 @@ void DrawLines(FCanvas& Canvas, const FSceneView& View, FVector2D Place, const T
 }
 
 UInteractiveTool* URailwayLayTrackToolBuilder::BuildTool(const FToolBuilderState& State) const { return NewObject<URailwayLayTrackTool>(State.ToolManager); }
+UInteractiveTool* URailwayEditTrackToolBuilder::BuildTool(const FToolBuilderState& State) const { return NewObject<URailwayEditTrackTool>(State.ToolManager); }
 UInteractiveTool* URailwaySelectTrackToolBuilder::BuildTool(const FToolBuilderState& State) const { return NewObject<URailwaySelectTrackTool>(State.ToolManager); }
 
 URailwayLayTrackTool* URailwayLayTrackTool::Active() { return RunningLay.Get(); }
@@ -264,7 +266,11 @@ void URailwaySelectTrackTool::OnClickRelease(const FInputDeviceRay& Pos)
 	{
 		// Selected elsewhere in the meantime: the range starts there.
 		if (Editor.Selection() != Selected) Anchor = RailwayTrackSelection::AnchorOf(Editor.Selection());
-		Editor.Select(RailwayTrackSelection::Click(Editor.Selection(), URailwayTrackEditing::Get()->Pick(Pos.WorldRay, PickSlope), Unit, bCtrl, bShift, Anchor));
+		const auto Hit = URailwayTrackEditing::Get()->Pick(Pos.WorldRay, PickSlope);
+		Editor.Select(RailwayTrackSelection::Click(Editor.Selection(), Hit, Unit, bCtrl, bShift, Anchor));
+		auto& Draft = FRailwayTrackDraft::Get();
+		if (Hit) Draft.SetMarked(FRailwayTrackPlace{Hit->Track, Draft.ToShown(Hit->Track, Hit->Station)});
+		else if (!bCtrl && !bShift) Draft.SetMarked({});
 	}
 	Selected = Editor.Selection();
 	RailwayWorkspace::ShowSelected();
@@ -310,6 +316,175 @@ void URailwaySelectTrackTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* A
 	FCanvasBoxItem Border(A, B - A);
 	Border.SetColor(FLinearColor(.3f, .6f, 1));
 	Canvas->DrawItem(Border);
+}
+
+void URailwayEditTrackTool::Setup()
+{
+	Super::Setup();
+	SetToolDisplayName(LOCTEXT("EditName", "Edit Track"));
+	auto* Hovering = NewObject<UMouseHoverBehavior>(this);
+	Hovering->Initialize(this);
+	AddInputBehavior(Hovering);
+	AddKeys<UKeyInputBehavior>(*this, this, {EKeys::Enter, EKeys::S});
+}
+
+void URailwayEditTrackTool::Shutdown(EToolShutdownType Type)
+{
+	// The draft stays: it is also shown in the panels, and Apply or Cancel there ends it.
+	OnTerminateDragSequence();
+	FRailwayTrackDraft::Get().SetHover({});
+	Super::Shutdown(Type);
+}
+
+TOptional<FRailwayTrackHandle> URailwayEditTrackTool::HandleAt(const FVector2D& Pixel) const
+{
+	const auto World = URailwayTrackEditing::Get()->RouteToWorld();
+	TOptional<FRailwayTrackHandle> Best;
+	double Least = 14; // pixels
+	if (World)
+		for (const auto& H : RailwayTrackHandles::Of(URailwayEditorSubsystem::Get()->Selection()))
+		{
+			FVector2D Screen;
+			if (!FSceneView::ProjectWorldToScreen(World->TransformPosition(RailwayTrackHandles::ShownAt(H, FVector::Dist(Eye, H.Place)) * 100), ViewRect, ViewProjection, Screen)) continue;
+			if (const double D = FVector2D::Distance(Screen, Pixel); D < Least)
+			{
+				Least = D;
+				Best = H;
+			}
+		}
+	return Best;
+}
+
+/** Where the mouse points: on the level of the handle, or for a height on the vertical line through it. */
+TOptional<FVector> URailwayEditTrackTool::TargetOf(const FRay& World) const
+{
+	const auto Transform = URailwayTrackEditing::Get()->RouteToWorld();
+	if (!Transform || !Held) return {};
+	const FVector Origin = Transform->InverseTransformPosition(World.Origin) / 100, Direction = Transform->InverseTransformVectorNoScale(World.Direction).GetSafeNormal();
+	if (Held->IsHeight())
+	{
+		FVector OnRay, OnLine;
+		FMath::SegmentDistToSegmentSafe(Origin, Origin + Direction * 1e5, Held->Place - FVector(0, 0, 1e4), Held->Place + FVector(0, 0, 1e4), OnRay, OnLine);
+		return OnLine;
+	}
+	if (FMath::Abs(Direction.Z) < 1e-3) return {};
+	const double T = (Held->Place.Z - Origin.Z) / Direction.Z;
+	return T > 0 && T < 1e5 ? Origin + Direction * T : TOptional<FVector>();
+}
+
+void URailwayEditTrackTool::OnClickPress(const FInputDeviceRay& Pos)
+{
+	Mouse = Pos.ScreenPosition;
+	Held = bShift || bCtrl ? TOptional<FRailwayTrackHandle>() : HandleAt(Pos.ScreenPosition);
+	bMovedHandle = false;
+	if (!Held) return Super::OnClickPress(Pos);
+	From = Pos.ScreenPosition;
+	if (const auto Target = TargetOf(Pos.WorldRay)) Grabbed = Held->Place - *Target;
+	else Held.Reset();
+}
+
+void URailwayEditTrackTool::OnClickDrag(const FInputDeviceRay& Pos)
+{
+	Mouse = Pos.ScreenPosition;
+	if (!Held) return Super::OnClickDrag(Pos);
+	auto& Draft = FRailwayTrackDraft::Get();
+	if (!bMovedHandle && FVector2D::Distance(From, Pos.ScreenPosition) <= 3) return;
+	if (!bMovedHandle) Draft.BeginDrag();
+	bMovedHandle = true;
+	FText Ignored; // shown as message of the draft
+	if (const auto Target = TargetOf(Pos.WorldRay)) RailwayTrackHandles::Drag(*Held, *Target + Grabbed, Ignored);
+}
+
+void URailwayEditTrackTool::OnClickRelease(const FInputDeviceRay& Pos)
+{
+	Mouse = Pos.ScreenPosition;
+	if (!Held) return Super::OnClickRelease(Pos);
+	if (bMovedHandle) FRailwayTrackDraft::Get().EndDrag(true);
+	Held.Reset();
+	bMovedHandle = false;
+}
+
+void URailwayEditTrackTool::OnTerminateDragSequence()
+{
+	if (Held && bMovedHandle) FRailwayTrackDraft::Get().EndDrag(false);
+	Held.Reset();
+	bMovedHandle = false;
+	Super::OnTerminateDragSequence();
+}
+
+bool URailwayEditTrackTool::OnUpdateHover(const FInputDeviceRay& Pos)
+{
+	Mouse = Pos.ScreenPosition;
+	Near = HandleAt(Pos.ScreenPosition);
+	auto& Draft = FRailwayTrackDraft::Get();
+	const auto Hit = URailwayTrackEditing::Get()->Pick(Pos.WorldRay, PickSlope);
+	Draft.SetHover(Hit ? FRailwayTrackPlace{Hit->Track, Draft.ToShown(Hit->Track, Hit->Station)} : TOptional<FRailwayTrackPlace>());
+	GEditor->RedrawLevelEditingViewports(false);
+	return true;
+}
+
+void URailwayEditTrackTool::OnEndHover()
+{
+	Near.Reset();
+	FRailwayTrackDraft::Get().SetHover({});
+}
+
+void URailwayEditTrackTool::OnKeyPressed(const FKey& Key)
+{
+	auto& Draft = FRailwayTrackDraft::Get();
+	FText Error;
+	if (Key == EKeys::Enter)
+	{
+		if (Draft.IsActive() && !Draft.Apply(Error)) RailwayTrackSelection::Tell(Error);
+	}
+	else if (Key == EKeys::S) SplitHere();
+	else if (Key == EKeys::Escape && Held) OnTerminateDragSequence();
+	else if (Key == EKeys::Escape && Draft.Cancel()) return;
+	else Super::OnKeyPressed(Key);
+}
+
+void URailwayEditTrackTool::SplitHere()
+{
+	const auto& Draft = FRailwayTrackDraft::Get();
+	FText Error;
+	if (!RailwayTrackCommands::Split(Draft.Hover() ? Draft.Hover() : Draft.Marked(), Error)) RailwayTrackSelection::Tell(Error);
+}
+
+void URailwayEditTrackTool::Render(IToolsContextRenderAPI* API)
+{
+	Super::Render(API);
+	const auto World = URailwayTrackEditing::Get()->RouteToWorld();
+	if (!World || !API->GetSceneView()) return;
+	Eye = World->InverseTransformPosition(API->GetSceneView()->ViewLocation) / 100;
+	auto& PDI = *API->GetPrimitiveDrawInterface();
+	for (const auto& H : RailwayTrackHandles::Of(URailwayEditorSubsystem::Get()->Selection()))
+	{
+		const bool bBright = (Held && *Held == H) || (!Held && Near && *Near == H);
+		const FLinearColor Color = bBright ? FLinearColor(1, .8f, .1f) : H.IsHeight() ? FLinearColor(.2f, .9f, 1) : FLinearColor::White;
+		const FVector Foot = World->TransformPosition(H.Place * 100), Top = World->TransformPosition(RailwayTrackHandles::ShownAt(H, FVector::Dist(Eye, H.Place)) * 100);
+		if (H.IsHeight()) PDI.DrawLine(Foot, Top, Color, SDPG_Foreground, 2, 0, true);
+		PDI.DrawPoint(Top, Color, bBright ? 20 : 15, SDPG_Foreground);
+	}
+}
+
+void URailwayEditTrackTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* API)
+{
+	Super::DrawHUD(Canvas, API);
+	if (!API->GetSceneView() || !EnumHasAnyFlags(API->GetViewInteractionState(), EViewInteractionState::Hovered)) return;
+	const auto& Draft = FRailwayTrackDraft::Get();
+	TArray<FHudLine> Lines;
+	if (!Held && Near) Lines.Add({RailwayTrackHandles::Name(Near->Kind).ToString(), FLinearColor(1, .8f, .1f)});
+	if (Held || (Draft.IsActive() && Near))
+	{
+		for (const auto& Row : Draft.Effects()) Lines.Add({FString::Printf(TEXT("%s: %s"), *Row.Key.ToString(), *Row.Value.ToString()), FLinearColor::White});
+		for (const auto& M : Draft.Messages())
+		{
+			const bool bError = M.Severity == ERailwayIssueSeverity::Error;
+			Lines.Add({FText::Format(bError ? LOCTEXT("HudError", "[X] {0}") : LOCTEXT("HudWarning", "[!] {0}"), M.Text).ToString(), bError ? FLinearColor(1, .35f, .3f) : FLinearColor(1, .85f, .2f)});
+		}
+		if (!Held && Draft.IsActive()) Lines.Add({LOCTEXT("HudApply", "Enter: apply   Esc: cancel").ToString(), FLinearColor(.6f, .85f, 1)});
+	}
+	if (!Lines.IsEmpty()) DrawLines(*Canvas, *API->GetSceneView(), Mouse, Lines);
 }
 
 namespace
@@ -358,6 +533,15 @@ void RailwayTools::Register(FName Owner)
 	Tool.Order = 1;
 	Extensions.RegisterTool(Owner, Tool);
 
+	Tool.Id = Edit;
+	Tool.Name = LOCTEXT("Edit", "Edit Track");
+	Tool.Tooltip = LOCTEXT("EditTip", "Change track that is already laid. Select a segment and drag its handles: length, radius and height. Exact values are in Route Properties and in the Height Profile.\n\nEnter: apply   Esc: cancel   S: split the track under the mouse");
+	Tool.Icon = Icon("EditorViewport.TranslateMode");
+	Tool.Command = MakeCommand(Edit, Tool.Name);
+	Tool.Builder = [](UObject* Outer) -> UInteractiveToolBuilder* { return NewObject<URailwayEditTrackToolBuilder>(Outer); };
+	Tool.Order = 2;
+	Extensions.RegisterTool(Owner, Tool);
+
 	Tool.Builder = nullptr;
 	Tool.Command = nullptr;
 	Tool.Id = TEXT("Railway.FinishTrack");
@@ -366,7 +550,7 @@ void RailwayTools::Register(FName Owner)
 	Tool.Icon = Icon("Icons.Check");
 	Tool.CanRun = WhileLaying;
 	Tool.Execute = [] { if (auto* Active = URailwayLayTrackTool::Active()) Active->Finish(); };
-	Tool.Order = 2;
+	Tool.Order = 3;
 	Extensions.RegisterTool(Owner, Tool);
 
 	Tool.Id = TEXT("Railway.CancelPlacement");
@@ -374,7 +558,7 @@ void RailwayTools::Register(FName Owner)
 	Tool.Tooltip = LOCTEXT("CancelPlacementTip", "Drop the preview. Confirmed segments stay; use Undo to remove them. (Esc)");
 	Tool.Icon = Icon("Icons.X");
 	Tool.Execute = [] { if (auto* Active = URailwayLayTrackTool::Active()) Active->Cancel(); };
-	Tool.Order = 3;
+	Tool.Order = 4;
 	Extensions.RegisterTool(Owner, Tool);
 
 	Tool.Id = TEXT("Railway.PlacementSettings");
@@ -383,7 +567,7 @@ void RailwayTools::Register(FName Owner)
 	Tool.Icon = Icon("Icons.Settings");
 	Tool.CanRun = Always;
 	Tool.Execute = [] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PlacementTab); };
-	Tool.Order = 4;
+	Tool.Order = 5;
 	Extensions.RegisterTool(Owner, Tool);
 
 	Tool.Id = TEXT("Railway.SnappingSettings");
@@ -391,7 +575,7 @@ void RailwayTools::Register(FName Owner)
 	Tool.Tooltip = LOCTEXT("SnappingSettingsTip", "Show Snapping Settings: terrain, track ends, grid and connections.");
 	Tool.Icon = Icon("EditorViewport.LocationGridSnap");
 	Tool.Execute = [] { RailwayWorkspace::ShowPanel(RailwayWorkspace::SnappingTab); };
-	Tool.Order = 5;
+	Tool.Order = 6;
 	Extensions.RegisterTool(Owner, Tool);
 
 	Tool.Id = TEXT("Railway.ShowTracks");
@@ -406,7 +590,7 @@ void RailwayTools::Register(FName Owner)
 		return false;
 	};
 	Tool.Execute = [] { FText Error; if (!URailwayTrackEditing::Get()->RestoreActors(Error)) RailwayTrackSelection::Tell(Error); };
-	Tool.Order = 6;
+	Tool.Order = 7;
 	Extensions.RegisterTool(Owner, Tool);
 
 	Extensions.RegisterValidator(Owner, TEXT("Railway.Tracks"), [](const FRailwayRouteContext&, TArray<FRailwayEditorIssue>& Issues)
