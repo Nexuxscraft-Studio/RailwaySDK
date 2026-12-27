@@ -11,7 +11,7 @@ namespace RailwayWorkspace
 {
 	inline const FName OutlinerTab = TEXT("RailwayRouteOutliner");
 	inline const FName PropertiesTab = TEXT("RailwayProperties");
-	inline const FName HeightProfileTab = TEXT("RailwayHeightProfile");
+	inline const FName HeightProfileTab = TEXT("RailwayTrackProfile"); // not the ID of the empty panel of Build 006.4, whose saved place is too low
 	inline const FName ValidationTab = TEXT("RailwayValidation");
 	inline const FName PlacementTab = TEXT("RailwayTrackPlacement");
 	inline const FName SnappingTab = TEXT("RailwayTrackSnapping");

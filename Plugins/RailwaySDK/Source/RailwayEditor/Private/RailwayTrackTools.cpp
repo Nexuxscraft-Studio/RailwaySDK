@@ -363,9 +363,11 @@ TOptional<FVector> URailwayEditTrackTool::TargetOf(const FRay& World) const
 	const FVector Origin = Transform->InverseTransformPosition(World.Origin) / 100, Direction = Transform->InverseTransformVectorNoScale(World.Direction).GetSafeNormal();
 	if (Held->IsHeight())
 	{
-		FVector OnRay, OnLine;
-		FMath::SegmentDistToSegmentSafe(Origin, Origin + Direction * 1e5, Held->Place - FVector(0, 0, 1e4), Held->Place + FVector(0, 0, 1e4), OnRay, OnLine);
-		return OnLine;
+		// Place on the vertical line that is closest to the ray
+		const double Slope = Direction.Z, Flat = 1 - Slope * Slope;
+		if (Flat < 1e-4) return {}; // seen from straight above
+		const FVector Away = Origin - Held->Place;
+		return Held->Place + FVector(0, 0, (Away.Z - FVector::DotProduct(Away, Direction) * Slope) / Flat);
 	}
 	if (FMath::Abs(Direction.Z) < 1e-3) return {};
 	const double T = (Held->Place.Z - Origin.Z) / Direction.Z;
@@ -479,8 +481,8 @@ void URailwayEditTrackTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* API
 		for (const auto& Row : Draft.Effects()) Lines.Add({FString::Printf(TEXT("%s: %s"), *Row.Key.ToString(), *Row.Value.ToString()), FLinearColor::White});
 		for (const auto& M : Draft.Messages())
 		{
-			const bool bError = M.Severity == ERailwayIssueSeverity::Error;
-			Lines.Add({FText::Format(bError ? LOCTEXT("HudError", "[X] {0}") : LOCTEXT("HudWarning", "[!] {0}"), M.Text).ToString(), bError ? FLinearColor(1, .35f, .3f) : FLinearColor(1, .85f, .2f)});
+			const bool bError = M.Severity == ERailwayIssueSeverity::Error, bWarning = M.Severity == ERailwayIssueSeverity::Warning;
+			Lines.Add({FText::Format(bError ? LOCTEXT("HudError", "[X] {0}") : bWarning ? LOCTEXT("HudWarning", "[!] {0}") : INVTEXT("{0}"), M.Text).ToString(), bError ? FLinearColor(1, .35f, .3f) : bWarning ? FLinearColor(1, .85f, .2f) : FLinearColor(.75f, .8f, .85f)});
 		}
 		if (!Held && Draft.IsActive()) Lines.Add({LOCTEXT("HudApply", "Enter: apply   Esc: cancel").ToString(), FLinearColor(.6f, .85f, 1)});
 	}

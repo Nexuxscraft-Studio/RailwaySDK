@@ -40,12 +40,13 @@ public:
 	void SetSize(const FVector2D& NewSize);
 	double Left() const { return 58; }
 	double Right() const { return FMath::Max(Left() + 10, Size.X - 8); }
-	double Bottom() const { return FMath::Max(40., Size.Y - 142); } // of the heights; the bands are below
+	/** The bands below the heights become lower in a small window. */
+	double Bottom() const { return FMath::Max(40., Size.Y - Bands()); }
 	struct FBand { double Top, Bottom; };
-	FBand StationBand() const { return {Bottom(), Bottom() + 20}; }
-	FBand GradeBand() const { return {Bottom() + 20, Bottom() + 44}; }
-	FBand PlanBand() const { return {Bottom() + 44, Bottom() + 80}; }
-	FBand CantBand() const { return {Bottom() + 80, Bottom() + 140}; }
+	FBand StationBand() const { return {Bottom(), Bottom() + 18}; }
+	FBand GradeBand() const { return {Bottom() + 18, Bottom() + 37}; }
+	FBand PlanBand() const { return {Bottom() + 37, Bottom() + 37 + (Bands() - 39) * .4}; }
+	FBand CantBand() const { return {PlanBand().Bottom, Bottom() + Bands() - 2}; }
 	double X(double Station) const { return Left() + (Station - First) * PerMeter; }
 	double StationAt(double PixelX) const { return First + (PixelX - Left()) / PerMeter; }
 	double Y(double Z) const;
@@ -95,6 +96,7 @@ public:
 	TOptional<double> SelectedCurve(bool bRadius) const;
 
 private:
+	double Bands() const { return FMath::Clamp(Size.Y * .42, 95., 142.); }
 	bool Do(FRailwayTrackDraft::FChange One, FText& Error);
 	std::vector<std::size_t> Indices() const;
 

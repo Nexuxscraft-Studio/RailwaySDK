@@ -526,6 +526,14 @@ inline void ProfilePoints(const FCheck& C)
 			C.True("Height anywhere", H.IsValid());
 			if (H.IsValid()) C.Near("Height anywhere: value", HeightReference(H.Track.Profile, S), Z, 1e-6);
 		}
+	{ // Two points 1.1 m apart, as track laid on terrain has them: no steep step between them.
+		auto Close = D;
+		const auto At = Close.Profile[2];
+		Close.Profile = {Close.Profile.front(), {At.Station, At.Elevation, .3}, {At.Station + 1.1, At.Elevation + .01, .4}, Close.Profile.back()};
+		const auto H = SetHeightAt(Close, At.Station + .5, At.Elevation + 1.5, 30);
+		C.True("Points close together", H.IsValid() && H.Track.Profile.size() == 4);
+		if (H.IsValid()) C.Near("Points close together: value", HeightReference(H.Track.Profile, At.Station + .5), At.Elevation + 1.5, 1e-6);
+	}
 	R = SetGradeBetween(D, 310, 370, .02, 5);
 	Proven(C, "Gradient between stations", R.Track);
 	C.Near("Gradient between stations: value", (HeightReference(R.Track.Profile, 360) - HeightReference(R.Track.Profile, 320)) / 40, .02, 1e-12);

@@ -95,7 +95,8 @@ private:
 	TArray<FTrack> Tracks, Saved;
 	TArray<FMessage> Said, SavedSaid;
 	TArray<TPair<FText, FText>> Shown;
-	TArray<FText> Broken, Notes;
+	TArray<FText> Broken;
+	TArray<FMessage> Notes;
 	TOptional<FRailwayTrackPlace> Under, Mark, SavedMark;
 	FDelegateHandle TracksHandle, StationsHandle;
 	uint32 Version = 0;

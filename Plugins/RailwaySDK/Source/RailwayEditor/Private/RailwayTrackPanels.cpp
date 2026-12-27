@@ -306,6 +306,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeDraft()
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Row(ERailwayIssueSeverity::Error, TEXT("Change.Errors"))]
 			+ SVerticalBox::Slot().AutoHeight()[Row(ERailwayIssueSeverity::Warning, TEXT("Change.Warnings"))]
+			+ SVerticalBox::Slot().AutoHeight()[Row(ERailwayIssueSeverity::Info, TEXT("Change.Notes"))]
 		];
 }
 

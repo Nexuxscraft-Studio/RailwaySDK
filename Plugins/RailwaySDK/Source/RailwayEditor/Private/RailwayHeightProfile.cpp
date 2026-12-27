@@ -153,7 +153,7 @@ void FRailwayHeightProfile::Fit()
 	for (const auto& P : Data.Profile) Take(P.Elevation);
 	First = 0;
 	Middle = (Low + High) / 2;
-	const double Wide = (Right() - Left()) / FMath::Max(Length(), 0.1), High2 = (Bottom() - 40) / (FMath::Max(High - Low, 0.01) * Exaggeration());
+	const double Wide = (Right() - Left()) / FMath::Max(Length(), 0.1), High2 = FMath::Max(Bottom() - 40, 20.) / (FMath::Max(High - Low, 0.01) * Exaggeration());
 	PerMeter = FMath::Clamp(FMath::Min(Wide, High2), 1e-4, 1000.);
 }
 

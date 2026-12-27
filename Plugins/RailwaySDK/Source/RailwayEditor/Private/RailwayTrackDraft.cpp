@@ -163,7 +163,7 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 	if (!bDragging) SavedSaid = bRefused ? SavedSaid : Said;
 	if (!URailwayTrackEditing::Get()->CanEdit(Error)) return Refuse();
 	TArray<FTrack> Next = bDragging ? Saved : Tracks;
-	TArray<FText> NewNotes;
+	TArray<FMessage> NewNotes;
 	TSet<FName> Used;
 	auto NewMark = bDragging ? SavedMark : Mark;
 	for (const auto& One : Changes)
@@ -194,7 +194,8 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 			return Refuse();
 		}
 		for (const auto& Issue : Result.Issues)
-			if (const FText Text = RailwayTrackText::Explain(Issue); !Text.IsEmpty() && !NewNotes.ContainsByPredicate([&Text](const auto& X) { return X.EqualTo(Text); })) NewNotes.Add(Text);
+			if (const FText Text = RailwayTrackText::Explain(Issue); !Text.IsEmpty() && !NewNotes.ContainsByPredicate([&Text](const auto& X) { return X.Text.EqualTo(Text); }))
+				NewNotes.Add({Issue.Code == Railway::Edit::EChange::CurvatureStep ? ERailwayIssueSeverity::Warning : ERailwayIssueSeverity::Info, Text});
 		T->Desc = MoveTemp(Result.Track);
 		T->Map = Railway::Edit::Chain(T->Map, Result.Map);
 		if (NewMark && NewMark->Track == One.Key) NewMark->Station = Railway::Edit::MapStation(Result.Map, NewMark->Station).value_or(NewMark->Station);
@@ -248,7 +249,7 @@ void FRailwayTrackDraft::Judge()
 			Said.Add({ERailwayIssueSeverity::Warning, Text});
 		}
 	}
-	for (const auto& Text : Notes) Said.Add({ERailwayIssueSeverity::Warning, Text});
+	Said.Append(Notes);
 
 	const auto Arrow = [](double A, double B, int32 Digits, const TCHAR* Unit)
 	{

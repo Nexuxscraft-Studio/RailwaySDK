@@ -669,12 +669,18 @@ namespace
 /** The point that rules the height at a station: an end, the one whose vertical curve is there, or a new one that does not change the shape. */
 std::size_t PointAt(FChanged& R, double Station, double Curve)
 {
-	constexpr double Beside = 0.05; // m; less room than this is none for another vertical curve
+	double Beside = 0.05; // m; no room for another vertical curve
 	const auto& P = R.Track.Profile;
 	for (const std::size_t I : {std::size_t(0), P.size() - 1})
 		if (std::abs(P[I].Station - Station) <= K_StationGap) return I;
+	std::size_t Near = 0;
 	for (std::size_t I = 1; I + 1 < P.size(); ++I)
-		if (std::abs(P[I].Station - Station) <= P[I].VerticalCurveLength / 2 + Beside) return I;
+		if (const double Away = std::abs(P[I].Station - Station) - P[I].VerticalCurveLength / 2; Away <= Beside)
+		{
+			Beside = Away;
+			Near = I;
+		}
+	if (Near) return Near;
 	std::size_t I = 0;
 	R = InsertProfilePoint(R.Track, Station, {}, Curve, &I);
 	return I;
@@ -685,14 +691,27 @@ FChanged SetHeightAt(const FTrackAlignmentDesc& Track, double Station, double El
 {
 	FChanged R = Start(Track);
 	if (!std::isfinite(Station + Elevation)) { Fail(R, EChange::NotFinite, Station); return R; }
-	const std::size_t I = PointAt(R, Station, Curve);
+	auto& P = R.Track.Profile;
+	// Points closer together than a new vertical curve is long move as one: moving only one of them would make a steep step.
+	const double Beside = std::isfinite(Curve) ? Curve / 2 : 0;
+	std::size_t A = P.size(), B = 0;
+	const auto Take = [&](std::size_t I) { A = (std::min)(A, I); B = (std::max)(B, I); };
+	for (std::size_t I = 0; I < P.size(); ++I)
+	{
+		const double Away = std::abs(P[I].Station - Station);
+		const bool bEnd = I == 0 || I + 1 == P.size();
+		if (bEnd ? Away <= K_StationGap : Away - P[I].VerticalCurveLength / 2 <= Beside) Take(I);
+	}
+	if (A > B) Take(PointAt(R, Station, Curve));
 	if (!R.IsValid()) return R;
-	// The height at the station depends linearly on the height of the point, also inside its vertical curve.
-	auto Raised = R.Track.Profile;
-	for (std::size_t J = I; J < Raised.size() && (J == I || Heights == EHeights::KeepGrades); ++J) Raised[J].Elevation += 1;
-	const double Now = ElevationAt(R.Track.Profile, Station), Effect = ElevationAt(Raised, Station) - Now;
-	const double Point = I == 0 || I + 1 == Raised.size() ? Elevation : R.Track.Profile[I].Elevation + (Elevation - Now) / Effect;
-	return MoveProfilePoint(R.Track, I, {}, Point, Heights);
+	// The height at the station depends linearly on this movement, also inside a vertical curve.
+	const std::size_t Last = Heights == EHeights::KeepGrades ? P.size() - 1 : B;
+	auto Raised = P;
+	for (std::size_t I = A; I <= Last; ++I) Raised[I].Elevation += 1;
+	const double Now = ElevationAt(P, Station), Rise = (Elevation - Now) / (ElevationAt(Raised, Station) - Now);
+	for (std::size_t I = A; I <= Last; ++I) P[I].Elevation += Rise;
+	if (A == B && (A == 0 || A + 1 == P.size())) P[A].Elevation = Elevation; // exactly
+	return Finish(R);
 }
 
 FChanged SetGradeBetween(const FTrackAlignmentDesc& Track, double From, double To, double Grade, double Curve, EHeights Heights)

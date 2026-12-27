@@ -13,6 +13,8 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -106,7 +108,7 @@ int32 SRailwayHeightProfile::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 	{
 		const double X = P.X(S);
 		Pen.Line(X, 0, X, P.CantBand().Bottom, Grid, 1, 1);
-		Pen.Text(FString::Printf(TEXT("%.*f m"), Decimals(StepS), S), X + 3, Stations.Top + 3, Ink, 1);
+		Pen.Text(FString::Printf(TEXT("%.*f m"), Decimals(StepS), S), X + 3, Stations.Top + 2, Ink, 1);
 	}
 	for (double Z = FMath::CeilToDouble(Low / StepZ) * StepZ; Z <= High; Z += StepZ)
 	{
@@ -116,9 +118,9 @@ int32 SRailwayHeightProfile::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 		Pen.Text(T, Left - 5 - Pen.SizeOf(T).X, Y - 7, Ink, 1);
 	}
 	for (const double Y : {Bottom, P.GradeBand().Top, P.PlanBand().Top, P.CantBand().Top, P.CantBand().Bottom}) Pen.Line(0, Y, Right, Y, Faint, 1, 1);
-	Pen.Text(LOCTEXT("BandGrade", "Gradient").ToString(), 4, P.GradeBand().Top + 5, Faint, 1);
-	Pen.Text(LOCTEXT("BandPlan", "Curves").ToString(), 4, P.PlanBand().Top + 10, Faint, 1);
-	Pen.Text(LOCTEXT("BandCant", "Cant mm").ToString(), 4, P.CantBand().Top + 22, Faint, 1);
+	Pen.Text(LOCTEXT("BandGrade", "Gradient").ToString(), 4, P.GradeBand().Top + 3, Faint, 1);
+	Pen.Text(LOCTEXT("BandPlan", "Curves").ToString(), 4, (P.PlanBand().Top + P.PlanBand().Bottom) / 2 - 7, Faint, 1);
+	Pen.Text(LOCTEXT("BandCant", "Cant mm").ToString(), 4, (P.CantBand().Top + P.CantBand().Bottom) / 2 - 7, Faint, 1);
 
 	if (S1 > S0)
 	{
@@ -230,9 +232,9 @@ int32 SRailwayHeightProfile::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 			{
 				const double A = P.X(D.Profile[I].Station), B = P.X(D.Profile[I + 1].Station), G1 = Info[I].GradeAfter;
 				Pen.Line(A, Grades.Top, A, Grades.Bottom, Faint, 1, 2);
-				Pen.Between(FString::Printf(TEXT("%s %.2f \u2030"), G1 > 5e-6 ? TEXT("/") : G1 < -5e-6 ? TEXT("\\") : TEXT("-"), G1 * 1000), FMath::Max(A, Left), FMath::Min(B, Right), Grades.Top + 5, Ink, 2);
+				Pen.Between(FString::Printf(TEXT("%s %.2f \u2030"), G1 > 5e-6 ? TEXT("/") : G1 < -5e-6 ? TEXT("\\") : TEXT("-"), G1 * 1000), FMath::Max(A, Left), FMath::Min(B, Right), Grades.Top + 3, Ink, 2);
 			}
-		else Pen.Between(LOCTEXT("ZoomIn", "zoom in to see and edit the points").ToString(), Left, Right, Grades.Top + 5, Faint, 2);
+		else Pen.Between(LOCTEXT("ZoomIn", "zoom in to see and edit the points").ToString(), Left, Right, Grades.Top + 3, Faint, 2);
 
 		// Plan: curvature with the radius, right curves below the line
 		const auto Plan = P.PlanBand();
@@ -558,8 +560,11 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 		+ Slot()[Entry(TEXT("Profile.Cant"), LOCTEXT("PointCant", "Cant (mm)"), LOCTEXT("PointCantTip", "Positive raises the left rail, negative the right one. Linear between the points."), [P] { const auto C = P->SelectedValue(); return C ? TOptional<double>(*C * 1000) : C; }, [P](double V, FText& E) { return P->SetValue(V / 1000, E); }, Only(EPoints::Cant, 1, MAX_int32))]
 		+ Slot()[RailwayUi::Button(TEXT("Profile.Delete"), LOCTEXT("PointDelete", "Delete Points"), Run([P](FText& E) { return P->DeleteSelected(E); }), false, LOCTEXT("PointDeleteTip", "(Del)"), TAttribute<bool>::CreateLambda([P] { return !P->Selected().IsEmpty(); }))];
 
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(2)
+	// Wide and low, as docked below the viewport: the controls are beside the drawing, so that it gets the whole height.
+	const auto Controls = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(2)[MakeDraft()]
+		+ SVerticalBox::Slot().AutoHeight().Padding(2)[Numbers]
+		+ SVerticalBox::Slot().AutoHeight().Padding(2, 6)
 		[
 			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10, 4))
 			+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Track")).Font(FAppStyle::GetFontStyle("BoldFont")).Text_Lambda([P]
@@ -596,14 +601,20 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 			+ Slot()[RailwayUi::Button(TEXT("Profile.AddHeight"), LOCTEXT("AddHeight", "Add Height Point"), Run([P, Marked](FText& E) { return P->Insert(EPoints::Heights, Marked().Get(0), {}, E); }), false, LOCTEXT("AddHeightTip", "At the marked place. The profile keeps its shape until the point is moved. (Double-click in the profile)"), HasMark)]
 			+ Slot()[RailwayUi::Button(TEXT("Profile.AddCant"), LOCTEXT("AddCant", "Add Cant Point"), Run([P, Marked](FText& E) { return P->Insert(EPoints::Cant, Marked().Get(0), {}, E); }), false, LOCTEXT("AddCantTip", "At the marked place. (Double-click in the cant band)"), HasMark)]
 			+ Slot()[RailwayUi::Button(TEXT("Profile.Split"), LOCTEXT("ProfileSplit", "Split Track Here"), Run([](FText& E) { return RailwayTrackCommands::Split(FRailwayTrackDraft::Get().Marked(), E); }), false, LOCTEXT("ProfileSplitTip", "Make two connected tracks at the marked place."), HasMark)]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(2)[Numbers]
-		+ SVerticalBox::Slot().FillHeight(1).Padding(2)
-		[SNew(SRailwayHeightProfile, P).Tag(TEXT("Profile.View"))]
-		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)[SNew(STextBlock).Tag(TEXT("Profile.Reading")).Text_Lambda([P] { return Reading(*P); })]
-		+ SVerticalBox::Slot().AutoHeight().Padding(4, 0)
-		[SNew(STextBlock).Tag(TEXT("Profile.Ground")).AutoWrapText(true).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text_Lambda([P] { return GroundState(*P); }).Visibility_Lambda([P] { return GroundState(*P).IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })]
-		+ SVerticalBox::Slot().AutoHeight().Padding(2)[MakeDraft()];
+		];
+	return SNew(SSplitter)
+		+ SSplitter::Slot().Value(.26f)[SNew(SScrollBox) + SScrollBox::Slot()[Controls]]
+		+ SSplitter::Slot().Value(.74f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().FillHeight(1).Padding(2)[SNew(SRailwayHeightProfile, P).Tag(TEXT("Profile.View"))]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 1)
+			[
+				SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(16, 0))
+				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Reading")).Text_Lambda([P] { return Reading(*P); })]
+				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Ground")).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text_Lambda([P] { return GroundState(*P); })]
+			]
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

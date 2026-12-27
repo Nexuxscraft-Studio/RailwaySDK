@@ -38,7 +38,7 @@ namespace RailwayTrackSelection
 }
 
 /** Values of a selected track, section or segment for the panel Route Properties. Several at once show shared values; different ones appear as Multiple Values. */
-UCLASS(Transient)
+UCLASS(Transient, meta = (PrioritizeCategories = "Selection Geometry Height Cant"))
 class URailwayTrackProperties : public UObject
 {
 	GENERATED_BODY()
@@ -62,52 +62,52 @@ public:
 	double GaugeMillimeters = 0;
 
 	/** Which end stays is chosen above. The length of a whole track or section follows from its segments. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Length (m)", EditCondition = "bSegment"))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Length (m)", EditCondition = "bSegment == true"))
 	double LengthMeters = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Geometry")
 	int32 Segments = 0;
 
-	UPROPERTY(VisibleAnywhere, Category = "Geometry", meta = (DisplayName = "Smallest Radius", EditCondition = "!bArc", EditConditionHides))
+	UPROPERTY(VisibleAnywhere, Category = "Geometry", meta = (DisplayName = "Smallest Radius", EditCondition = "bArc == false", EditConditionHides))
 	FText Radius;
 
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Radius (m)", EditCondition = "bArc", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Radius (m)", EditCondition = "bArc == true", EditConditionHides))
 	double RadiusMeters = 0;
 
 	/** In the direction of travel. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (EditCondition = "bArc", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (EditCondition = "bArc == true", EditConditionHides))
 	ERailwayCurveSide Side = ERailwayCurveSide::Right;
 
 	/** Changes the length. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Arc Angle (deg)", EditCondition = "bArc", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Arc Angle (deg)", EditCondition = "bArc == true", EditConditionHides))
 	double ArcAngleDegrees = 0;
 
 	/** The same value as the radius: 1 / radius, positive to the right. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Curvature (1/m)", EditCondition = "bArc", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Curvature (1/m)", EditCondition = "bArc == true", EditConditionHides))
 	double CurvaturePerMeter = 0;
 
 	/** 1 / radius, positive to the right, 0 is straight. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Curvature (1/m)", EditCondition = "bTransition", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Curvature (1/m)", EditCondition = "bTransition == true", EditConditionHides))
 	double StartCurvaturePerMeter = 0;
 
 	/** 1 / radius, positive to the right, 0 is straight. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "End Curvature (1/m)", EditCondition = "bTransition", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "End Curvature (1/m)", EditCondition = "bTransition == true", EditConditionHides))
 	double EndCurvaturePerMeter = 0;
 
 	/** Clockwise from the north of the map grid. A new value turns the whole track around its start. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Direction (deg)", EditCondition = "bTrack", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Direction (deg)", EditCondition = "bTrack == true", EditConditionHides))
 	double StartDirectionDegrees = 0;
 
 	/** A new value sets the height at this place. Whether later heights or gradients stay is chosen above. */
-	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Start Elevation (m)", EditCondition = "bValid"))
+	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Start Elevation (m)", EditCondition = "bValid == true"))
 	double StartElevation = 0;
 
 	/** A new value sets the height at this place. Whether later heights or gradients stay is chosen above. */
-	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "End Elevation (m)", EditCondition = "bValid"))
+	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "End Elevation (m)", EditCondition = "bValid == true"))
 	double EndElevation = 0;
 
 	/** In the middle of the selection. A new value makes one constant gradient from start to end, with vertical curves at both ends. */
-	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Gradient (per mille)", EditCondition = "bValid"))
+	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Gradient (per mille)", EditCondition = "bValid == true"))
 	double Gradient = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "Start Gradient (per mille)"))
@@ -121,11 +121,11 @@ public:
 	FText VerticalRadius;
 
 	/** Positive raises the left rail, negative the right one. */
-	UPROPERTY(EditAnywhere, Category = "Cant", meta = (DisplayName = "Start Cant (mm)", EditCondition = "bValid"))
+	UPROPERTY(EditAnywhere, Category = "Cant", meta = (DisplayName = "Start Cant (mm)", EditCondition = "bValid == true"))
 	double StartCantMillimeters = 0;
 
 	/** Positive raises the left rail, negative the right one. */
-	UPROPERTY(EditAnywhere, Category = "Cant", meta = (DisplayName = "End Cant (mm)", EditCondition = "bValid"))
+	UPROPERTY(EditAnywhere, Category = "Cant", meta = (DisplayName = "End Cant (mm)", EditCondition = "bValid == true"))
 	double EndCantMillimeters = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Cant", meta = (DisplayName = "Largest Cant (mm)"))
