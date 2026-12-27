@@ -582,38 +582,6 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 	for (const FName Id : {RailwayWorkspace::OutlinerTab, RailwayWorkspace::PropertiesTab, RailwayWorkspace::PlacementTab}) RailwayWorkspace::ShowPanel(Id);
 
 	const auto Laying = [] { auto* Tool = URailwayLayTrackTool::Active(); return Tool ? Tool->Laying() : nullptr; };
-	// The size of docked panels depends on the saved layout, so low and high windows are checked on their own.
-	struct FCase { const TCHAR* Name; TSharedRef<SWidget> (*Make)(); FName Scroll, Part; float Wide, High, Least; };
-	for (const FCase& C : {
-		FCase{TEXT("Height Profile, low"), &RailwayTrackPanels::MakeHeightProfile, TEXT("Profile.Scroll"), TEXT("Profile.View"), 900, 110, 200},
-		FCase{TEXT("Height Profile, high"), &RailwayTrackPanels::MakeHeightProfile, TEXT("Profile.Scroll"), TEXT("Profile.View"), 900, 620, 200},
-		FCase{TEXT("Route Properties, low"), &RailwayWorkspace::MakeProperties, TEXT("Properties.Scroll"), TEXT("Properties.Values"), 260, 300, 300},
-		FCase{TEXT("Route Properties, high"), &RailwayWorkspace::MakeProperties, TEXT("Properties.Scroll"), TEXT("Properties.Values"), 400, 900, 300}})
-	{
-		const auto Window = MakeShared<TSharedPtr<SWindow>>();
-		Step([Window, C]
-		{
-			*Window = SNew(SWindow).ClientSize(FVector2D(C.Wide, C.High)).AutoCenter(EAutoCenter::None)[C.Make()];
-			FSlateApplication::Get().AddWindow(Window->ToSharedRef());
-		}, .6f);
-		Step([this, Window, C]
-		{
-			const auto Part = Find(Window->ToSharedRef(), C.Part);
-			const auto Scroll = StaticCastSharedPtr<SScrollBox>(Find(Window->ToSharedRef(), C.Scroll));
-			if (!TestTrue(FString(C.Name) + TEXT(": panel in its own window"), Part && Scroll)) return;
-			const double Whole = Part->GetTickSpaceGeometry().GetLocalSize().Y, Seen = Scroll->GetTickSpaceGeometry().GetLocalSize().Y, More = Scroll->GetScrollOffsetOfEnd();
-			AddInfo(FString::Printf(TEXT("%s: part %.1f, visible %.1f, scrolls by %.1f"), C.Name, Whole, Seen, More));
-			TestTrue(FString(C.Name) + TEXT(": the part keeps its height"), Whole >= C.Least - 1);
-			if (C.High <= 300) TestTrue(FString(C.Name) + TEXT(": everything can be reached by scrolling"), Seen < C.High && Seen + More >= Whole - 2);
-			else TestTrue(FString(C.Name) + TEXT(": nothing to scroll"), More < 2);
-		});
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Window] // also after an error
-		{
-			if (*Window) (*Window)->RequestDestroyWindow();
-			Window->Reset();
-			return true;
-		}));
-	}
 	const auto Mode = [] { return Cast<URailwayEditorMode>(GLevelEditorModeTools().GetActiveScriptableMode(URailwayEditorMode::ModeId)); };
 	const auto Click = [Step, Tour](double X, double Y)
 	{
@@ -1432,6 +1400,39 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 
 	// Height profile: drag a point, type values, add cant. Both ways of the cursor.
 	Step([Id] { URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Id.ToString()}}); }, 1.5f);
+	// The size of docked panels depends on the saved layout, so low and high windows are checked on their own.
+	struct FCase { const TCHAR* Name; TSharedRef<SWidget> (*Make)(); FName Scroll, Part; float Wide, High, Least; };
+	for (const FCase& C : {
+		FCase{TEXT("Height Profile, low"), &RailwayTrackPanels::MakeHeightProfile, TEXT("Profile.Scroll"), TEXT("Profile.View"), 900, 110, 200},
+		FCase{TEXT("Height Profile, high"), &RailwayTrackPanels::MakeHeightProfile, TEXT("Profile.Scroll"), TEXT("Profile.View"), 900, 620, 200},
+		FCase{TEXT("Route Properties, low"), &RailwayWorkspace::MakeProperties, TEXT("Properties.Scroll"), TEXT("Properties.Values"), 260, 300, 300},
+		FCase{TEXT("Route Properties, high"), &RailwayWorkspace::MakeProperties, TEXT("Properties.Scroll"), TEXT("Properties.Values"), 400, 900, 300}})
+	{
+		const auto Window = MakeShared<TSharedPtr<SWindow>>();
+		Step([Window, C]
+		{
+			*Window = SNew(SWindow).ClientSize(FVector2D(C.Wide, C.High)).AutoCenter(EAutoCenter::None)[C.Make()];
+			FSlateApplication::Get().AddWindow(Window->ToSharedRef());
+		}, .6f);
+		Step([this, Window, C]
+		{
+			const auto Part = Find(Window->ToSharedRef(), C.Part);
+			const auto Scroll = StaticCastSharedPtr<SScrollBox>(Find(Window->ToSharedRef(), C.Scroll));
+			if (!TestTrue(FString(C.Name) + TEXT(": panel in its own window"), Part && Scroll)) return;
+			const double Whole = Part->GetTickSpaceGeometry().GetLocalSize().Y, Seen = Scroll->GetTickSpaceGeometry().GetLocalSize().Y, More = Scroll->GetScrollOffsetOfEnd();
+			AddInfo(FString::Printf(TEXT("%s: part %.1f, visible %.1f, scrolls by %.1f"), C.Name, Whole, Seen, More));
+			TestTrue(FString(C.Name) + TEXT(": the part keeps its height"), Whole >= C.Least - 1);
+			if (C.Part == TEXT("Properties.Values")) TestTrue(FString(C.Name) + TEXT(": the buttons for the selected track are above the values"), Find(Window->ToSharedRef(), TEXT("Track.Connect")).IsValid() && Part->GetTickSpaceGeometry().GetAbsolutePosition().Y > Find(Window->ToSharedRef(), TEXT("Track.Connect"))->GetTickSpaceGeometry().GetAbsolutePosition().Y);
+			if (C.High <= 300) TestTrue(FString(C.Name) + TEXT(": everything can be reached by scrolling"), Seen < C.High && Seen + More >= Whole - 2);
+			else TestTrue(FString(C.Name) + TEXT(": nothing to scroll"), More < .05);
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Window] // also after an error
+		{
+			if (*Window) (*Window)->RequestDestroyWindow();
+			Window->Reset();
+			return true;
+		}));
+	}
 	Step([this, Profile, Draft, Id]
 	{
 		if (!Profile->Follow()) return;

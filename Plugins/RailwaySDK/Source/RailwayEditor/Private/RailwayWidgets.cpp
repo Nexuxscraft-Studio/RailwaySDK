@@ -79,13 +79,15 @@ TSharedRef<SWidget> KeepDelete(const TSharedRef<SWidget>& Content, TFunction<voi
 
 TSharedRef<SWidget> AtLeast(FName Id, const TSharedRef<SWidget>& Content, TFunction<float()> Least)
 {
-	const auto Scroll = SNew(SScrollBox).Tag(Id);
+	const auto& Style = FAppStyle::Get().GetWidgetStyle<FScrollBoxStyle>("ScrollBox");
+	const float Edge = Style.VerticalScrolledContentPadding.GetTotalSpaceAlong<Orient_Vertical>(); // else one pixel would be left to scroll
+	const auto Scroll = SNew(SScrollBox).Tag(Id).Style(&Style);
 	Scroll->AddSlot()
 	[
-		SNew(SBox).HeightOverride_Lambda([Weak = TWeakPtr<SScrollBox>(Scroll), Least = MoveTemp(Least)]
+		SNew(SBox).HeightOverride_Lambda([Weak = TWeakPtr<SScrollBox>(Scroll), Least = MoveTemp(Least), Edge]
 		{
 			const auto Around = Weak.Pin();
-			return FOptionalSize(FMath::Max(Least(), Around ? float(FMath::FloorToDouble(Around->GetTickSpaceGeometry().GetLocalSize().Y)) : 0.f));
+			return FOptionalSize(FMath::Max(Least(), Around ? float(FMath::FloorToDouble(Around->GetTickSpaceGeometry().GetLocalSize().Y)) - Edge : 0.f));
 		})
 		[Content]
 	];
