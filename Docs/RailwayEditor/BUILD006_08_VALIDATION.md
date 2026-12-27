@@ -4,7 +4,7 @@
 
 ## Results
 
-All on commit `b2a1137`, unless noted. D3D12 tests ran strictly one after another in one editor. No graphics reset. GPU load, video memory and temperatures could not be read on this machine and were not checked.
+All on commit `b2a1137`, unless noted. What was repeated after the later correction of two panels is listed [below](#after-the-correction-of-low-panels). D3D12 tests ran strictly one after another in one editor. No graphics reset. GPU load, video memory and temperatures could not be read on this machine and were not checked.
 
 | Check | Result |
 |---|---|
@@ -12,12 +12,29 @@ All on commit `b2a1137`, unless noted. D3D12 tests ran strictly one after anothe
 | Win64 Shipping | succeeded |
 | Automation, all `Railway.Editor.*`, `Railway.Rendering.*`, `RailwayGPU.*`, `RailwayPIE.*` with D3D12 | 103 of 103 |
 | Automation, `Railway.Core`, `Definitions`, `Track`, `Geo` with NullRHI | 80 of 80 |
-| of these only a note about a missing switch or data | 4; three of them were run separately with it, `Selection.Restart` was not |
+| of these only a note about a missing switch or data | 4; all four were run separately with it |
 | `Change.Tour`, `Tracks.Tour`, `Geodata.RealRoute`, `Terrain.RealRoute` with official DGM1 | 4 of 4 |
 | `Tracks.Restart` in two processes, with changed, split, reversed and joined track | passed, every number equal |
 | a route saved by Build 006.7 | opens with equal data (six decimals), can be changed, undo passed |
 | engine-free cases of 006.7 and 006.8 | 14148 and 56905 checks, 0 failed (commit `689c1fe`, this code is unchanged since) |
 | cook, package and Shipping run with terrain and changed track | [see below](#cook-package-and-shipping-run) |
+
+## After the correction of low panels
+
+While the open `Selection.Restart` was being done, two tests failed that had passed before. The cause was a real defect of this build that depends on the saved window layout: in a low docked panel the cant band of the Height Profile and the fields of Route Properties could lie outside the visible part. Both panels now keep a usable height and scroll. One of the two messages had already appeared in the first full run and was then wrongly taken as fixed.
+
+The final code is `871a0ca`. As agreed with the owner, only the affected checks were repeated on it. Between the steps only `RailwayEditor` (editor panels and tests) changed; the Shipping build does not contain this module.
+
+| State | Check | Result |
+|---|---|---|
+| `871a0ca` (final) | Development Editor; `Change.Tour`, `Tracks.Tour`, `Tracks.Construction` with D3D12 | built; 3 of 3 |
+| `f464bfa` (before the last pixel of the scroll bar) | `Selection.Restart` with the level of a route as start map; `Change.Tour` with official DGM1 | passed |
+| `f464bfa` | `Core`, `Definitions`, `Track`, `Geo` with NullRHI; `Tracks.Restart` in two processes; route of 006.7; Win64 Shipping build | 80 of 80; passed; passed; succeeded |
+| first correction, not committed | all D3D12 groups | 102 of 103; `Tracks.Construction` failed, corrected afterwards |
+| same | `Tracks.Tour`, `Geodata.RealRoute`, `Terrain.RealRoute` with official DGM1 | 3 of 3 |
+| same | cook, package, Shipping run | 595 packages, 0 errors, 0 warnings; 1 of 1 track ready, 321 sleepers, 1926 fastener parts |
+
+**No complete regression ran on the final commit.** A run on `f464bfa` was stopped at the owner's request, without a failure until then. The last change was not reviewed again.
 
 ## Tests
 
@@ -101,7 +118,16 @@ Synthetic, 1000 mm. The tour also ran on official DGM1 near Gernrode in a separa
 - GPU time of the height profile, memory, long sessions
 - frame times in the package, installation on another computer
 - source control, two users on one asset, crash while saving
-- `Selection.Restart` (needs a prepared startup level; last run in 006.5)
+- a complete regression and a package on the final commit, see [above](#after-the-correction-of-low-panels)
+
+## Left for Build 006.10
+
+Not critical, found in the last review:
+
+- Track Placement and Track Snapping can still become too low for their settings when messages are long or the help is open (since 006.7).
+- After scrolling down in low Route Properties, the preview with Apply, Cancel and the reason of a refusal is above the visible part.
+- The mouse wheel zooms the Height Profile; in a low window only the scroll bar reaches the cant band.
+- An elevation tile that is not in the cache stops the editor for up to 0.75 s.
 
 ## Deviations from the brief and limits
 

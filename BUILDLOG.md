@@ -829,9 +829,10 @@ Branch `feature/build006-08-track-geometry-profile-editing` from `master` at `b0
 - Engine-free mathematics in `EditCore/TrackGeometryEdit` and `EditCore/ProfileFromGround`. The builder of RailwayTrack decides about every result.
 - New public editor interfaces: `Apply`, `Split`, `PlanJoin`, `Join`, `Reverse`, `BrokenBy`, `WhyNotFitting`, `IsChanging` and `OnStationsChanged` in `URailwayTrackEditing`. No change of the saved format, no new dependency.
 
-Checks on `b2a1137`: Development Editor (`-DisableAdaptiveUnity`) and Win64 Shipping built; 103/103 with D3D12, one after another, and 80/80 with NullRHI, 4 of them only note a missing switch or data; restart in two processes; tours and real-route tests with official DGM1; a route of 006.7 opens unchanged; 56905 standalone checks. No graphics reset.
+Checks on `b2a1137`, before that correction: Development Editor (`-DisableAdaptiveUnity`) and Win64 Shipping built; 103/103 with D3D12, one after another, and 80/80 with NullRHI, 4 of them only note a missing switch or data; restart in two processes; tours and real-route tests with official DGM1; a route of 006.7 opens unchanged; 56905 standalone checks. No graphics reset.
 Cook, Win64 Shipping package and run with real terrain and a changed track together: 595 packages, 0 errors, 0 warnings; track and terrain drawn.
-Three rounds of independent review: no critical, three high findings, all fixed; one low one open.
+Four rounds of independent review: no critical, three high findings, all fixed; one low one open, some small ones left for 006.10.
+Afterwards two panels were corrected that could not be used completely in a low window. Final code `871a0ca`: affected tours repeated, 3/3. `Selection.Restart` passed and the package was repeated just before the last correction; no complete regression on the final commit.
 Dragging in a track with 10,000 segments takes about 49 ms per step. An elevation tile that is not in the cache stops the editor for up to 0.75 s.
 Manual check: **not done yet**.
 NOT RUN: Play with a player character, view from above, GPU time and memory, source control.

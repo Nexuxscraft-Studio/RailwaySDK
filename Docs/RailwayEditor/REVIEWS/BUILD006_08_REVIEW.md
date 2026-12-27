@@ -77,6 +77,10 @@ A fourth reviewer checked the fixes of round 1. Most were confirmed; the followi
 
 The same reviewer confirmed D1 to D7. Two low findings were new: a drag whose steps had all been refused survived an undo, and an old message could be repeated. Both were fixed afterwards and are covered by tests, but not reviewed again. While testing this, one more was found and fixed: a drag directly after redo would have ended at once.
 
+## Round 4: correction of low panels
+
+One reviewer read commit `f464bfa`. No critical or high finding, three medium ones: one pixel was left to scroll in high panels, the test accepted that, and Track Placement has the same defect as the corrected panels. The new test also stood in the wrong tour and checked Route Properties without a selected track. The scroll bar and the test were corrected and tested, not reviewed again. The rest is listed for [Build 006.10](../BUILD006_08_VALIDATION.md#left-for-build-00610).
+
 ## Known limits that the reviews confirmed
 
 - Reading an elevation tile that is not in the cache blocks the editor for a moment ([measured](../BUILD006_08_VALIDATION.md#performance)).
