@@ -324,9 +324,11 @@ double FRailwayTrackDraft::ToSaved(FName Id, double Station) const
 void FRailwayTrackDraft::BeginDrag()
 {
 	if (bDragging) return;
+	URailwayTrackEditing::Get()->Tracks(); // an undo before the drag must not end it
 	Saved = Tracks;
 	SavedMark = Mark;
 	SavedSaid = bRefused ? TArray<FMessage>() : Said;
+	bRefused = false;
 	bDragging = true;
 }
 
@@ -416,7 +418,8 @@ void FRailwayTrackDraft::OnTracksChanged()
 		const auto* View = Editing.Find(T.Id);
 		return !View || !View->Track || !FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&View->Data, &T.Base, 0);
 	};
-	if (Tracks.ContainsByPredicate(IsOld) || Saved.ContainsByPredicate(IsOld))
+	// A drag knows its handle or point only by number, so it ends in any case, also if it has not changed anything yet.
+	if (bDragging || Tracks.ContainsByPredicate(IsOld) || Saved.ContainsByPredicate(IsOld))
 	{
 		Cancel();
 		RailwayTrackSelection::Tell(LOCTEXT("DraftDropped", "The track was changed, so the preview that was not applied has been dropped."), false);

@@ -269,6 +269,12 @@ bool FRailwayTracksRestartTest::RunTest(const FString&)
 	if (!TestTrue(TEXT("Note"), FFileHelper::LoadFileToString(Text, *File)) || !Text.Split(LINE_TERMINATOR, &Level, &Text) || !Text.Split(LINE_TERMINATOR, &Route, &Data)) return false;
 	TestNotNull(TEXT("Level"), UEditorLoadingAndSavingUtils::LoadMap(RailwayWizard::PackageFile(Level, true)));
 	TestTrue(TEXT("Open"), URailwayEditorSubsystem::Get()->OpenRoute(Cast<URailwayRouteDefinition>(FSoftObjectPath(Route).TryLoad()), Error));
+	if (Data.EndsWith(TEXT(")"))) // written by Build 006.7, without the exact numbers behind the text
+	{
+		TestTrue(TEXT("Same data as in Build 006.7, six decimals"), Dump().StartsWith(Data, ESearchCase::CaseSensitive));
+		AddInfo(TEXT("Route of Build 006.7"));
+		Data = Dump();
+	}
 	TestEqual(TEXT("Same data after the restart"), Dump(), Data);
 	TestTrue(TEXT("Actors"), Actors() == Editing().Tracks().Num() && Actors() >= 2 && Editing().ActorsAreComplete());
 	for (const auto& View : Editing().Tracks()) TestTrue(TEXT("Construction after the restart"), View.Stored()->Visual == Ballast);

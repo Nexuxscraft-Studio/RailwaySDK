@@ -451,6 +451,13 @@ bool FRailwayChangeReviewTest::RunTest(const FString&)
 		TestTrue(TEXT("Undo while dragging"), Undo());
 		TestFalse(TEXT("The next movement of the same frame"), Draft().Change(Id, ToLength(0, 134), Error)); // nobody has looked at the tracks yet
 		TestTrue(TEXT("The drag has ended"), !Draft().IsDragging() && !Draft().IsActive());
+		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+		Editing().Tracks();
+		Draft().BeginDrag();
+		TestFalse(TEXT("Refused step of a drag"), Draft().Change(Id, ToLength(0, -1), Error));
+		TestTrue(TEXT("Undo while a drag has no result yet"), Undo());
+		TestFalse(TEXT("The next movement"), Draft().Change(Id, ToLength(0, 134), Error));
+		TestTrue(TEXT("This drag has ended as well"), !Draft().IsDragging() && !Draft().IsActive());
 		FRailwayTrackHandle Stale;
 		Stale.Track = Id;
 		Stale.First = Stale.Last = 99;
