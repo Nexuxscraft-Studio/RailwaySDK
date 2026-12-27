@@ -47,6 +47,10 @@ FText RailwayTrackText::Explain(const Railway::Edit::FChangeIssue& I)
 	case JoinWidth: return FText::Format(LOCTEXT("ChangeJoinWidth", "The reference widths of the cant differ: {0} mm and {1} mm."), Number(I.Value * 1000, 1), Number(I.Limit * 1000, 1));
 	case JoinPivot: return LOCTEXT("ChangeJoinPivot", "The tracks turn around different axes when they have cant.");
 	case JoinShift: return FText::Format(LOCTEXT("ChangeJoinShift", "The end of the added track would move by {0} mm. Not more than {1} mm is accepted."), Number(I.Value * 1000, 4), Number(I.Limit * 1000, 2));
+	case GroundLimits: return LOCTEXT("GroundLimits", "Enter the largest gradient and the vertical radius first. The gradient must be above 0 and below 500 per mille.");
+	case GroundGap: return FText::Format(LOCTEXT("GroundGap", "There are no elevation data at {0} m. Select height points on both sides of a part with data."), At);
+	case GroundGrade: return FText::Format(LOCTEXT("GroundGrade", "The fixed heights need a gradient of {0} per mille from {1} m on. The limit entered is {2} per mille."), Number(I.Value * 1000, 2), At, Number(I.Limit * 1000, 2));
+	case GroundNoWay: return FText::Format(LOCTEXT("GroundNoWay", "No profile was found with a vertical radius of {0} m and at most {1} per mille. Use a smaller radius, a larger gradient or a longer part."), Number(I.Value, 0), Number(I.Limit * 1000, 2));
 	case CurvatureStep: return I.Value != 0 ? FText::Format(LOCTEXT("ChangeStep", "The curvature changes suddenly at {0} m. A transition avoids this."), At) : FText();
 	case CurveShortened: return FText::Format(LOCTEXT("ChangeShortened", "The vertical curve at {0} m was shortened from {1} m to {2} m because there is no more room."), At, Number(I.Value, 3), Number(I.Limit, 3));
 	case TransitionFollows: return LOCTEXT("ChangeFollows", "Transitions beside the curve take over its new curvature.");

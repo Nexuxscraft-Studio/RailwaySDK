@@ -3,6 +3,7 @@
 // Cases for EditCore/TrackGeometryEdit without engine types. References: Simpson integration of the curvature (TrackPlacementCases),
 // integration of the gradient, and linear interpolation written again here; none of them shares code with the product.
 
+#include "EditCore/ProfileFromGround.h"
 #include "EditCore/TrackGeometryEdit.h"
 #include "Tests/TrackPlacementCases.inl"
 #include <random>
@@ -577,6 +578,122 @@ inline void CantPoints(const FCheck& C)
 	C.True("Ramps on transitions give no warning", Report.Issues.empty());
 	FTrackAlignmentBuilder::Build(MoveCantPoint(D, 2, At[2] - 5, {}).Track, Policy, Report);
 	C.True("A ramp beside its transition is reported", std::any_of(Report.Issues.begin(), Report.Issues.end(), [](const auto& X) { return X.Code == ETrackIssueCode::CantRampTransitionMismatch; }));
+}
+
+/** Heights from the terrain: the limits hold for every place of the finished track, and what is fixed stays. */
+inline void FromGround(const FCheck& C)
+{
+	const auto Straight = [](double L, double Z0, double Z1)
+	{
+		auto D = Sample();
+		D.Horizontal.resize(1);
+		D.Horizontal[0].Type = EHorizontalElementType::Straight;
+		D.Horizontal[0].StartCurvature = D.Horizontal[0].EndCurvature = 0;
+		D.Horizontal[0].Length = L;
+		D.Profile = {{0, Z0, 0}, {L, Z1, 0}};
+		D.Cant = {{0, 0}, {L, 0}};
+		return D;
+	};
+	const auto Sampled = [](double L, auto&& Z, double Step = 5)
+	{
+		std::vector<FGroundPoint> G;
+		for (double S = 0; S < L; S += Step) G.push_back({S, Z(S)});
+		G.push_back({L, Z(L)});
+		return G;
+	};
+	// Gradient from differences of the heights of the builder, curvature from second differences.
+	const auto Limits = [&C](const std::string& Name, const FTrackAlignmentDesc& D, double From, double To, double Grade, double Radius)
+	{
+		const auto B = Built(D);
+		C.True(Name + ": built" + Why(D), !!B.Track);
+		if (!B.Track) return;
+		double Steepest = 0, Tightest = 0;
+		const double H = 2;
+		for (double S = From + H; S <= To - H; S += H)
+		{
+			const auto Z = [&](double X) { return B.Track->EvaluateElevation(FStation(X)).Value; };
+			const double A = Z(S - H), M = Z(S), E = Z(S + H);
+			Steepest = (std::max)({Steepest, std::abs(M - A) / H, std::abs(E - M) / H});
+			Tightest = (std::max)(Tightest, std::abs(E - 2 * M + A) / (H * H));
+		}
+		C.True(Name + ": gradient " + std::to_string(Steepest), Steepest <= Grade + 1e-9);
+		C.True(Name + ": vertical radius " + std::to_string(1 / Tightest), Tightest <= 1.001 / Radius);
+		double Worst = 0;
+		for (const auto& I : Describe(D.Profile))
+			if (I.Begin >= From - 1e-6 && I.End <= To + 1e-6) Worst = (std::max)({Worst, std::abs(I.GradeBefore), std::abs(I.GradeAfter)});
+		C.True(Name + ": no gradient above the limit entered", Worst <= Grade);
+	};
+
+	{ // Terrain that is itself a track: found again.
+		auto D = Straight(3000, 100, 112);
+		std::vector<FProfilePointDesc> Known{{0, 100, 0}, {700, 114, 60}, {1500, 106, 60}, {2400, 124, 80}, {3000, 112, 0}};
+		const auto G = Sampled(3000, [&](double S) { return HeightReference(Known, S); });
+		const auto R = ProfileFromGround(D, G, {0, 1, .025, 800});
+		C.True("From ground, known profile", R.IsValid());
+		if (R.IsValid())
+		{
+			double Worst = 0;
+			for (double S = 0; S <= 3000; S += 7) Worst = (std::max)(Worst, std::abs(HeightReference(R.Track.Profile, S) - HeightReference(Known, S)));
+			C.True("From ground, known profile: largest difference " + std::to_string(Worst), Worst < .35);
+			C.True("From ground, known profile: few points", R.Track.Profile.size() <= 7);
+			C.Near("From ground, start height", R.Track.Profile.front().Elevation, 100, 0);
+			C.Near("From ground, end height", R.Track.Profile.back().Elevation, 112, 0);
+			Limits("From ground, known profile", R.Track, 0, 3000, .025, 800);
+		}
+	}
+	std::mt19937 Random(20);
+	std::uniform_real_distribution<double> U(0, 1);
+	int Found = 0;
+	for (int I = 0; I < 60; ++I)
+	{
+		const double L = 300 + 2500 * U(Random), W1 = 150 + 900 * U(Random), W2 = 60 + 200 * U(Random), A1 = W1 * .008 * U(Random), A2 = W2 * .006 * U(Random), Grade = .008 + .05 * U(Random), Radius = 200 + 4000 * U(Random), Above = 2 * U(Random) - 1;
+		const auto Hill = [=](double S) { return 200 + A1 * std::sin(S / W1 * 6.28) + A2 * std::cos(S / W2 * 6.28); };
+		auto D = Straight(L, Hill(0), Hill(L));
+		const auto G = Sampled(L, Hill, 1 + 4 * U(Random));
+		const std::string Name = "From ground, random " + std::to_string(I);
+		if (I % 3 == 1) // between two points inside: outside nothing changes
+		{
+			const double S1 = L * .2, S2 = L * .85;
+			D.Profile = {{0, Hill(S1) - .004 * S1, 0}, {S1, Hill(S1), 4}, {S2, Hill(S2), 4}, {L, Hill(S2) + .006 * (L - S2), 0}};
+			const auto R = ProfileFromGround(D, G, {1, 2, Grade, Radius, Above});
+			if (!R.IsValid()) continue;
+			++Found;
+			Limits(Name, R.Track, S1, S2, Grade, Radius);
+			const auto& P = R.Track.Profile;
+			C.Near(Name + ": first height", P[1].Elevation, D.Profile[1].Elevation, 1e-6);
+			C.Near(Name + ": last height", P[P.size() - 2].Elevation, D.Profile[2].Elevation, 1e-6);
+			C.Near(Name + ": before", ElevationAt(P, S1 / 4), ElevationAt(D.Profile, S1 / 4), P[1].Station - P[1].VerticalCurveLength / 2 > S1 / 4 ? 1e-9 : 1);
+			C.Near(Name + ": behind", P.back().Elevation, D.Profile.back().Elevation, 0);
+		}
+		else
+		{
+			const bool bKeep = I % 3 == 2;
+			if (bKeep) D.Profile = {{0, Hill(0), 0}, {L * .3, Hill(0) + .003 * L * .3, 2}, {L * .7, Hill(L) - .005 * L * .3, 2}, {L, Hill(L), 0}};
+			FGroundWish Wish{0, D.Profile.size() - 1, Grade, Radius, Above, bKeep, bKeep};
+			const auto R = ProfileFromGround(D, G, Wish);
+			if (!R.IsValid()) continue;
+			++Found;
+			Limits(Name, R.Track, 0, L, Grade, Radius);
+			if (!bKeep) continue;
+			const auto Old = Describe(D.Profile), New = Describe(R.Track.Profile);
+			C.Near(Name + ": gradient at the start", New.front().GradeAfter, Old.front().GradeAfter, 1e-10);
+			C.Near(Name + ": gradient at the end", New.back().GradeBefore, Old.back().GradeBefore, 1e-10);
+		}
+	}
+	C.True("From ground: most random parts have a profile: " + std::to_string(Found), Found >= 40);
+
+	auto D = Straight(1000, 100, 130);
+	auto Flat = Sampled(1000, [](double) { return 100.; });
+	auto Refused = [&](const std::string& Name, const FChanged& R, EChange Code) { C.True(Name, !R.IsValid() && R.Issues.back().Code == Code); return R.Issues.empty() ? 0. : R.Issues.back().Value; };
+	C.Near("From ground: needed gradient", Refused("From ground: too steep", ProfileFromGround(D, Flat, {0, 1, .025, 500}), EChange::GroundGrade), .03, 1e-12);
+	Refused("From ground: no limits", ProfileFromGround(D, Flat, {0, 1, 0, 500}), EChange::GroundLimits);
+	Refused("From ground: no radius", ProfileFromGround(D, Flat, {0, 1, .04, NAN}), EChange::GroundLimits);
+	Refused("From ground: no part", ProfileFromGround(D, Flat, {1, 1, .04, 500}), EChange::OutOfTrack);
+	Refused("From ground: data too short", ProfileFromGround(D, std::span(Flat).first(100), {0, 1, .04, 500}), EChange::GroundGap);
+	Flat[90].Height = NAN;
+	const auto Gap = ProfileFromGround(D, Flat, {0, 1, .04, 500});
+	Refused("From ground: gap", Gap, EChange::GroundGap);
+	C.Near("From ground: place of the gap", Gap.Issues.back().Station, 450, 5.1);
 }
 
 /** Random changes one after another. Every accepted result has to be a track that can be built and drawn. */

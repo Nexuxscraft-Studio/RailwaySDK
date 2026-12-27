@@ -219,6 +219,8 @@ std::vector<FStationPiece> Chain(std::span<const FStationPiece> First, std::span
 	return Result;
 }
 
+void FinishHeights(FChanged& Changed) { Finish(Changed); }
+
 std::vector<double> ElementBorders(const FTrackAlignmentDesc& Track)
 {
 	std::vector<double> Result{0};

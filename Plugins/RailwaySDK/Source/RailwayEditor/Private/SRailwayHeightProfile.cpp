@@ -602,6 +602,26 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 			+ Slot()[RailwayUi::Button(TEXT("Profile.AddCant"), LOCTEXT("AddCant", "Add Cant Point"), Run([P, Marked](FText& E) { return P->Insert(EPoints::Cant, Marked().Get(0), {}, E); }), false, LOCTEXT("AddCantTip", "At the marked place. (Double-click in the cant band)"), HasMark)]
 			+ Slot()[RailwayUi::Button(TEXT("Profile.Split"), LOCTEXT("ProfileSplit", "Split Track Here"), Run([](FText& E) { return RailwayTrackCommands::Split(FRailwayTrackDraft::Get().Marked(), E); }), false, LOCTEXT("ProfileSplitTip", "Make two connected tracks at the marked place."), HasMark)]
 		];
+	const auto Limit = [](FName Tag, const FText& Label, const FText& Tip, double URailwayTrackSettings::* Which, double Least)
+	{
+		return Entry(Tag, Label, Tip, [Which, Least] { const double V = URailwayTrackSettings::Get().*Which; return V > Least ? TOptional<double>(V) : TOptional<double>(); }, [Which, Least](double V, FText&)
+		{
+			if (!FMath::IsFinite(V) || !(V > Least)) return false;
+			URailwayTrackSettings::Get().*Which = V;
+			URailwayTrackSettings::Get().SaveConfig();
+			return true;
+		}, [] { return true; }, 2);
+	};
+	Controls->AddSlot().AutoHeight().Padding(2, 6)
+	[
+		SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10, 4))
+		+ Slot()[SNew(STextBlock).Font(FAppStyle::GetFontStyle("BoldFont")).Text(LOCTEXT("SuggestTitle", "Heights from Terrain"))]
+		+ Slot()[Limit(TEXT("Profile.SuggestGrade"), LOCTEXT("SuggestGrade", "Largest Gradient (per mille)"), LOCTEXT("SuggestGradeTip", "No suggested gradient is steeper. Use the limit of your railway; there is no default."), &URailwayTrackSettings::SuggestGradePerMille, 0)]
+		+ Slot()[Limit(TEXT("Profile.SuggestRadius"), LOCTEXT("SuggestRadius", "Vertical Radius (m)"), LOCTEXT("SuggestRadiusTip", "Of all suggested vertical curves. There is no default."), &URailwayTrackSettings::SuggestRadiusMeters, 0)]
+		+ Slot()[Limit(TEXT("Profile.SuggestAbove"), LOCTEXT("SuggestAbove", "Above Terrain (m)"), LOCTEXT("SuggestAboveTip", "Wanted height of the top of rail above the terrain. May be negative."), &URailwayTrackSettings::SuggestAboveMeters, -1e6)]
+		+ Slot()[RailwayUi::Button(TEXT("Profile.Suggest"), LOCTEXT("Suggest", "Suggest"), Run([P](FText& E) { return P->Suggest(E); }), false, LOCTEXT("SuggestTip", "Shows a preview between the first and the last selected height point, or for the whole track. Both ends keep their height. Nothing changes before Apply."),
+			TAttribute<bool>::CreateLambda([P] { return P->Alignment() && !P->Terrain().Samples().IsEmpty() && !P->Terrain().IsBusy(); }))]
+	];
 	return SNew(SSplitter)
 		+ SSplitter::Slot().Value(.26f)[SNew(SScrollBox) + SScrollBox::Slot()[Controls]]
 		+ SSplitter::Slot().Value(.74f)

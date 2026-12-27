@@ -87,6 +87,8 @@ public:
 	/** Between the first and the last selected point; points in between go. Without Grade both heights stay. */
 	bool SetGradeBetween(TOptional<double> Grade, FText& Error);
 	bool SetCurves(TOptional<double> Length, TOptional<double> Radius, FText& Error);
+	/** Proposes heights close to the terrain with the limits of the settings: between the first and the last selected point, or for the whole track. */
+	bool Suggest(FText& Error);
 
 	/** Unset if nothing is selected or the selected points have different values. */
 	TOptional<double> SelectedStation() const;

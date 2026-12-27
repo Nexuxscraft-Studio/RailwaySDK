@@ -224,6 +224,28 @@ bool FRailwayTracksRestartTest::RunTest(const FString&)
 		TArray<FName> Laid;
 		for (const auto& View : Editing().Tracks()) Laid.Add(View.Id);
 		TestTrue(TEXT("Construction of track that is already laid: ") + Error.ToString(), Editing().SetVisual(Laid, Ballast, Error));
+		if (HasAnyErrors()) return false;
+		// Everything of Build 006.8 leaves its mark: radius, height, vertical curve, cant, split, reversed, joined.
+		{
+			using namespace Railway::Edit;
+			auto& Change = FRailwayTrackDraft::Get();
+			const auto& Elements = Editing().Find(Laid[0])->Data.HorizontalElements;
+			const int32 Arc = Elements.IndexOfByPredicate([](const auto& E) { return E.Type == ERailwayHorizontalElementType::Arc; });
+			if (!TestTrue(TEXT("A curve"), Arc != INDEX_NONE)) return false;
+			FElementChange Tighter;
+			Tighter.Index = Arc;
+			Tighter.StartCurvature = 1.1 * Elements[Arc].StartCurvaturePerMeter;
+			TestTrue(TEXT("Radius: ") + Error.ToString(), Change.Change(Laid[0], [=](const auto& D) { return ChangeElement(D, Tighter, {}); }, Error) && Change.Apply(Error));
+			TestTrue(TEXT("Height: ") + Error.ToString(), Change.Change(Laid[0], [](const auto& D) { return SetHeightAt(D, 45, ElevationAt(D.Profile, 45) + .8, 20); }, Error) && Change.Change(Laid[0], [](const auto& D) { return InsertCantPoint(D, 30, .02); }, Error) && Change.Apply(Error));
+			TArray<FName> Parts;
+			TestTrue(TEXT("Split: ") + Error.ToString(), Editing().Split(Laid[0], 70, Error) && Editing().Split(Laid[1], 50, Error));
+			for (const auto& View : Editing().Tracks()) if (!Laid.Contains(View.Id)) Parts.Add(View.Id);
+			TestTrue(TEXT("Reverse: ") + Error.ToString(), Parts.Num() == 2 && Editing().Reverse({Parts[0]}, Error));
+			URailwayEditorSubsystem::Get()->Refresh();
+			URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Laid[1].ToString()}, {RailwaySelection::Track, Parts[1].ToString()}});
+			TestTrue(TEXT("Join: ") + Error.ToString(), RailwayTrackCommands::Join(Error));
+			TestEqual(TEXT("Three tracks"), Editing().Tracks().Num(), 3);
+		}
 		TestTrue(TEXT("Save"), SaveAll());
 		return TestTrue(TEXT("Note"), FFileHelper::SaveStringToFile(RailwayWizard::LevelPackage(Draft) + LINE_TERMINATOR + Creation->LoadRoute()->GetPathName() + LINE_TERMINATOR + Dump(), *File));
 	}
@@ -232,12 +254,20 @@ bool FRailwayTracksRestartTest::RunTest(const FString&)
 	TestNotNull(TEXT("Level"), UEditorLoadingAndSavingUtils::LoadMap(RailwayWizard::PackageFile(Level, true)));
 	TestTrue(TEXT("Open"), URailwayEditorSubsystem::Get()->OpenRoute(Cast<URailwayRouteDefinition>(FSoftObjectPath(Route).TryLoad()), Error));
 	TestEqual(TEXT("Same data after the restart"), Dump(), Data);
-	TestTrue(TEXT("Actors"), Actors() == 2 && Editing().ActorsAreComplete());
+	TestTrue(TEXT("Actors"), Actors() == Editing().Tracks().Num() && Actors() >= 2 && Editing().ActorsAreComplete());
 	for (const auto& View : Editing().Tracks()) TestTrue(TEXT("Construction after the restart"), View.Stored()->Visual == Ballast);
 	for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
 	{
 		It->Update();
 		TestTrue(TEXT("Shown again"), It->GetProblem().IsEmpty() && It->Render->GetAlignment());
+	}
+	// What was saved can be changed. Also for a route of Build 006.7, whose files the same phase reads.
+	for (const auto& View : TArray<FRailwayTrackView>(Editing().Tracks()))
+	{
+		auto& Change = FRailwayTrackDraft::Get();
+		const int32 Steps = UndoSteps();
+		TestTrue(TEXT("Change after the restart: ") + Error.ToString(), Change.Change(View.Id, [](const auto& D) { return Railway::Edit::InsertCantPoint(D, 20, .013); }, Error) && Change.Apply(Error) && Dump() != Data && UndoSteps() == Steps + 1);
+		TestTrue(TEXT("Undo after the restart"), Undo() && Dump() == Data);
 	}
 	AddInfo(TEXT("Compared after a restart of the editor: ") + FString::FromInt(Data.Len()) + TEXT(" characters"));
 	return true;
@@ -1369,6 +1399,17 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	Step([User] { User.Click(TEXT("Change.Apply")); }, .6f);
 	Step([this, Draft, Before] { TestTrue(TEXT("Apply button"), !Draft().IsActive() && Dump() != *Before); });
 	Shown(TEXT("after heights and cant"));
+
+	// Heights from the terrain, with limits typed by the user
+	const auto Enter = [] { FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0)); };
+	Step([Before] { *Before = Dump(); });
+	Step([User, Enter] { User.Type(TEXT("Profile.SuggestGrade"), TEXT("60")); Enter(); });
+	Step([User, Enter] { User.Type(TEXT("Profile.SuggestRadius"), TEXT("400")); Enter(); });
+	Step([this, Tour] { TestTrue(TEXT("Limits typed"), Tour->S().SuggestGradePerMille == 60 && Tour->S().SuggestRadiusMeters == 400); });
+	Step([User] { User.Click(TEXT("Profile.Suggest")); }, .5f);
+	Step([this, Draft, Before] { TestTrue(TEXT("The suggestion is only a preview"), Draft().IsActive() && !Draft().IsRefused() && Dump() == *Before); });
+	Shot(TEXT("30_FromTerrain"));
+	Step([this, Draft, Before] { TestTrue(TEXT("Dropped again"), Draft().Cancel() && Dump() == *Before); });
 
 	// Split with S under the mouse, join and reverse with the commands.
 	Step([Before] { *Before = Dump(); });

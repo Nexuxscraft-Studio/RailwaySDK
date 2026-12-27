@@ -20,6 +20,7 @@ enum class EChange : std::uint8_t
 	FixedStraight, FixedNeighbours, FixedParallel, FixedTransition, FixedNoSpace, FixedSide,
 	InsideCurve, NoRoom, CurveOverlap, GradeLimit, PointOrder, EndPoint, NoGradeChange,
 	JoinPlace, JoinHeading, JoinHeight, JoinGrade, JoinCant, JoinGauge, JoinWidth, JoinPivot, JoinShift,
+	GroundLimits, GroundGap, GroundGrade, GroundNoWay,
 	// Notes
 	CurvatureStep, CurveShortened, TransitionFollows
 };
@@ -161,6 +162,9 @@ RAILWAYEDITOR_API FJoin Join(const FTrackAlignmentDesc& First, const FTrackAlign
 
 /** The same track, travelled in the other direction. */
 RAILWAYEDITOR_API FChanged Reverse(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track);
+
+/** Last step after the heights were replaced: rounds stations as the builder needs them and names what cannot be built. */
+RAILWAYEDITOR_API void FinishHeights(FChanged& Changed);
 
 /** Stations between the elements, first 0, last the length. */
 RAILWAYEDITOR_API std::vector<double> ElementBorders(const FTrackAlignmentDesc& Track);

@@ -1,4 +1,5 @@
 #include "RailwayHeightProfile.h"
+#include "EditCore/ProfileFromGround.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "GeodataImport.h"
 #include "RailwayDefinitions.h"
@@ -372,6 +373,31 @@ bool FRailwayHeightProfile::SetCurves(TOptional<double> Length, TOptional<double
 	if (Length) L = *Length;
 	if (Radius) R = *Radius;
 	return Do([=, All = Indices()](const FTrackAlignmentDesc& D) { return Edit::SetVerticalCurves(D, All, L, R); }, Error);
+}
+
+bool FRailwayHeightProfile::Suggest(FText& Error)
+{
+	const auto& S = URailwayTrackSettings::Get();
+	if (!Geometry || Ground.Samples().IsEmpty() || Ground.IsBusy())
+	{
+		Error = !S.bProfileTerrain ? LOCTEXT("SuggestOff", "Switch on Terrain first.") : Geometry && Ground.IsBusy() ? LOCTEXT("SuggestBusy", "The elevation data are still being read.") : LOCTEXT("SuggestNoData", "There are no checked elevation data below this track.");
+		return false;
+	}
+	std::vector<Edit::FGroundPoint> Heights;
+	Heights.reserve(size_t(Ground.Samples().Num()));
+	for (const auto& Sample : Ground.Samples()) Heights.push_back({Sample.Station, Sample.Centre});
+	Edit::FGroundWish Wish{0, Data.Profile.size() - 1, S.SuggestGradePerMille / 1000, S.SuggestRadiusMeters, S.SuggestAboveMeters};
+	if (const auto All = Indices(); Points == EPoints::Heights && All.size() >= 2)
+	{
+		Wish.First = All.front();
+		Wish.Last = All.back();
+	}
+	// A connected track must still fit in height and gradient.
+	auto& Editing = *URailwayTrackEditing::Get();
+	Wish.bKeepStartGrade = Editing.ConnectionAt({Id, ERailwayTrackEnd::Start}) != nullptr;
+	Wish.bKeepEndGrade = Editing.ConnectionAt({Id, ERailwayTrackEnd::End}) != nullptr;
+	Chosen.Reset(); // the points get other numbers
+	return Do([Wish, Heights = MoveTemp(Heights)](const FTrackAlignmentDesc& D) { return Edit::ProfileFromGround(D, Heights, Wish); }, Error);
 }
 
 TOptional<double> FRailwayHeightProfile::SelectedStation() const

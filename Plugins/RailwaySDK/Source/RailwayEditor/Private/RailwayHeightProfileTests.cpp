@@ -557,6 +557,38 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 	}
 	TestTrue(FString::Printf(TEXT("%d heights as in the tiles, largest difference %.6f m, hills of %.2f m"), Compared, Worst, High - Low), Compared >= 1500 && Worst < 1e-6 && High - Low > 4);
 
+	// Heights from the terrain: only a preview, inside the limits that were entered, and applied in one step.
+	{
+		FText Error;
+		auto& S = Settings.S;
+		S.SuggestGradePerMille = S.SuggestRadiusMeters = 0;
+		TestFalse(TEXT("No suggestion without limits"), P.Suggest(Error));
+		TestFalse(TEXT("The reason is given"), Error.IsEmpty());
+		Preview().Cancel();
+		P.Update();
+		S.SuggestGradePerMille = 60;
+		S.SuggestRadiusMeters = 300;
+		S.SuggestAboveMeters = .4;
+		for (const int32 End : {0, 1}) // the ends stay, so they have to be near the terrain
+		{
+			P.Select(FRailwayHeightProfile::EPoints::Heights, {End ? int32(P.Desc().Profile.size()) - 1 : 0});
+			TestTrue(TEXT("Height of an end"), P.SetValue(P.ToShown(P.Terrain().At(End ? P.Length() : 0).Get(0) + .4), Error));
+		}
+		P.Select(FRailwayHeightProfile::EPoints::Heights, {});
+		const int32 Steps = UndoSteps();
+		TestTrue(TEXT("Suggestion: ") + Error.ToString(), P.Suggest(Error));
+		TestTrue(TEXT("Only a preview"), Preview().IsActive() && Dump() == Files && UndoSteps() == Steps);
+		double Steepest = 0, Sum = 0;
+		for (const auto& I : P.Infos()) Steepest = FMath::Max3(Steepest, FMath::Abs(I.GradeBefore), FMath::Abs(I.GradeAfter));
+		for (const auto& T : P.Terrain().Samples()) Sum += FMath::Square(P.ElevationAt(T.Station) - T.Centre - .4);
+		TestTrue(FString::Printf(TEXT("Steepest suggested gradient %.4f per mille"), Steepest * 1000), Steepest <= .06);
+		TestTrue(FString::Printf(TEXT("Mean deviation from the terrain %.3f m"), FMath::Sqrt(Sum / P.Terrain().Samples().Num())), Sum / P.Terrain().Samples().Num() < FMath::Square(.6));
+		TestTrue(TEXT("Apply: ") + Error.ToString(), Preview().Apply(Error) && UndoSteps() == Steps + 1);
+		TestTrue(TEXT("Undo"), Undo() && Dump() == Files);
+		S.SuggestGradePerMille = S.SuggestRadiusMeters = 0;
+		P.Update();
+	}
+
 	// Across the edge of the data: a gap, and no height is made up. The track itself is there.
 	{
 		FHand Hand{*this};
@@ -578,6 +610,15 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("%d of %d places without data, %.1f m"), Gaps, P.Terrain().Samples().Num(), P.Terrain().Missing()));
 	TestTrue(TEXT("The gap is where the data end"), FMath::Abs(P.Terrain().Missing() - 50) < 8 && !P.Terrain().At(225) && P.Terrain().At(100));
 	TestTrue(TEXT("The track goes on"), FMath::IsFinite(P.ElevationAt(P.Length())));
+	{
+		FText Error;
+		Settings.S.SuggestGradePerMille = 60;
+		Settings.S.SuggestRadiusMeters = 300;
+		TestFalse(TEXT("No suggestion across a gap"), P.Suggest(Error));
+		TestTrue(TEXT("The place of the gap is named: ") + Error.ToString(), Error.ToString().Contains(TEXT("no elevation data at")));
+		Preview().Cancel();
+		Settings.S.SuggestGradePerMille = Settings.S.SuggestRadiusMeters = 0;
+	}
 	Same(*this, TEXT("Reading the terrain writes no content"), Clean, Content());
 	Preview().Cancel();
 	Made.Clean(*this, Before);

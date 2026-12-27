@@ -275,6 +275,16 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Side Distance (m)", ClampMin = "0.5", ClampMax = "100"))
 	double ProfileSideMeters = 5;
 
+	/** Limits for heights suggested from the terrain. 0: not entered yet. There is no built-in value, because it depends on the railway. */
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Suggestion: Largest Gradient (per mille)", ClampMin = "0", ClampMax = "499"))
+	double SuggestGradePerMille = 0;
+
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Suggestion: Vertical Radius (m)", ClampMin = "0"))
+	double SuggestRadiusMeters = 0;
+
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Suggestion: Height above Terrain (m)"))
+	double SuggestAboveMeters = 0.5;
+
 	/** Route for which ElevationMeters was set. Another route starts with its own height. */
 	UPROPERTY(config)
 	FName ElevationRoute;
