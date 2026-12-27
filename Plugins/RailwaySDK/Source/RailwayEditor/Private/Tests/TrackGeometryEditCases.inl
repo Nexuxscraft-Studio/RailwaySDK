@@ -351,6 +351,8 @@ inline void Elements(const FCheck& C)
 				SamePose(Label + " end", Pose(R.Track, 9), Pose(D, 9));
 				const std::size_t Fixed = Element < 4 ? 5 : 4;
 				SamePose(Label + " the other curve", Element < 4 ? Pose(R.Track, 5) : Pose(R.Track, 4), Pose(D, Fixed));
+				const FBuilt Y = Built(R.Track);
+				C.True(Label + ": ends fit a neighbour", Compare(EndOf(*T.Track), Reverse(EndOf(*Y.Track))).IsContinuous() && Compare(Reverse(EndOf(*T.Track, true)), EndOf(*Y.Track, true)).IsContinuous());
 				C.True(Label + ": no step", Built(R.Track).Track->GetCurvatureJumps().empty());
 				if (Change.Length) C.Near(Label + ": wanted value", R.Track.Horizontal[Element].Length, *Change.Length, 0);
 			}

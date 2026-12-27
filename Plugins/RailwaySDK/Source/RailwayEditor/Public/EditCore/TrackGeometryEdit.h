@@ -54,7 +54,7 @@ enum class EHold : std::uint8_t
 {
 	Start, // everything behind the element moves as one piece
 	End, // everything before it moves as one piece
-	Both // both ends stay; the straights beside the curve and the curve itself take up the change
+	Both // both ends stay with height and gradient; the straights beside the curve and the curve itself take up the change
 };
 enum class EHeights : std::uint8_t
 {

@@ -366,7 +366,25 @@ FChanged ChangeElement(const FTrackAlignmentDesc& Track, const FElementChange& C
 		if (!(R.Track.Cant[I].Station > R.Track.Cant[I - 1].Station)) return Bad(EChange::PointOrder);
 	for (std::size_t I = 1; I < R.Track.Profile.size(); ++I)
 		if (!(R.Track.Profile[I].Station > R.Track.Profile[I - 1].Station)) return Bad(EChange::PointOrder);
-	if (Rules.Heights == EHeights::KeepGrades)
+	if (const std::size_t N = Heights.size(); Rules.Hold == EHold::Both && N > 2)
+	{
+		// Height and gradient of both ends stay. The outermost points move along the gradients of the ends.
+		auto& P = R.Track.Profile;
+		const double G0 = GradeOf(Heights[0], Heights[1]), G1 = GradeOf(Heights[N - 2], Heights[N - 1]), L = P[N - 1].Station;
+		if (N == 3 && std::abs(G0 - G1) > K_Level && L != Heights[N - 1].Station)
+		{
+			const double S = (P[2].Elevation - G1 * L - P[0].Elevation) / (G0 - G1);
+			if (!(S > 0 && S < L)) return Bad(EChange::PointOrder);
+			P[1].Station = S;
+			P[1].Elevation = P[0].Elevation + G0 * S;
+		}
+		else if (N > 3)
+		{
+			P[1].Elevation = P[0].Elevation + G0 * P[1].Station;
+			P[N - 2].Elevation = P[N - 1].Elevation - G1 * (L - P[N - 2].Station);
+		}
+	}
+	else if (Rules.Heights == EHeights::KeepGrades && Rules.Hold != EHold::Both)
 		for (std::size_t I = 1; I < Heights.size(); ++I)
 			R.Track.Profile[I].Elevation = R.Track.Profile[I - 1].Elevation + GradeOf(Heights[I - 1], Heights[I]) * (R.Track.Profile[I].Station - R.Track.Profile[I - 1].Station);
 	if (Rules.Hold == EHold::End)
