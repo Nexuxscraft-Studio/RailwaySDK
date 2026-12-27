@@ -59,7 +59,7 @@ bool RailwayTrackHandles::Drag(const FRailwayTrackHandle& H, const FVector& Targ
 	{
 		auto& Editing = *URailwayTrackEditing::Get();
 		const double Offset = Editing.ToAbsolute(H.Place).Get(H.Place.Z) - H.Place.Z;
-		const double Z = FMath::GridSnap(Target.Z + Offset, 0.01) - Offset;
+		const double Z = RoundLikeTyped(Target.Z + Offset, 100) - Offset;
 		Change = [=, Curve = URailwayTrackSettings::Get().NewVerticalCurveMeters](const FTrackAlignmentDesc& D)
 		{
 			return SetHeightAt(D, ElementBorders(D)[H.Kind == EHandle::StartHeight ? H.First : H.Last + 1], Z, Curve, Rules.Heights);

@@ -10,6 +10,9 @@ struct FRailwayTrackPlace
 	bool operator==(const FRailwayTrackPlace&) const = default;
 };
 
+/** Rounded to 1 / Steps, exactly the number that a user would type. */
+inline double RoundLikeTyped(double Value, double Steps) { return FMath::RoundToDouble(Value * Steps) / Steps; }
+
 /**
  * Changes of laid track that are shown but not saved. Route Properties, the handles in the viewport and the height profile all work on
  * this one draft, so that the same value typed or dragged gives the same data. Only Apply writes, exactly what is shown, in one undo step.

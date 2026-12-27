@@ -493,7 +493,7 @@ std::optional<FElementChange> Drag(const FTrackAlignmentDesc& Track, std::size_t
 	if (Step > 0)
 	{
 		const double Shown = Grip == EGrip::Middle ? 1 / std::abs(Value) : Value;
-		const double Round = (std::max)(std::round(Shown / Step), 1.) * Step;
+		const double Steps = (std::max)(std::round(Shown / Step), 1.), Round = Step < 1 ? Steps / std::round(1 / Step) : Steps * Step; // as typed: 123.46
 		const double Rounded = Grip == EGrip::Middle ? std::copysign(1 / Round, Value) : Round;
 		if (Place(Rounded)) Value = Rounded;
 	}
@@ -545,7 +545,7 @@ std::vector<FProfilePointInfo> Describe(std::span<const FProfilePointDesc> P)
 		if (Half <= 0 || std::abs(Change) <= K_Level) continue;
 		R.Radius = 2 * Half / std::abs(Change);
 		const double X = -R.GradeBefore * 2 * Half / Change;
-		if (X < 0 || X > 2 * Half) continue;
+		if (!(X > 1e-9 && X < 2 * Half - 1e-9)) continue; // level track beside the curve has no single highest place
 		R.Extreme = R.Begin + X;
 		R.ExtremeElevation = P[I].Elevation - R.GradeBefore * Half + R.GradeBefore * X / 2;
 	}
@@ -666,12 +666,15 @@ FChanged SetGrade(const FTrackAlignmentDesc& Track, std::size_t First, std::size
 
 namespace
 {
-/** Number of the point at a station; adds one that does not change the shape. */
+/** The point that rules the height at a station: an end, the one whose vertical curve is there, or a new one that does not change the shape. */
 std::size_t PointAt(FChanged& R, double Station, double Curve)
 {
+	constexpr double Beside = 0.05; // m; less room than this is none for another vertical curve
 	const auto& P = R.Track.Profile;
-	for (std::size_t I = 0; I < P.size(); ++I)
+	for (const std::size_t I : {std::size_t(0), P.size() - 1})
 		if (std::abs(P[I].Station - Station) <= K_StationGap) return I;
+	for (std::size_t I = 1; I + 1 < P.size(); ++I)
+		if (std::abs(P[I].Station - Station) <= P[I].VerticalCurveLength / 2 + Beside) return I;
 	std::size_t I = 0;
 	R = InsertProfilePoint(R.Track, Station, {}, Curve, &I);
 	return I;
@@ -681,17 +684,28 @@ std::size_t PointAt(FChanged& R, double Station, double Curve)
 FChanged SetHeightAt(const FTrackAlignmentDesc& Track, double Station, double Elevation, double Curve, EHeights Heights)
 {
 	FChanged R = Start(Track);
+	if (!std::isfinite(Station + Elevation)) { Fail(R, EChange::NotFinite, Station); return R; }
 	const std::size_t I = PointAt(R, Station, Curve);
-	return R.IsValid() ? MoveProfilePoint(R.Track, I, {}, Elevation, Heights) : R;
+	if (!R.IsValid()) return R;
+	// The height at the station depends linearly on the height of the point, also inside its vertical curve.
+	auto Raised = R.Track.Profile;
+	for (std::size_t J = I; J < Raised.size() && (J == I || Heights == EHeights::KeepGrades); ++J) Raised[J].Elevation += 1;
+	const double Now = ElevationAt(R.Track.Profile, Station), Effect = ElevationAt(Raised, Station) - Now;
+	const double Point = I == 0 || I + 1 == Raised.size() ? Elevation : R.Track.Profile[I].Elevation + (Elevation - Now) / Effect;
+	return MoveProfilePoint(R.Track, I, {}, Point, Heights);
 }
 
 FChanged SetGradeBetween(const FTrackAlignmentDesc& Track, double From, double To, double Grade, double Curve, EHeights Heights)
 {
 	FChanged R = Start(Track);
-	const std::size_t A = PointAt(R, From, Curve);
+	if (!std::isfinite(From + To + Grade)) { Fail(R, EChange::NotFinite); return R; }
+	PointAt(R, From, Curve);
 	if (!R.IsValid()) return R;
 	const std::size_t B = PointAt(R, To, Curve);
-	return R.IsValid() ? SetGrade(R.Track, A, B, Grade, Heights) : R;
+	if (!R.IsValid()) return R;
+	const std::size_t A = PointAt(R, From, Curve); // a point there now
+	if (A == B) { Fail(R, EChange::InsideCurve, To); return R; }
+	return SetGrade(R.Track, A, B, Grade, Heights);
 }
 
 // ---- Cant

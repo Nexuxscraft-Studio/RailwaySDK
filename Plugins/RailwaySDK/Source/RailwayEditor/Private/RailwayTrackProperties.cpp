@@ -326,11 +326,10 @@ bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
 		Height = Round(Editing.ToAbsolute(FVector(F.ReferencePoint.X, F.ReferencePoint.Y, F.ReferencePoint.Z)).Get(F.ReferencePoint.Z), 1e-4);
 		OutGradient = Round(F.Grade * 1000, 1e-4);
 		OutCant = Round(F.Cant.Height * 1000, 1e-3);
-		return F.ReferencePoint.Z;
 	};
-	const double Z0 = At(Range.X, ETrackSide::After, StartElevation, StartGradient, StartCantMillimeters);
-	const double Z1 = At(Range.Y, ETrackSide::Before, EndElevation, EndGradient, EndCantMillimeters);
-	Gradient = Round((Z1 - Z0) / (Range.Y - Range.X) * 1000, 1e-4);
+	At(Range.X, ETrackSide::After, StartElevation, StartGradient, StartCantMillimeters);
+	At(Range.Y, ETrackSide::Before, EndElevation, EndGradient, EndCantMillimeters);
+	Gradient = Round(Geometry->EvaluateTrackFrame(FStation((Range.X + Range.Y) / 2)).Value.Grade * 1000, 1e-4);
 	double Largest = 0;
 	for (int32 I = First; I <= Last; ++I)
 		Largest = FMath::Max3(Largest, FMath::Abs(Data.HorizontalElements[I].StartCurvaturePerMeter), FMath::Abs(Data.HorizontalElements[I].EndCurvaturePerMeter));

@@ -123,9 +123,9 @@ RAILWAYEDITOR_API FChanged DeleteProfilePoints(const FTrackAlignmentDesc& Track,
 RAILWAYEDITOR_API FChanged SetVerticalCurves(const FTrackAlignmentDesc& Track, std::span<const std::size_t> Points, std::optional<double> Length, std::optional<double> Radius);
 /** Gradient from point First to Last; points in between go. Without Grade the heights of both stay. Otherwise Last gets the height, and with KeepGrades all later points move with it. */
 RAILWAYEDITOR_API FChanged SetGrade(const FTrackAlignmentDesc& Track, std::size_t First, std::size_t Last, std::optional<double> Grade, EHeights Heights = EHeights::KeepHeights);
-/** Height at any station. A point is added if there is none. */
+/** The track gets this height at any station. The point whose vertical curve is there is moved, otherwise a new point is added. */
 RAILWAYEDITOR_API FChanged SetHeightAt(const FTrackAlignmentDesc& Track, double Station, double Elevation, double Curve, EHeights Heights = EHeights::KeepHeights);
-/** One gradient between two stations. Points are added there if there are none. */
+/** One gradient between two stations. Its ends are points whose vertical curves are there, or new points; the curves lie on both sides of them. */
 RAILWAYEDITOR_API FChanged SetGradeBetween(const FTrackAlignmentDesc& Track, double From, double To, double Grade, double Curve, EHeights Heights = EHeights::KeepHeights);
 
 // Cant: positive raises the left rail, linear between the points.

@@ -266,22 +266,22 @@ bool FRailwayHeightProfile::DragTo(const FVector2D& Pixel, bool bOnlyHeight, FTe
 	const auto Heights = FRailwayTrackDraft::Rules().Heights;
 	const auto All = Indices();
 	// Round values, but never finer than what the mouse can point at.
-	const double Fine = PerMeter > 20 ? 0.01 : PerMeter > 2 ? 0.1 : 1;
+	const double Steps = PerMeter > 20 ? 100 : PerMeter > 2 ? 10 : 1;
 	std::optional<double> S;
 	if (Held->Kind == EPoints::Heights)
 	{
-		const double Z = ToLocal(FMath::GridSnap(ToShown(HeightAt(Pixel.Y) + Grabbed.Y), 0.01));
+		const double Z = ToLocal(RoundLikeTyped(ToShown(HeightAt(Pixel.Y) + Grabbed.Y), 100));
 		if (All.size() > 1) return Do([=, By = Z - StartValue](const FTrackAlignmentDesc& D) { return Edit::RaiseProfilePoints(D, All, By); }, Error);
 		const bool bEnd = I == 0 || I + 1 == Data.Profile.size();
-		if (!bOnlyHeight && !bEnd) S = FMath::GridSnap(StationAt(Pixel.X) + Grabbed.X, Fine);
+		if (!bOnlyHeight && !bEnd) S = RoundLikeTyped(StationAt(Pixel.X) + Grabbed.X, Steps);
 		return Do([=](const FTrackAlignmentDesc& D) { return Edit::MoveProfilePoint(D, I, S, Z, Heights); }, Error);
 	}
-	const double Cant = FMath::GridSnap(CantFromY(Pixel.Y) + Grabbed.Y, 0.001);
+	const double Cant = RoundLikeTyped(CantFromY(Pixel.Y) + Grabbed.Y, 1000);
 	if (All.size() > 1) return Do([=](const FTrackAlignmentDesc& D) { return Edit::SetCant(D, All, Cant); }, Error);
 	if (!bOnlyHeight && I > 0 && I + 1 < Data.Cant.size())
 	{
 		// A cant ramp usually belongs to a transition: its points hold on to the borders of the segments.
-		S = FMath::GridSnap(StationAt(Pixel.X) + Grabbed.X, Fine);
+		S = RoundLikeTyped(StationAt(Pixel.X) + Grabbed.X, Steps);
 		for (const double Edge : Edges) if (FMath::Abs(X(Edge) - X(*S)) < 6) S = Edge;
 	}
 	return Do([=](const FTrackAlignmentDesc& D) { return Edit::MoveCantPoint(D, I, S, Cant); }, Error);

@@ -1,4 +1,5 @@
 #include "RailwayTrackDraft.h"
+#include "Algo/BinarySearch.h"
 #include "Editor.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayTrackProperties.h"
@@ -231,16 +232,19 @@ void FRailwayTrackDraft::Judge()
 		FTrackBuildReport Was, Now;
 		if (Unreal::ToDesc(T.Base, Old, Errors)) FTrackAlignmentBuilder::Build(Old, DraftPolicy(), Was);
 		FTrackAlignmentBuilder::Build(T.Desc, DraftPolicy(), Now);
+		TMap<int32, TArray<double>> Known; // stations by kind, sorted
+		for (const auto& W : Was.Issues)
+			if (const auto Place = Railway::Edit::MapStation(T.Map, W.Station)) Known.FindOrAdd(int32(W.Code)).Add(*Place);
+		for (auto& Of : Known) Of.Value.Sort();
 		int32 Count = 0;
 		for (const auto& Issue : Now.Issues)
 		{
+			if (Issue.Severity != ETrackIssueSeverity::Warning) continue;
+			if (const auto* Places = Known.Find(int32(Issue.Code)))
+				if (const int32 K = Algo::LowerBound(*Places, Issue.Station - 0.01); K < Places->Num() && (*Places)[K] < Issue.Station + 0.01) continue;
 			const FText Text = RailwayTrackText::Explain(Issue);
-			const bool bKnown = std::any_of(Was.Issues.begin(), Was.Issues.end(), [&](const auto& W)
-			{
-				const auto Place = Railway::Edit::MapStation(T.Map, W.Station);
-				return W.Code == Issue.Code && Place && FMath::Abs(*Place - Issue.Station) < 0.01;
-			});
-			if (Issue.Severity != ETrackIssueSeverity::Warning || Text.IsEmpty() || bKnown || ++Count > 5) continue;
+			if (Text.IsEmpty()) continue;
+			if (++Count > 5) break;
 			Said.Add({ERailwayIssueSeverity::Warning, Text});
 		}
 	}

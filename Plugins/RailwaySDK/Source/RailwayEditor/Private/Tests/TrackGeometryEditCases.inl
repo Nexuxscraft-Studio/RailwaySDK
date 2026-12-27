@@ -517,6 +517,15 @@ inline void ProfilePoints(const FCheck& C)
 	R = SetHeightAt(D, 340, 231, 10);
 	C.True("Height at a station", R.IsValid() && R.Track.Profile.size() == 6);
 	C.True("Height at an existing point", SetHeightAt(D, 260, 229.2, 10).Track.Profile.size() == 5);
+	// The track has the wanted height, also inside of vertical curves and beside them, whatever happens to the later points.
+	for (const auto Rule : {EHeights::KeepHeights, EHeights::KeepGrades})
+		for (double S = 0; S <= D.Profile.back().Station; S += D.Profile.back().Station / 97)
+		{
+			const double Z = HeightReference(D.Profile, S) + .07;
+			const auto H = SetHeightAt(D, S, Z, 10, Rule);
+			C.True("Height anywhere", H.IsValid());
+			if (H.IsValid()) C.Near("Height anywhere: value", HeightReference(H.Track.Profile, S), Z, 1e-6);
+		}
 	R = SetGradeBetween(D, 310, 370, .02, 5);
 	Proven(C, "Gradient between stations", R.Track);
 	C.Near("Gradient between stations: value", (HeightReference(R.Track.Profile, 360) - HeightReference(R.Track.Profile, 320)) / 40, .02, 1e-12);

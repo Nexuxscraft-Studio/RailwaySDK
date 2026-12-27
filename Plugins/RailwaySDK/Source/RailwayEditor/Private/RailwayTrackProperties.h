@@ -106,8 +106,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "End Elevation (m)", EditCondition = "bValid"))
 	double EndElevation = 0;
 
-	/** From start to end. A new value makes one constant gradient between both, starting from the height at the start. */
-	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Average Gradient (per mille)", EditCondition = "bValid"))
+	/** In the middle of the selection. A new value makes one constant gradient from start to end, with vertical curves at both ends. */
+	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Gradient (per mille)", EditCondition = "bValid"))
 	double Gradient = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "Start Gradient (per mille)"))
