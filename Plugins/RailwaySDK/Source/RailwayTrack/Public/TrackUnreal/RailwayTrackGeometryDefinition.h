@@ -54,7 +54,7 @@ struct RAILWAYTRACK_API FRailwayStoredTrack
 	UPROPERTY(VisibleAnywhere, Category = "Track")
 	FGuid ParallelGroup;
 
-	/** Lateral place in its group in metres, positive to the right; 0: the track that was laid by hand. */
+	/** Lateral place in its group in metres, positive to the right in the direction in which the group was laid, also after a track was reversed; 0: the track that was laid by hand. */
 	UPROPERTY(VisibleAnywhere, Category = "Track")
 	double ParallelOffsetMeters = 0;
 

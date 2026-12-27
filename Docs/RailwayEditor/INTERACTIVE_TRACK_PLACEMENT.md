@@ -88,7 +88,7 @@ No editing while playing, without the level of the route, with a write-protected
 
 ## 8. Limits
 
-- Turnouts, crossings and branches: Build 009. A used end cannot be connected again.
+- Turnouts, crossings and branches: Build 007. A used end cannot be connected again.
 - Finished elements cannot be edited, only deleted and laid again: 006.8.
 - A track that must reach an end with any direction needs at most one curve or an S-curve with equal radii. Other positions are refused with the reason.
 - The first geometry asset of a route is not removed by Undo. It stays empty and unsaved.

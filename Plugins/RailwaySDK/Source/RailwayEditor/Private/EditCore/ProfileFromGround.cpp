@@ -12,6 +12,8 @@ constexpr double K_Node = 20; // m, between possible points of heights
 constexpr double K_Reach = 1000; // m, longest gradient of the search; the fit joins longer ones
 constexpr double K_PointCost = 5; // m2 * m: a further point must save this much squared deviation, e.g. 0.22 m along 100 m
 constexpr double K_HalfCurve = 0.5; // m, half of the shortest vertical curve
+constexpr double K_Spare = 0.002; // m, the last step may shorten a curve by some millimetres, and the radius must hold then as well
+constexpr double K_GroundStep = 20; // m, heights further apart are a gap
 constexpr double K_Offsets[] = {0, -.1, .1, -.25, .25, -.5, .5, -1, 1, -2, 2, -4, 4};
 constexpr int K_Heights = int(std::size(K_Offsets)) + 2; // two more: on the fixed gradients of both ends
 constexpr int K_Classes = 8; // of the incoming gradient, per point
@@ -71,7 +73,7 @@ struct FTask
 	FEnd Before, After;
 	double Grade = 0, Radius = 0;
 
-	double Half(double G1, double G2) const { return G1 == G2 ? 0 : (std::max)(K_HalfCurve, std::abs(G2 - G1) * Radius / 2); }
+	double Half(double G1, double G2) const { return G1 == G2 ? 0 : (std::max)(K_HalfCurve, std::abs(G2 - G1) * Radius / 2 + K_Spare); }
 	/** Limits of all gradients and curves of a chain. */
 	bool Fits(const std::vector<FPoint>& P, std::size_t A, std::size_t B) const
 	{
@@ -98,7 +100,7 @@ std::vector<FPoint> Search(const FTask& T)
 	const double L = T.End.S - T.Start.S;
 	const int N = (std::max)(1, int(std::lround(L / K_Node)));
 	const double Step = L / N;
-	const int Reach = (std::max)(2, int(std::ceil((std::max)(K_Reach, 4 * T.Radius * T.Grade) / Step)));
+	const int Reach = (std::max)(2, int(std::ceil((std::min)((std::max)(K_Reach, 4 * T.Radius * T.Grade), L) / Step)));
 
 	// The middle between the highest and the lowest profile that keeps the gradient and touches the wanted heights keeps it as well.
 	std::vector<double> Low(N + 1), High(N + 1);
@@ -242,9 +244,22 @@ FChanged ProfileFromGround(const FTrackAlignmentDesc& Track, std::span<const FGr
 	else if (Wish.bKeepEndGrade) T.After = {GradeOf(Wish.Last - 1), 0, true};
 
 	const double L = T.End.S - T.Start.S;
-	if (const double Need = std::abs(T.End.Z - T.Start.Z) / L; Need > T.Grade) return Refuse(EChange::GroundGrade, T.Start.S, Need, Wish.MaxGrade);
+	const double Need = std::abs(T.End.Z - T.Start.Z) / L, Limit = Wish.MaxGrade + 1e-9; // a gradient that is there already may be exactly the limit
+	if (Need > Limit) return Refuse(EChange::GroundGrade, T.Start.S, Need, Wish.MaxGrade);
+	T.Grade = (std::max)(T.Grade, Need);
 	for (const auto& [End, S] : {std::pair{T.Before, T.Start.S}, {T.After, T.End.S}})
-		if (End.bKeep && std::abs(*End.Grade) > T.Grade) return Refuse(EChange::GroundGrade, S, std::abs(*End.Grade), Wish.MaxGrade);
+		if (End.bKeep)
+		{
+			if (std::abs(*End.Grade) > Limit) return Refuse(EChange::GroundGrade, S, std::abs(*End.Grade), Wish.MaxGrade);
+			T.Grade = (std::max)(T.Grade, std::abs(*End.Grade));
+		}
+	// Every height counts, also a short gap between two compared places.
+	for (std::size_t I = 0; I < Ground.size(); ++I)
+	{
+		if (Ground[I].Station < T.Start.S - 1e-6 || Ground[I].Station > T.End.S + 1e-6) continue;
+		if (!std::isfinite(Ground[I].Height)) return Refuse(EChange::GroundGap, Ground[I].Station);
+		if (I > 0 && !(Ground[I].Station - Ground[I - 1].Station <= K_GroundStep)) return Refuse(EChange::GroundGap, (std::max)(Ground[I - 1].Station, T.Start.S));
+	}
 
 	const int Count = (std::max)(2, int(std::ceil(L / K_Sample)) + 1);
 	T.Cost.From = T.Start.S;
@@ -278,6 +293,9 @@ FChanged ProfileFromGround(const FTrackAlignmentDesc& Track, std::span<const FGr
 	New.insert(New.end(), P.begin() + Wish.Last + 1, P.end());
 	P = std::move(New);
 	FinishHeights(R);
+	if (R.IsValid())
+		for (const auto& I : Describe(R.Track.Profile))
+			if (I.Radius > 0 && I.Radius < Wish.Radius * (1 - 1e-9) && I.Begin > T.Start.S - 1e-6 && I.End < T.End.S + 1e-6) return Refuse(EChange::GroundNoWay, I.Begin, Wish.Radius, Wish.MaxGrade);
 	return R;
 }
 }

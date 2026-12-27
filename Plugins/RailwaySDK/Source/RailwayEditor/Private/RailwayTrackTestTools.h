@@ -83,6 +83,11 @@ inline FString Dump()
 	for (const auto& Asset : Editing().Assets())
 		for (const FName Name : {FName("Tracks"), FName("Connections")})
 			if (const auto* P = Asset->GetClass()->FindPropertyByName(Name)) P->ExportText_InContainer(0, Text, Asset.Get(), Asset.Get(), Asset.Get(), PPF_None);
+	// The text export of Unreal has only six decimals.
+	for (const auto& Asset : Editing().Assets())
+		for (const auto& Track : Asset->Tracks)
+			for (TPropertyValueIterator<const FDoubleProperty> It(FRailwayStoredTrack::StaticStruct(), &Track); It; ++It)
+				Text += FString::Printf(TEXT(" %.17g"), *static_cast<const double*>(It.Value()));
 	return Text;
 }
 

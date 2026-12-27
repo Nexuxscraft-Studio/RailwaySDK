@@ -27,6 +27,8 @@ namespace RailwayTrackHandles
 	/** Heights are taken above the track, so that they do not cover the other handles. ViewDistance in metres. */
 	FVector ShownAt(const FRailwayTrackHandle& Handle, double ViewDistance);
 	FText Name(FRailwayTrackHandle::EKind Kind);
+	/** The value that the handle changes, saved and in the draft. Empty if nothing is different. */
+	FText Value(const FRailwayTrackHandle& Handle);
 	/**
 	 * One step of a drag, between FRailwayTrackDraft::BeginDrag and EndDrag. Target: where the handle should go, route-local metres;
 	 * a height only uses Z. Values are rounded to centimetres, radii to decimetres.

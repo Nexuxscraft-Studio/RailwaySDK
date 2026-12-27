@@ -17,7 +17,7 @@ enum class EChange : std::uint8_t
 {
 	// Errors
 	NotFinite, TooShort, Radius, FullCircle, Kind, SameCurvature, OutOfTrack, AtTrackEnd, NextToBorder, NextToPoint,
-	FixedStraight, FixedNeighbours, FixedParallel, FixedTransition, FixedNoSpace, FixedSide,
+	FixedStraight, FixedNeighbours, FixedParallel, FixedTransition, FixedNoSpace, FixedSide, FixedGrade,
 	InsideCurve, NoRoom, CurveOverlap, GradeLimit, PointOrder, EndPoint, NoGradeChange,
 	JoinPlace, JoinHeading, JoinHeight, JoinGrade, JoinCant, JoinGauge, JoinWidth, JoinPivot, JoinShift,
 	GroundLimits, GroundGap, GroundGrade, GroundNoWay,

@@ -391,6 +391,12 @@ void URailwayEditTrackTool::OnClickDrag(const FInputDeviceRay& Pos)
 	if (!Held) return Super::OnClickDrag(Pos);
 	auto& Draft = FRailwayTrackDraft::Get();
 	if (!bMovedHandle && FVector2D::Distance(From, Pos.ScreenPosition) <= 3) return;
+	if (bMovedHandle && !Draft.IsDragging()) // ended from outside, for example by undo
+	{
+		Held.Reset();
+		bMovedHandle = false;
+		return;
+	}
 	if (!bMovedHandle) Draft.BeginDrag();
 	bMovedHandle = true;
 	FText Ignored; // shown as message of the draft
@@ -449,7 +455,7 @@ void URailwayEditTrackTool::SplitHere()
 {
 	const auto& Draft = FRailwayTrackDraft::Get();
 	FText Error;
-	if (!RailwayTrackCommands::Split(Draft.Hover() ? Draft.Hover() : Draft.Marked(), Error)) RailwayTrackSelection::Tell(Error);
+	if (!RailwayTrackCommands::Split(Draft.Hover() ? Draft.Hover() : RailwayTrackCommands::MarkedPlace(), Error)) RailwayTrackSelection::Tell(Error);
 }
 
 void URailwayEditTrackTool::Render(IToolsContextRenderAPI* API)
@@ -478,6 +484,8 @@ void URailwayEditTrackTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* API
 	if (!Held && Near) Lines.Add({RailwayTrackHandles::Name(Near->Kind).ToString(), FLinearColor(1, .8f, .1f)});
 	if (Held || (Draft.IsActive() && Near))
 	{
+		if (Held)
+			if (const FText Value = RailwayTrackHandles::Value(*Held); !Value.IsEmpty()) Lines.Add({Value.ToString(), FLinearColor(1, .8f, .1f)});
 		for (const auto& Row : Draft.Effects()) Lines.Add({FString::Printf(TEXT("%s: %s"), *Row.Key.ToString(), *Row.Value.ToString()), FLinearColor::White});
 		for (const auto& M : Draft.Messages())
 		{

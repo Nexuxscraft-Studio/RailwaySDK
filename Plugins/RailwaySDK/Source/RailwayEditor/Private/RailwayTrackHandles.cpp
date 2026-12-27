@@ -1,6 +1,7 @@
 #include "RailwayTrackHandles.h"
 #include "RailwayTrackProperties.h"
 #include "RailwayTrackSettings.h"
+#include "RailwayTrackText.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
 
@@ -51,9 +52,39 @@ FText RailwayTrackHandles::Name(EHandle Kind)
 	}
 }
 
+FText RailwayTrackHandles::Value(const FRailwayTrackHandle& H)
+{
+	const auto* T = FRailwayTrackDraft::Get().Find(H.Track);
+	if (!T || H.Kind == EHandle::Move || !T->Base.HorizontalElements.IsValidIndex(H.Last) || size_t(H.Last) >= T->Desc.Horizontal.size()) return {};
+	using RailwayTrackText::Number;
+	if (H.IsHeight())
+	{
+		auto& Editing = *URailwayTrackEditing::Get();
+		const double Offset = Editing.ToAbsolute(H.Place).Get(H.Place.Z) - H.Place.Z;
+		const auto Height = [&](const FTrackAlignment& Track)
+		{
+			const auto E = Track.GetElement(H.Kind == EHandle::StartHeight ? H.First : H.Last).Value;
+			return Number(Track.EvaluateElevation(FStation(FMath::Min(E.StartStation.Value + (H.Kind == EHandle::StartHeight ? 0 : E.Length), Track.GetHorizontalLength()))).Value + Offset, 2);
+		};
+		return FText::Format(LOCTEXT("ValueHeight", "Height: {0} to {1} m"), Height(*T->Before), Height(*T->Track));
+	}
+	const auto& Old = T->Base.HorizontalElements[H.First];
+	const auto& New = T->Desc.Horizontal[H.First];
+	if (H.Kind == EHandle::Radius)
+		return New.StartCurvature != 0 && Old.StartCurvaturePerMeter != 0 ? FText::Format(LOCTEXT("ValueRadius", "Radius: {0} to {1} m"), Number(1 / FMath::Abs(Old.StartCurvaturePerMeter), 1), Number(1 / FMath::Abs(New.StartCurvature), 1)) : FText();
+	return FText::Format(LOCTEXT("ValueLength", "Length of the segment: {0} to {1} m"), Number(Old.LengthMeters, 2), Number(New.Length, 2));
+}
+
 bool RailwayTrackHandles::Drag(const FRailwayTrackHandle& H, const FVector& Target, FText& Error)
 {
 	const auto Rules = FRailwayTrackDraft::Rules();
+	FTrackAlignmentDesc Now;
+	std::shared_ptr<const FTrackAlignment> Track;
+	if (!FRailwayTrackDraft::Get().Read(H.Track, Now, Track) || H.First < 0 || size_t(H.Last) >= Now.Horizontal.size())
+	{
+		Error = LOCTEXT("HandleGone", "The track was changed in the meantime.");
+		return false;
+	}
 	FRailwayTrackDraft::FChange Change;
 	if (H.IsHeight())
 	{

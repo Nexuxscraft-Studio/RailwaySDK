@@ -12,6 +12,7 @@ using FProfile = std::vector<FProfilePointDesc>;
 
 constexpr double K_SamePlace = 1e-6; // m, stations closer than this are the same place
 constexpr double K_Close = 0.9 * K_StationGap;
+constexpr double K_SameGrade = 1e-8; // as in FFit::IsContinuous
 
 FHorizontalElementDesc Shaped(FHorizontalElementDesc E)
 {
@@ -311,6 +312,7 @@ FChanged ChangeElement(const FTrackAlignmentDesc& Track, const FElementChange& C
 	const auto& Was = Old[C.Index];
 	for (const auto& Value : {C.Length, C.StartCurvature, C.EndCurvature})
 		if (Value && !std::isfinite(*Value)) return Bad(EChange::NotFinite);
+	if (Rules.Hold == EHold::Both && Was.Type == T::Arc && C.Length && C.StartCurvature) return Bad(EChange::Kind); // between fixed ends one follows from the other
 	if (C.Length) Now.Length = *C.Length;
 	if (!(Now.Length >= K_ShortestElement)) return Bad(EChange::TooShort, Now.Length, K_ShortestElement);
 	if (C.StartCurvature) Now.StartCurvature = Unsigned(*C.StartCurvature);
@@ -406,6 +408,14 @@ FChanged ChangeElement(const FTrackAlignmentDesc& Track, const FElementChange& C
 	{
 		Settle(R.Track, &R.Issues);
 		CheckHeights(R);
+	}
+	if (Rules.Hold == EHold::Both && R.IsValid())
+	{
+		// With one gradient all along there is no point that could take up a different length.
+		const auto& P = R.Track.Profile;
+		const std::size_t N = P.size();
+		for (const auto& [Was1, Now1, S] : {std::tuple{GradeOf(Heights[0], Heights[1]), GradeOf(P[0], P[1]), 0.}, {GradeOf(Heights[N - 2], Heights[N - 1]), GradeOf(P[N - 2], P[N - 1]), P[N - 1].Station}})
+			if (std::abs(Was1 - Now1) > K_SameGrade) return Bad(EChange::FixedGrade, Now1 - Was1, S);
 	}
 	for (std::size_t I = 0; I < E.size(); ++I)
 	{
@@ -694,6 +704,8 @@ FChanged SetHeightAt(const FTrackAlignmentDesc& Track, double Station, double El
 	FChanged R = Start(Track);
 	if (!std::isfinite(Station + Elevation)) { Fail(R, EChange::NotFinite, Station); return R; }
 	auto& P = R.Track.Profile;
+	if (Station < -K_SamePlace || Station > P.back().Station + K_SamePlace) { Fail(R, EChange::OutOfTrack, Station); return R; }
+	Station = std::clamp(Station, 0., P.back().Station);
 	// Points closer together than a new vertical curve is long move as one: moving only one of them would make a steep step.
 	const double Beside = std::isfinite(Curve) ? Curve / 2 : 0;
 	std::size_t A = P.size(), B = 0;
@@ -818,7 +830,7 @@ FTrackAlignmentDesc CutOut(const FTrackAlignmentDesc& Desc, const FTrackAlignmen
 	{
 		auto E = Desc.Horizontal[I];
 		const double From = (std::max)(S0 - At[I], 0.), To = (std::min)(S1 - At[I], E.Length);
-		if (To - From < K_ShortestElement / 2) continue;
+		if (!(To > From) || To - From < (std::min)(K_ShortestElement / 2, E.Length - K_SamePlace)) continue; // a rest of the cut, not an element that is that short
 		const bool bHead = From > K_SamePlace, bTail = To < E.Length - K_SamePlace;
 		const double Rate = (E.EndCurvature - E.StartCurvature) / E.Length;
 		if (bHead || bTail)
@@ -872,8 +884,8 @@ FSplit Split(const FTrackAlignmentDesc& Input, const FTrackAlignment& Track, dou
 	R.bInside = std::abs(Border - Station) > K_SamePlace;
 	if (R.bInside && std::abs(Border - Station) < K_ShortestElement) return Bad(EChange::NextToBorder, Border);
 	if (!R.bInside) Station = Border;
-	// A rest of a few micrometres of a vertical curve or ramp could not be built.
-	const auto TooClose = [&](double Edge) { return std::abs(Edge - Station) > K_SamePlace && std::abs(Edge - Station) < K_StationGap / 2; };
+	// A short rest of a vertical curve or ramp could not be built, and Settle would have to change the heights.
+	const auto TooClose = [&](double Edge) { return std::abs(Edge - Station) > K_SamePlace && std::abs(Edge - Station) < K_Close; };
 	for (const auto& P : Desc.Profile)
 		if (P.VerticalCurveLength > 0)
 			for (const double Edge : {P.Station - P.VerticalCurveLength / 2, P.Station + P.VerticalCurveLength / 2})
@@ -915,6 +927,12 @@ FJoin Join(const FTrackAlignmentDesc& FirstInput, const FTrackAlignment& FirstTr
 	const bool bBend = R.Fit.Grade > 1e-8;
 	Check(!bBend || JointCurve, EChange::JoinGrade, R.Fit.Grade, 1e-8);
 	Check(!bBend || !JointCurve || *JointCurve >= K_ShortestVerticalCurve, EChange::NoRoom, JointCurve.value_or(0), K_ShortestVerticalCurve);
+	if (!bBend)
+	{
+		// The point at the joint disappears. A remaining difference of the gradients becomes a small difference of the heights.
+		const double L1 = Middle - First.Profile[First.Profile.size() - 2].Station, L2 = Second.Profile[1].Station;
+		R.Shift += R.Fit.Grade * L1 * L2 / (L1 + L2);
+	}
 	Check(!R.IsValid() || R.Shift <= K_LargestJoinShift, EChange::JoinShift, R.Shift, K_LargestJoinShift);
 	if (!R.IsValid()) return R;
 	if (R.Fit.HasCurvatureStep()) R.Issues.push_back({EChange::CurvatureStep, false, Middle, R.Fit.Curvature});
@@ -935,8 +953,9 @@ FJoin Join(const FTrackAlignmentDesc& FirstInput, const FTrackAlignment& FirstTr
 		const double From = InfoA[I].Begin, To = Middle + InfoB[1].End, L = To - From, G0 = InfoA[I].GradeBefore, G1 = InfoB[1].GradeAfter;
 		const double Z0 = First.Profile[I].Elevation - G0 * First.Profile[I].VerticalCurveLength / 2;
 		const double Z1 = Second.Profile[1].Elevation + Drop + G1 * Second.Profile[1].VerticalCurveLength / 2;
-		const double RateA = (InfoA[I].GradeAfter - G0) / First.Profile[I].VerticalCurveLength, RateB = (G1 - InfoB[1].GradeBefore) / Second.Profile[1].VerticalCurveLength;
-		if (std::abs(RateA - RateB) * L * L / 8 <= 1e-9 && std::abs(Z0 + (G0 + G1) / 2 * L - Z1) <= 1e-9)
+		// Same values and gradients at both ends and the same height at the joint: then both halves are parts of this parabola.
+		const double AtJoint = Z0 + G0 * (Middle - From) + (G1 - G0) / (2 * L) * (Middle - From) * (Middle - From);
+		if (std::abs(AtJoint - First.Profile.back().Elevation) <= 1e-9 && std::abs(Z0 + (G0 + G1) / 2 * L - Z1) <= 1e-9)
 		{
 			D.Profile.back() = {From + L / 2, Z0 + G0 * L / 2, L};
 			Skip = 2;

@@ -43,7 +43,7 @@ void TurnStored(FRailwayStoredTrack& Track, const FTrackAlignmentDesc& Turned)
 ERailwayTrackEnd OtherEnd(ERailwayTrackEnd End) { return End == ERailwayTrackEnd::Start ? ERailwayTrackEnd::End : ERailwayTrackEnd::Start; }
 }
 
-TArray<FText> URailwayTrackEditing::BrokenBy(const TMap<FName, const FTrackAlignment*>& Changed)
+TArray<FText> URailwayTrackEditing::BrokenBy(const TMap<FName, const FTrackAlignment*>& Changed, TArray<FText>* Warnings)
 {
 	TArray<FText> Broken;
 	Update();
@@ -63,6 +63,9 @@ TArray<FText> URailwayTrackEditing::BrokenBy(const TMap<FName, const FTrackAlign
 			};
 			const auto Fits = [&](const FTrackAlignment& X, const FTrackAlignment& Y) { return WhyNotFitting(Leaving(X, C.EndA), Leaving(Y, C.EndB), A->Data.GaugeMeters, B->Data.GaugeMeters); };
 			const FText Why = Fits(NewA ? *NewA : *A->Track, NewB ? *NewB : *B->Track);
+			const auto Steps = [&](const FTrackAlignment& X, const FTrackAlignment& Y) { return Railway::Edit::Compare(Leaving(X, C.EndA), Leaving(Y, C.EndB)).HasCurvatureStep(); };
+			if (Warnings && Why.IsEmpty() && Steps(NewA ? *NewA : *A->Track, NewB ? *NewB : *B->Track) && !Steps(*A->Track, *B->Track))
+				Warnings->Add(FText::Format(LOCTEXT("WouldStep", "The curvature would change suddenly at the connection between '{0}' and '{1}'."), NameOfTrack(A), NameOfTrack(B)));
 			if (Why.IsEmpty() || !Fits(*A->Track, *B->Track).IsEmpty()) continue;
 			Broken.Add(FText::Format(LOCTEXT("WouldBreak", "The connection between '{0}' and '{1}' would be torn apart. {2} Keep the connected end in its place, or disconnect the tracks first."), NameOfTrack(A), NameOfTrack(B), Why));
 		}
@@ -315,7 +318,7 @@ bool URailwayTrackEditing::Reverse(const TArray<FName>& TrackIds, FText& Error)
 	FEdit Edit(*this, LOCTEXT("ReverseUndo", "Reverse Track"));
 	for (const auto& Any : Assets())
 		if (Any.IsValid()) Edit.Touch(Any.Get());
-	for (const FName Id : TrackIds)
+	for (const FName Id : TSet<FName>(TrackIds)) // turning a track twice would mix up its sections
 	{
 		const auto* View = Find(Id);
 		FTrackAlignmentDesc Desc;

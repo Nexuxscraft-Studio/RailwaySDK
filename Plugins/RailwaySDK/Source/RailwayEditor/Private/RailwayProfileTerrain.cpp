@@ -1,4 +1,5 @@
 #include "RailwayProfileTerrain.h"
+#include "Misc/ScopeExit.h"
 #include "GeoTerrainCorridor.h"
 #include "RailwayDefinitions.h"
 #include "RailwayTerrainCorridor.h"
@@ -106,6 +107,8 @@ void FRailwayProfileTerrain::Follow(FName Route, const URailwayTerrainCorridorAs
 
 bool FRailwayProfileTerrain::Step()
 {
+	const double Began = FPlatformTime::Seconds();
+	ON_SCOPE_EXIT { LongestStep = FMath::Max(LongestStep, FPlatformTime::Seconds() - Began); };
 	const auto* M = Manifest.Get();
 	const auto* G = Geo.Get();
 	if (!IsBusy() || !M || !G) return false;

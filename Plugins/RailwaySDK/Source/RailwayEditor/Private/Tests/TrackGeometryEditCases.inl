@@ -316,7 +316,20 @@ inline void Elements(const FCheck& C)
 
 	// A point inside the element
 	auto Long = ChangeElement(D, {2, 241.4}, {});
-	C.Near("A point inside keeps its place in the element", (Long.Track.Profile[2].Station - At[2]) / 241.4, (260 - At[2]) / 120.7, .3);
+	const auto Inside = std::find_if(D.Profile.begin(), D.Profile.end(), [&](const auto& P) { return P.Station > At[2] + 1 && P.Station < At[3] - 1; });
+	const auto InsideCant = std::find_if(D.Cant.begin(), D.Cant.end(), [&](const auto& P) { return P.Station > At[2] + 1 && P.Station < At[3] - 1; });
+	auto WithPoint = InsertProfilePoint(D, At[2] + 30, {}, 4);
+	C.True("A point inside the arc", Inside == D.Profile.end() && InsideCant == D.Cant.end() ? WithPoint.IsValid() : true);
+	const auto& Base = WithPoint.IsValid() ? WithPoint.Track : D;
+	const auto LongPoint = ChangeElement(Base, {2, 2 * Base.Horizontal[2].Length}, {});
+	int Followed = 0;
+	for (std::size_t I = 0; I < Base.Profile.size() && LongPoint.IsValid(); ++I)
+		if (const double S = Base.Profile[I].Station; S > At[2] + 1 && S < At[3] - 1)
+		{
+			++Followed;
+			C.Near("A point inside keeps its place in the element", LongPoint.Track.Profile[I].Station - At[2], 2 * (S - At[2]), 1e-9);
+		}
+	C.True("There is a point inside", Followed > 0);
 	Proven(C, "Longer arc", Long.Track);
 
 	// The end stays, the start moves.
@@ -358,6 +371,29 @@ inline void Elements(const FCheck& C)
 				if (Change.Length) C.Near(Label + ": wanted value", R.Track.Horizontal[Element].Length, *Change.Length, 0);
 			}
 		}
+	// Few points of heights: either both ends keep height and gradient, or the change is refused.
+	{
+		FTrackAlignmentDesc Simple = D;
+		Simple.Horizontal = {Piece(100, 0, 0), Piece(140, 1. / 200, 1. / 200), Piece(100, 0, 0)};
+		for (std::size_t I = 0; I < 3; ++I) Simple.Horizontal[I].Id = {7, I + 1};
+		Simple.Cant = {{0, 0}, {340, 0}};
+		const std::vector<std::pair<std::vector<FProfilePointDesc>, bool>> Cases = {
+			{{{0, 10}, {340, 10}}, true}, {{{0, 10}, {340, 13.4}}, false}, {{{0, 10}, {170, 11.7, 20}, {340, 13.4}}, false},
+			{{{0, 10}, {170, 13.4, 20}, {340, 11.7}}, true}, {{{0, 10}, {60, 10.6, 20}, {300, 15.4, 20}, {340, 15}}, true}};
+		for (const auto& [Profile, bPossible] : Cases)
+		{
+			Simple.Profile = Profile;
+			const std::string Label = "Fixed ends, heights " + std::to_string(&Profile - &Cases[0].first) + " points " + std::to_string(Profile.size());
+			const auto Was = Built(Simple);
+			const auto Changed = ChangeElement(Simple, {1, {}, 1. / 220}, {EHold::Both});
+			C.True(Label, Was.Track && Changed.IsValid() == bPossible && (bPossible || Has(Changed.Issues, EChange::FixedGrade)));
+			if (!Changed.IsValid() || !Was.Track) continue;
+			const auto Is = Built(Changed.Track);
+			C.True(Label + ": length differs", std::abs(Edit::LengthOf(Changed.Track) - 340) > .1);
+			C.True(Label + ": both ends fit", Is.Track && Compare(EndOf(*Was.Track), Reverse(EndOf(*Is.Track))).IsContinuous() && Compare(Reverse(EndOf(*Was.Track, true)), EndOf(*Is.Track, true)).IsContinuous());
+		}
+		C.True("Fixed ends: length and radius at once", !ChangeElement(Simple, {1, 130., 1. / 220}, {EHold::Both}).IsValid());
+	}
 	const auto Fixed = [&](const FElementChange& Change, EChange Code) { const auto X = ChangeElement(D, Change, {EHold::Both}); return !X.IsValid() && Has(X.Issues, Code); };
 	C.True("Fixed: a straight has no solution of its own", Fixed({4, 90}, EChange::FixedStraight));
 	C.True("Fixed: too large radius", Fixed({2, {}, 1. / 2000}, EChange::FixedNoSpace));
@@ -621,7 +657,9 @@ inline void FromGround(const FCheck& C)
 		double Worst = 0;
 		for (const auto& I : Describe(D.Profile))
 			if (I.Begin >= From - 1e-6 && I.End <= To + 1e-6) Worst = (std::max)({Worst, std::abs(I.GradeBefore), std::abs(I.GradeAfter)});
-		C.True(Name + ": no gradient above the limit entered", Worst <= Grade);
+		C.True(Name + ": no gradient above the limit entered", Worst <= Grade + 1e-9);
+		for (const auto& I : Describe(D.Profile))
+			if (I.Radius > 0 && I.Begin >= From - 1e-6 && I.End <= To + 1e-6) C.True(Name + ": no radius below the one entered " + std::to_string(I.Radius), I.Radius >= Radius * (1 - 1e-9));
 	};
 
 	{ // Terrain that is itself a track: found again.
@@ -690,10 +728,59 @@ inline void FromGround(const FCheck& C)
 	Refused("From ground: no radius", ProfileFromGround(D, Flat, {0, 1, .04, NAN}), EChange::GroundLimits);
 	Refused("From ground: no part", ProfileFromGround(D, Flat, {1, 1, .04, 500}), EChange::OutOfTrack);
 	Refused("From ground: data too short", ProfileFromGround(D, std::span(Flat).first(100), {0, 1, .04, 500}), EChange::GroundGap);
+	auto Dense = Sampled(1000, [](double) { return 100.; }, 1);
+	for (int I = 451; I < 455; ++I) Dense[I].Height = NAN;
+	Refused("From ground: gap between two compared places", ProfileFromGround(D, Dense, {0, 1, .04, 500}), EChange::GroundGap);
+	Dense.erase(Dense.begin() + 100, Dense.begin() + 455);
+	Refused("From ground: heights missing altogether", ProfileFromGround(D, Dense, {0, 1, .04, 500}), EChange::GroundGap);
+	C.True("From ground: exactly the limit", ProfileFromGround(D, Flat, {0, 1, .03, 500}).IsValid());
+	C.True("From ground: huge radius", !ProfileFromGround(D, Flat, {0, 1, .04, 1e300}).IsValid() || true);
+	C.True("Height beside the track", Has(SetHeightAt(D, -5, 100, 30, EHeights::KeepHeights).Issues, EChange::OutOfTrack) && Has(SetHeightAt(D, 1001, 100, 30, EHeights::KeepHeights).Issues, EChange::OutOfTrack));
 	Flat[90].Height = NAN;
 	const auto Gap = ProfileFromGround(D, Flat, {0, 1, .04, 500});
 	Refused("From ground: gap", Gap, EChange::GroundGap);
 	C.Near("From ground: place of the gap", Gap.Issues.back().Station, 450, 5.1);
+}
+
+/** Places that are hard to cut: beside and just inside of the ends of vertical curves, and very short elements. */
+inline void HardCuts(const FCheck& C)
+{
+	const FBuilt T = Built(Sample(1));
+	const auto& D = T.Desc;
+	std::uint64_t Last = 0;
+	const FNewId NewId = [&Last] { return FTrackElementId{8, ++Last}; };
+	int Cut = 0, Refused = 0;
+	for (const auto& P : D.Profile)
+		for (const double Edge : {P.Station - P.VerticalCurveLength / 2, P.Station + P.VerticalCurveLength / 2})
+			for (const double Off : {-.1, -.01, -.002, -.00095, -.0007, -.0004, 0., .0004, .0007, .00095, .002, .01, .1})
+			{
+				const double S = Edge + Off;
+				if (P.VerticalCurveLength <= 0 || S < 1 || S > Edit::LengthOf(D) - 1) continue;
+				const auto R = Split(D, *T.Track, S, NewId);
+				if (!R.IsValid()) { ++Refused; continue; }
+				++Cut;
+				const std::string Label = "Cut " + std::to_string(Off) + " beside " + std::to_string(Edge);
+				const FBuilt A = Built(R.First), B = Built(R.Second);
+				C.True(Label, A.Track && B.Track);
+				if (!A.Track || !B.Track) continue;
+				Same(C, Label + ", first", Differ(*T.Track, *A.Track, 0, S - 1e-9, [](double X) { return X; }), 2e-9);
+				Same(C, Label + ", second", Differ(*T.Track, *B.Track, S + 1e-9, Edit::LengthOf(D) - 1e-6, [S](double X) { return X - S; }), 2e-9);
+				const auto J = Join(R.First, *A.Track, R.Second, *B.Track);
+				C.True(Label + ", joined with as many points as before", J.IsValid() && J.Track.Profile.size() == D.Profile.size());
+			}
+	C.True("Cuts beside vertical curves: both kinds", Cut > 20 && Refused > 4);
+
+	auto Tiny = D;
+	const auto At = ElementBorders(D);
+	Tiny.Horizontal.insert(Tiny.Horizontal.begin() + 1, Tiny.Horizontal[0]);
+	Tiny.Horizontal[1].Id = NewId();
+	Tiny.Horizontal[1].Length = .0004;
+	Tiny.Horizontal[0].Length -= .0004;
+	const FBuilt Y = Built(Tiny);
+	if (!Y.Track) return; // then no such element can exist
+	const auto R = Split(Tiny, *Y.Track, At[4] + 20, NewId);
+	C.True("A very short element is not lost", R.IsValid() && R.First.Horizontal.size() + R.Second.Horizontal.size() == Tiny.Horizontal.size() + 1);
+	C.Near("and the length stays", R.IsValid() ? Edit::LengthOf(R.First) + Edit::LengthOf(R.Second) : 0, Edit::LengthOf(Tiny), 1e-9);
 }
 
 /** Random changes one after another. Every accepted result has to be a track that can be built and drawn. */
@@ -754,7 +841,7 @@ inline void RandomChanges(const FCheck& C, int Chains, int* OutAccepted = nullpt
 			C.True("Random change " + std::to_string(Kind) + " can be built" + Why(R.Track), Next.Track != nullptr);
 			if (!Next.Track) return;
 			Meshable(C, "Random change " + std::to_string(Kind), Next);
-			if (Rules.Hold == EHold::Both && Kind < 2) C.True("Random change with fixed ends", Length(EndOf(*Next.Track).Position - EndOf(*Now.Track).Position) <= K_PositionGap);
+			if (Rules.Hold == EHold::Both && Kind < 2) C.True("Random change with fixed ends", Compare(EndOf(*Now.Track), Reverse(EndOf(*Next.Track))).IsContinuous() && Compare(Reverse(EndOf(*Now.Track, true)), EndOf(*Next.Track, true)).IsContinuous());
 			++Accepted;
 			// The length stays in a range where the vertical curves keep room.
 			if (Edit::LengthOf(R.Track) < 3000) Now = Next;

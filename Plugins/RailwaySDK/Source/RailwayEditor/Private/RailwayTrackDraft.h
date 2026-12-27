@@ -33,7 +33,7 @@ public:
 		std::shared_ptr<const Railway::Track::FTrackAlignment> Before, Track;
 		std::vector<Railway::Edit::FStationPiece> Map; // from the saved stations
 		FVector2D Range = FVector2D::ZeroVector; // stations of the new track between which something is different
-		int32 Moved = 0; // segments that lie elsewhere or have another height, without the changed values themselves
+		TArray<int32> Moved; // segments that lie elsewhere or have another height, without those whose own values changed
 		TArray<FVector> Centre, Left, Right; // of Range, route-local metres
 	};
 	using FChange = TFunction<Railway::Edit::FChanged(const Railway::Track::FTrackAlignmentDesc&)>;
@@ -68,6 +68,8 @@ public:
 	const TArray<TPair<FText, FText>>& Effects() const { return Shown; }
 	/** The last change was not possible. */
 	bool IsRefused() const { return bRefused; }
+	/** What is shown now cannot be applied. A refused input outside of a drag leaves the draft as it was, so it does not count here. */
+	bool IsWrong() const { return (bDragging && bRefused) || !Broken.IsEmpty(); }
 
 	/** Values of the user for changes of elements and heights. */
 	static Railway::Edit::FChangeRules Rules();
@@ -89,7 +91,11 @@ private:
 	void OnTracksChanged();
 	void OnStationsChanged(const TArray<FRailwayStationChange>& Changes);
 	bool Complete(FTrack& Track, FText& Error) const;
+	void OnSelectionChanged();
+	/** A reason for a refused input, in words that do not blame the draft that is still valid. */
+	FMessage NotUsed(const FText& Why) const;
 	void Judge();
+	void RememberMark();
 	void Notify();
 
 	TArray<FTrack> Tracks, Saved;
@@ -98,7 +104,8 @@ private:
 	TArray<FText> Broken;
 	TArray<FMessage> Notes;
 	TOptional<FRailwayTrackPlace> Under, Mark, SavedMark;
-	FDelegateHandle TracksHandle, StationsHandle;
+	FRailwayAlignmentData MarkData; // saved track that Mark was set on
+	FDelegateHandle TracksHandle, StationsHandle, SelectionHandle;
 	uint32 Version = 0;
 	bool bDragging = false, bRefused = false, bApplying = false;
 };

@@ -1,6 +1,6 @@
 # RailwayEditor — height profile
 
-Status: specification for 006.8.
+Status: built in 006.8. How to use it: [quickstart](TRACK_GEOMETRY_EDITING_QUICKSTART.md). Measured values: [validation](BUILD006_08_VALIDATION.md).
 
 ## 1. View
 
@@ -34,11 +34,11 @@ Own Slate widget (`SLeafWidget`) for drawing, points and handles. The engine's C
 
 "From terrain" makes a proposal: sample the terrain every 5 m, smooth, reduce to few grade changes, keep the grade limit of the rule and fixed end heights. It is a suggestion that the user must accept (GEO-D11). Without a rule the user enters a limit first.
 
-Method (proposal, not tested): shortest path over candidate points every 20 m. One step joins two candidates of **any** distance with one grade, so the grade is not limited to coarse steps. The state contains the incoming grade class, so that grade changes can be counted. Fixed ends keep their exact height. Afterwards the heights are fitted to the terrain, each grade change gets a vertical curve from a radius that the user enters, and curves must not overlap. The builder checks the result before it is shown. If no solution exists, the tool names the needed grade. A prototype decides in 006.8 whether this is fast enough; without it, the function is dropped and heights are set by hand.
+Built after a feasibility test, method and measured times in [TRACK_EDITING_MATHEMATICS](TRACK_EDITING_MATHEMATICS.md#11-heights-from-the-terrain). There are no TrackRules yet, so the user enters the largest gradient and the vertical radius; no value is built in. The proposal was: shortest path over candidate points every 20 m. One step joins two candidates of **any** distance with one grade, so the grade is not limited to coarse steps. The state contains the incoming grade class, so that grade changes can be counted. Fixed ends keep their exact height. Afterwards the heights are fitted to the terrain, each grade change gets a vertical curve from a radius that the user enters, and curves must not overlap. The builder checks the result before it is shown. If the fixed heights need a steeper gradient, the tool names it.
 
 ## 5. Missing terrain
 
-Gaps are drawn as gaps. A height is never invented; the track line continues.
+Gaps are drawn as gaps. A height is never invented; the track line continues. One tile is read per step, so that the editor stays usable. A tile that is no longer in the local cache is made again from the source files in one step and can take longer.
 
 ## 6. Acceptance
 

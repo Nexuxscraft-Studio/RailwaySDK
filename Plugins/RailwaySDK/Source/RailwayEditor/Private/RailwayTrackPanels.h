@@ -20,10 +20,14 @@ namespace RailwayTrackPanels
 /** Commands on the selection and on the marked place. They need a finished draft, because they write at once. */
 namespace RailwayTrackCommands
 {
-	bool Split(const TOptional<FRailwayTrackPlace>& Place, FText& Error);
+	/** The marked place if its track is selected: buttons act only on what the panel shows. */
+	TOptional<FRailwayTrackPlace> MarkedPlace();
+	bool Split(TOptional<FRailwayTrackPlace> Place, FText& Error);
 	/** The two selected tracks. The first selected one keeps its ID and name. */
 	bool Join(FText& Error);
 	bool Reverse(FText& Error);
 	/** For two selected tracks: whether they can be joined, what would be corrected, or what is in the way. */
 	FText DescribeJoin();
+	/** Heading of the preview: which track, and whether it can be applied. */
+	FText DescribeDraft();
 }

@@ -177,6 +177,34 @@ bool FRailwayChangeValuesTest::RunTest(const FString&)
 	Near(TEXT("The start stays"), Railway::Edit::Length(Railway::Edit::EndOf(*Shown(), true).Position - Railway::Edit::EndOf(*View->Track, true).Position), 0, 1e-9);
 	Preview().Cancel();
 
+	// A field that is only left reports what it shows. That is rounded and must not come back as a change.
+	{
+		Type<double>({Arc}, TEXT("RadiusMeters"), 150.12345);
+		FText Why;
+		TestTrue(TEXT("Radius that has no short curvature"), Preview().Apply(Why));
+		const FString Now = Dump();
+		for (const auto& P : {Straight, Transition, Arc, Whole})
+		{
+			P->Read(FRailwaySelectionItem(P->Item));
+			for (TFieldIterator<FDoubleProperty> It(URailwayTrackProperties::StaticClass()); It; ++It)
+			{
+				if (!It->HasAnyPropertyFlags(CPF_Edit) || It->HasAnyPropertyFlags(CPF_EditConst)) continue;
+				const double Read = FCString::Atod(*FString::Printf(TEXT("%.9f"), It->GetPropertyValue_InContainer(&*P)));
+				Type<double>({P}, *It->GetName(), Read);
+				TestTrue(TEXT("Only left: ") + It->GetName(), !Preview().IsActive() && Dump() == Now);
+				Preview().Cancel();
+			}
+		}
+		TestTrue(TEXT("Undo"), Undo() && Dump() == Laid);
+		Editing().Tracks();
+		// A refused value beside a valid preview: the preview stays valid and says so.
+		Arc->Read(Part(Id, 2));
+		Type<double>({Arc}, TEXT("RadiusMeters"), 260);
+		Type<double>({Arc}, TEXT("RadiusMeters"), 0);
+		TestTrue(TEXT("The valid preview is not shown as wrong"), Preview().IsActive() && !Preview().IsWrong() && Preview().CanApply(Why) && Arc->RadiusMeters == 260 && Preview().Messages()[0].Text.ToString().Contains(TEXT("not used")));
+		Preview().Cancel();
+	}
+
 	// Refused values: no change, and the old value is back.
 	Arc->Read(Part(Id, 2));
 	for (const double Bad : {0., -5., double(NAN), double(INFINITY), .3})

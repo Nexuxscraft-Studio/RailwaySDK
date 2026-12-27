@@ -11,9 +11,9 @@ struct URailwayTrackEditing::FEdit
 	FScopedTransaction Transaction;
 	struct FBackup { URailwayTrackGeometryDefinition* Asset; TArray<FRailwayStoredTrack> Tracks; TArray<FRailwayTrackConnection> Connections; TSet<FName> Broken; bool bDirty; };
 	TArray<FBackup> Backups;
-	bool bDone = false;
+	bool bDone = false, bPlaced = false;
 
-	FEdit(URailwayTrackEditing& InOwner, const FText& Name) : Owner(InOwner), Transaction(Name) {}
+	FEdit(URailwayTrackEditing& InOwner, const FText& Name) : Owner(InOwner), Transaction(Name) { ++Owner.Changing; }
 	void Touch(URailwayTrackGeometryDefinition* Asset)
 	{
 		if (Backups.ContainsByPredicate([Asset](const auto& B) { return B.Asset == Asset; })) return;
@@ -41,6 +41,7 @@ struct URailwayTrackEditing::FEdit
 					Error = FText::Format(NSLOCTEXT("RailwayEditor", "EditInvalid", "The change is not possible: {0}."), FText::FromString(View ? View->Error : FString()));
 					return false;
 				}
+		bPlaced = true;
 		if (!Owner.PlaceActors(Error)) return false;
 		bDone = true;
 		URailwayEditorSubsystem::Get()->RefreshSoon();
@@ -48,7 +49,13 @@ struct URailwayTrackEditing::FEdit
 	}
 	~FEdit()
 	{
-		if (bDone) return;
+		if (!bDone) Restore();
+		--Owner.Changing;
+	}
+
+private:
+	void Restore()
+	{
 		for (auto& B : Backups)
 		{
 			B.Asset->Tracks = MoveTemp(B.Tracks);
@@ -56,7 +63,7 @@ struct URailwayTrackEditing::FEdit
 		}
 		Changed();
 		FText Ignored;
-		if (!Backups.IsEmpty()) Owner.PlaceActors(Ignored);
+		if (bPlaced && !Backups.IsEmpty()) Owner.PlaceActors(Ignored); // otherwise the level is as it was
 		Transaction.Cancel();
 		for (const auto& B : Backups)
 			if (!B.bDirty) B.Asset->GetPackage()->SetDirtyFlag(false);

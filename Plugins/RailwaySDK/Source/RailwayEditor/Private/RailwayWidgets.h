@@ -14,6 +14,8 @@ namespace RailwayUi
 	TSharedRef<STextBlock> Title(const FText& Text);
 	TSharedRef<SButton> Button(FName Id, const FText& Text, TFunction<void()> Run, bool bPrimary = false, const FText& Tip = {}, TAttribute<bool> Enabled = true);
 	TAttribute<EVisibility> When(TFunction<bool()> Condition);
+	/** Delete stays in this panel. Otherwise it would reach the level editor and remove the selected actor. */
+	TSharedRef<SWidget> KeepDelete(const TSharedRef<SWidget>& Content, TFunction<void()> Run = {});
 	/** Search in the coordinate system registry. */
 	TSharedRef<SWidget> CrsPicker(ERailwayCrsKind Kind, TFunction<void(const FString&)> Picked);
 	TSharedRef<SWidget> IssueLine(const FRailwayEditorIssue& Issue);

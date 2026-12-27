@@ -108,13 +108,13 @@ int32 SRailwayHeightProfile::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 	{
 		const double X = P.X(S);
 		Pen.Line(X, 0, X, P.CantBand().Bottom, Grid, 1, 1);
-		Pen.Text(FString::Printf(TEXT("%.*f m"), Decimals(StepS), S), X + 3, Stations.Top + 2, Ink, 1);
+		Pen.Text(Number(S, Decimals(StepS)).ToString() + TEXT(" m"), X + 3, Stations.Top + 2, Ink, 1);
 	}
 	for (double Z = FMath::CeilToDouble(Low / StepZ) * StepZ; Z <= High; Z += StepZ)
 	{
 		const double Y = P.Y(P.ToLocal(Z));
 		Pen.Line(Left, Y, Right, Y, Grid, 1, 1);
-		const FString T = FString::Printf(TEXT("%.*f"), Decimals(StepZ), Z);
+		const FString T = Number(Z, Decimals(StepZ)).ToString();
 		Pen.Text(T, Left - 5 - Pen.SizeOf(T).X, Y - 7, Ink, 1);
 	}
 	for (const double Y : {Bottom, P.GradeBand().Top, P.PlanBand().Top, P.CantBand().Top, P.CantBand().Bottom}) Pen.Line(0, Y, Right, Y, Faint, 1, 1);
@@ -190,7 +190,7 @@ int32 SRailwayHeightProfile::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 			Whole.Add(At);
 			if (Changed && Q.X >= Changed->Range.X && Q.X <= Changed->Range.Y) Part.Add(At);
 		}
-		const bool bWrong = Draft.IsRefused() || Draft.Has(ERailwayIssueSeverity::Error);
+		const bool bWrong = Draft.IsWrong();
 		if (Changed)
 		{
 			// What is saved, for comparison
@@ -232,7 +232,7 @@ int32 SRailwayHeightProfile::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 			{
 				const double A = P.X(D.Profile[I].Station), B = P.X(D.Profile[I + 1].Station), G1 = Info[I].GradeAfter;
 				Pen.Line(A, Grades.Top, A, Grades.Bottom, Faint, 1, 2);
-				Pen.Between(FString::Printf(TEXT("%s %.2f \u2030"), G1 > 5e-6 ? TEXT("/") : G1 < -5e-6 ? TEXT("\\") : TEXT("-"), G1 * 1000), FMath::Max(A, Left), FMath::Min(B, Right), Grades.Top + 3, Ink, 2);
+				Pen.Between(FString::Printf(TEXT("%s %s \u2030"), G1 > 5e-6 ? TEXT("/") : G1 < -5e-6 ? TEXT("\\") : TEXT("-"), *Number(G1 * 1000, 2).ToString()), FMath::Max(A, Left), FMath::Min(B, Right), Grades.Top + 3, Ink, 2);
 			}
 		else Pen.Between(LOCTEXT("ZoomIn", "zoom in to see and edit the points").ToString(), Left, Right, Grades.Top + 3, Faint, 2);
 
@@ -464,7 +464,7 @@ TSharedRef<SWidget> Entry(FName Tag, const FText& Label, const FText& Tip, TFunc
 			.OnValueCommitted_Lambda([Get, Set, Step](double Value, ETextCommit::Type How)
 			{
 				if (How == ETextCommit::OnCleared) return;
-				if (const auto V = Get(); V && FMath::GridSnap(*V, Step) == Value) return; // only left the field
+				if (const auto V = Get(); V && FMath::Abs(FMath::GridSnap(*V, Step) - Value) < Step * 0.01) return; // only left the field
 				FText Error;
 				if (!Set(Value, Error) && !Error.IsEmpty()) RailwayTrackSelection::Tell(Error);
 			})
@@ -496,6 +496,7 @@ FText Reading(const FRailwayHeightProfile& P)
 FText GroundState(const FRailwayHeightProfile& P)
 {
 	if (!P.Alignment() || !URailwayTrackSettings::Get().bProfileTerrain) return {};
+	if (P.HasSeveralManifests()) return LOCTEXT("GroundSeveral", "Several sets of elevation data belong to this route. Delete the ones that are out of date.");
 	if (!P.HasTerrainData()) return LOCTEXT("GroundNone", "This route has no checked elevation data.");
 	if (P.Terrain().IsBusy()) return LOCTEXT("GroundBusy", "Reading elevation data...");
 	if (!P.Terrain().Problem().IsEmpty()) return FText::FromString(P.Terrain().Problem());
@@ -620,9 +621,9 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 		+ Slot()[Limit(TEXT("Profile.SuggestRadius"), LOCTEXT("SuggestRadius", "Vertical Radius (m)"), LOCTEXT("SuggestRadiusTip", "Of all suggested vertical curves. There is no default."), &URailwayTrackSettings::SuggestRadiusMeters, 0)]
 		+ Slot()[Limit(TEXT("Profile.SuggestAbove"), LOCTEXT("SuggestAbove", "Above Terrain (m)"), LOCTEXT("SuggestAboveTip", "Wanted height of the top of rail above the terrain. May be negative."), &URailwayTrackSettings::SuggestAboveMeters, -1e6)]
 		+ Slot()[RailwayUi::Button(TEXT("Profile.Suggest"), LOCTEXT("Suggest", "Suggest"), Run([P](FText& E) { return P->Suggest(E); }), false, LOCTEXT("SuggestTip", "Shows a preview between the first and the last selected height point, or for the whole track. Both ends keep their height. Nothing changes before Apply."),
-			TAttribute<bool>::CreateLambda([P] { return P->Alignment() && !P->Terrain().Samples().IsEmpty() && !P->Terrain().IsBusy(); }))]
+			TAttribute<bool>::CreateLambda([P] { return P->Alignment() != nullptr; }))] // what is missing is said on a click
 	];
-	return SNew(SSplitter)
+	return RailwayUi::KeepDelete(SNew(SSplitter)
 		+ SSplitter::Slot().Value(.26f)[SNew(SScrollBox) + SScrollBox::Slot()[Controls]]
 		+ SSplitter::Slot().Value(.74f)
 		[
@@ -634,7 +635,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Reading")).Text_Lambda([P] { return Reading(*P); })]
 				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Ground")).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text_Lambda([P] { return GroundState(*P); })]
 			]
-		];
+		], Run([P](FText& E) { return P->IsDragging() || P->Selected().IsEmpty() || P->DeleteSelected(E); }));
 }
 
 #undef LOCTEXT_NAMESPACE

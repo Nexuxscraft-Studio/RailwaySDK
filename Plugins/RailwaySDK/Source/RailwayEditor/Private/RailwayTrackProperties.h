@@ -38,7 +38,7 @@ namespace RailwayTrackSelection
 }
 
 /** Values of a selected track, section or segment for the panel Route Properties. Several at once show shared values; different ones appear as Multiple Values. */
-UCLASS(Transient, meta = (PrioritizeCategories = "Selection Geometry Height Cant"))
+UCLASS(Transient, meta = (PrioritizeCategories = "Selection Construction Geometry Height Cant"))
 class URailwayTrackProperties : public UObject
 {
 	GENERATED_BODY()
@@ -83,15 +83,15 @@ public:
 	double ArcAngleDegrees = 0;
 
 	/** The same value as the radius: 1 / radius, positive to the right. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Curvature (1/m)", EditCondition = "bArc", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Curvature (1/m)", MaxFractionalDigits = 9, EditCondition = "bArc", HideEditConditionToggle, EditConditionHides))
 	double CurvaturePerMeter = 0;
 
 	/** 1 / radius, positive to the right, 0 is straight. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Curvature (1/m)", EditCondition = "bTransition", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Curvature (1/m)", MaxFractionalDigits = 9, EditCondition = "bTransition", HideEditConditionToggle, EditConditionHides))
 	double StartCurvaturePerMeter = 0;
 
 	/** 1 / radius, positive to the right, 0 is straight. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "End Curvature (1/m)", EditCondition = "bTransition", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "End Curvature (1/m)", MaxFractionalDigits = 9, EditCondition = "bTransition", HideEditConditionToggle, EditConditionHides))
 	double EndCurvaturePerMeter = 0;
 
 	/** Clockwise from the north of the map grid. A new value turns the whole track around its start. */
@@ -155,12 +155,17 @@ public:
 	bool bValid = false;
 
 	FRailwaySelectionItem Item;
+	double ExactCurvature = 0; // of a curve, not rounded for display
 
 	/** False if the item does not exist any more. */
 	bool Read(const FRailwaySelectionItem& InItem);
+	virtual void PreEditChange(FProperty* Property) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	/** A new value is being used. Reading the objects again now would overwrite it. */
+	static bool IsInUse() { return bInUse; }
 
 private:
+	static bool bInUse;
 	/** The change of the track for a new value of Member. Unset if Member is not a value of the geometry. */
 	TFunction<Railway::Edit::FChanged(const Railway::Track::FTrackAlignmentDesc&)> ChangeFor(FName Member, FName& OutTrack) const;
 };

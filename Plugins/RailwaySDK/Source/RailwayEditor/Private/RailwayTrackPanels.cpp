@@ -20,6 +20,9 @@
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
 
+using Railway::Track::FTrackAlignment;
+using Railway::Track::FTrackAlignmentDesc;
+
 namespace
 {
 /** Settings of Lay Track, limited to some categories. A change applies at once to the preview. */
@@ -196,7 +199,13 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeCommands()
 		];
 }
 
-bool RailwayTrackCommands::Split(const TOptional<FRailwayTrackPlace>& Place, FText& Error)
+TOptional<FRailwayTrackPlace> RailwayTrackCommands::MarkedPlace()
+{
+	const auto& Mark = FRailwayTrackDraft::Get().Marked();
+	return Mark && RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()).Contains(Mark->Track) ? Mark : TOptional<FRailwayTrackPlace>();
+}
+
+bool RailwayTrackCommands::Split(TOptional<FRailwayTrackPlace> Place, FText& Error)
 {
 	auto& Draft = FRailwayTrackDraft::Get();
 	if (!IsReady(Error)) return false;
@@ -252,6 +261,17 @@ FText RailwayTrackCommands::DescribeJoin()
 	return Text = FText::Join(INVTEXT(" "), Lines);
 }
 
+FText RailwayTrackCommands::DescribeDraft()
+{
+	const auto& D = FRailwayTrackDraft::Get();
+	FText Why;
+	if (!D.IsActive()) return LOCTEXT("ChangeRefused", "Not changed");
+	// The draft stays when something else is selected, so it always says which track it is about.
+	const auto* View = URailwayTrackEditing::Get()->Find(D.Changed()[0].Id);
+	const FText Of = D.Changed().Num() > 1 ? FText::Format(LOCTEXT("ChangeSeveral", "{0} tracks"), D.Changed().Num()) : View && View->Stored() ? View->Stored()->DisplayName : FText();
+	return FText::Format(D.CanApply(Why) || D.IsDragging() ? LOCTEXT("ChangePending", "Preview of {0}, not applied yet") : LOCTEXT("ChangeImpossible", "Preview of {0} that cannot be applied"), Of);
+}
+
 TSharedRef<SWidget> RailwayTrackPanels::MakeDraft()
 {
 	const auto Lines = [](ERailwayIssueSeverity Severity)
@@ -276,12 +296,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeDraft()
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).Tag(TEXT("Change.State")).Font(FAppStyle::GetFontStyle("BoldFont")).AutoWrapText(true).Text_Lambda([]
-					{
-						const auto& D = FRailwayTrackDraft::Get();
-						FText Why;
-						return !D.IsActive() ? LOCTEXT("ChangeRefused", "Not changed") : D.CanApply(Why) || D.IsDragging() ? LOCTEXT("ChangePending", "Preview, not applied yet") : LOCTEXT("ChangeImpossible", "Preview that cannot be applied");
-					})
+					SNew(STextBlock).Tag(TEXT("Change.State")).Font(FAppStyle::GetFontStyle("BoldFont")).AutoWrapText(true).Text_Static(&RailwayTrackCommands::DescribeDraft)
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0)
 				[
@@ -327,7 +342,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightsRule()
 TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
 {
 	const auto Save = [] { URailwayTrackSettings::Get().SaveConfig(); URailwayTrackSettings::Get().Changed(); };
-	const auto Place = [] { return FRailwayTrackDraft::Get().Marked(); };
+	const auto Place = [] { return RailwayTrackCommands::MarkedPlace(); };
 	return SNew(SVerticalBox).Visibility(RailwayUi::When([] { return URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem); }))
 		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)
 		[
@@ -366,8 +381,13 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
 					if (How == ETextCommit::OnCleared) return;
 					const auto P = Place();
 					const auto Tracks = RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection());
-					const FName Track = P && Tracks.Contains(P->Track) ? P->Track : Tracks.IsEmpty() ? NAME_None : Tracks[0];
-					if (!Track.IsNone() && FMath::IsFinite(Value) && (!P || P->Track != Track || Value != FMath::GridSnap(P->Station, 1e-4))) FRailwayTrackDraft::Get().SetMarked(FRailwayTrackPlace{Track, Value});
+					const FName Track = P ? P->Track : Tracks.IsEmpty() ? NAME_None : Tracks[0];
+					if (Track.IsNone() || (P && FMath::Abs(Value - FMath::GridSnap(P->Station, 1e-4)) < 1e-6)) return; // only left the field
+					FTrackAlignmentDesc Desc;
+					std::shared_ptr<const FTrackAlignment> Geometry;
+					if (!FRailwayTrackDraft::Get().Read(Track, Desc, Geometry)) return;
+					if (Value >= 0 && Value <= Geometry->GetHorizontalLength()) FRailwayTrackDraft::Get().SetMarked(FRailwayTrackPlace{Track, Value});
+					else RailwayTrackSelection::Tell(FText::Format(LOCTEXT("PlaceOutside", "The track goes from 0 to {0} m."), RailwayTrackText::Number(Geometry->GetHorizontalLength(), 2)));
 				})
 			]
 			+ SHorizontalBox::Slot().AutoWidth()

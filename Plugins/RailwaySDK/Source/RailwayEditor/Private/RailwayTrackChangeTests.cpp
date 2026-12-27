@@ -1,6 +1,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 // Build 006.8: changes of laid track in the editor: draft, split, join, reverse, connections, sections and undo. Synthetic values.
 #include "RailwayTrackDraft.h"
+#include "RailwayTrackHandles.h"
+#include "RailwayTrackPanels.h"
+#include "RailwayTrackProperties.h"
+#include "RailwayVisualDefinitions.h"
 #include "RailwayTrackTestTools.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 
@@ -104,7 +108,7 @@ bool FRailwayChangeDraftTest::RunTest(const FString&)
 	TestEqual(TEXT("Nothing is written"), Dump(), Laid);
 	TestEqual(TEXT("No undo step"), UndoSteps(), Steps);
 	TestEqual(TEXT("Preview has the new length"), Draft().Find(Id)->Track->GetHorizontalLength(), Before->GetHorizontalLength() + 30, 1e-9);
-	TestEqual(TEXT("All later segments move"), Draft().Find(Id)->Moved, 4);
+	TestEqual(TEXT("All later segments move"), Draft().Find(Id)->Moved.Num(), 4);
 	TestTrue(TEXT("Effects are named"), Draft().Effects().Num() >= 2);
 
 	// A second change adds to the first; an impossible one leaves the draft alone.
@@ -331,6 +335,312 @@ bool FRailwayChangeReverseTest::RunTest(const FString&)
 	TestEqual(TEXT("As before"), Dump(), Old);
 	TestFalse(TEXT("Nothing selected"), Editing().Reverse({}, Error));
 	Draft().SetMarked({});
+	return true;
+}
+
+/** Cases found by the independent review. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayChangeReviewTest, "Railway.Editor.Change.Review", TestFlags)
+bool FRailwayChangeReviewTest::RunTest(const FString&)
+{
+	FBench Bench(*this);
+	FHand Hand{*this};
+	Draft().Cancel();
+	const FName Id = LayCurve(*this, Hand, Bench.S);
+	FText Error;
+	const auto Length = [&](FName Track) { return Editing().Find(Track)->Track->GetHorizontalLength(); };
+
+	// The mark goes along with a change and disappears with undo, which does not say where stations went.
+	const double L = Length(Id);
+	Draft().SetMarked(FRailwayTrackPlace{Id, 120});
+	TestTrue(TEXT("Reverse, the ID given twice"), Editing().Reverse({Id, Id}, Error));
+	TestTrue(TEXT("Turned once"), Draft().Marked() && FMath::Abs(Draft().Marked()->Station - (L - 120)) < 1e-9 && Editing().Find(Id)->Data.HorizontalElements[1].EndCurvaturePerMeter < 0);
+	TestTrue(TEXT("Undo"), Undo());
+	Editing().Tracks();
+	TestTrue(TEXT("No mark in a wrong place after undo"), !Draft().Marked());
+
+	// Split at the mark selects both parts, so that Join is offered; the mark survives joining.
+	Draft().SetMarked(FRailwayTrackPlace{Id, 60});
+	const FString Whole1 = Dump();
+	TestTrue(TEXT("Split at the mark: ") + Error.ToString(), RailwayTrackCommands::Split(Draft().Marked(), Error));
+	TestTrue(TEXT("Both parts are selected"), URailwayEditorSubsystem::Get()->Selection().Num() == 2 && RailwayTrackCommands::DescribeJoin().ToString().Contains(TEXT("can be joined")));
+	const FName Second = Editing().Tracks()[Editing().Tracks()[0].Id == Id ? 1 : 0].Id;
+	Draft().SetMarked(FRailwayTrackPlace{Second, 30});
+	// Three parts: joining the middle one keeps the connection at its other end.
+	FName Third;
+	TestTrue(TEXT("Split again: ") + Error.ToString(), Editing().Split(Second, 80, Error, &Third));
+	TestTrue(TEXT("Join: ") + Error.ToString(), Editing().Join(Id, Second, Error));
+	TestTrue(TEXT("The mark goes to the joined track"), Draft().Marked() && Draft().Marked()->Track == Id && FMath::Abs(Draft().Marked()->Station - 90) < 1e-6);
+	const auto* Joint = Editing().ConnectionAt({Third, ERailwayTrackEnd::Start});
+	TestTrue(TEXT("The far connection now belongs to the joined track"), Joint && Joint->Has(Id, ERailwayTrackEnd::End));
+	TestTrue(TEXT("Back"), Undo() && Undo() && Undo() && Dump() == Whole1);
+
+	// A refused change writes nothing, places no actor and leaves no package dirty.
+	{
+		auto* Asset = Editing().Find(Id)->Asset.Get();
+		const int32 Actors = Bench.Actors(), Steps = UndoSteps();
+		Asset->GetPackage()->SetDirtyFlag(false);
+		TestFalse(TEXT("Reverse something that does not exist"), Editing().Reverse({Id, TEXT("nothing")}, Error));
+		TestFalse(TEXT("Split at the end"), Editing().Split(Id, L, Error));
+		TestTrue(TEXT("Nothing changed"), Dump() == Whole1 && !Asset->GetPackage()->IsDirty() && Bench.Actors() == Actors && UndoSteps() == Steps);
+	}
+
+	// The preview names its track, also when another one is selected.
+	const FName Other = LayCurve(*this, Hand, Bench.S, 400);
+	TestTrue(TEXT("Change the first"), Draft().Change(Id, ToLength(0, 130), Error));
+	URailwayEditorSubsystem::Get()->Select({Whole(Other)});
+	TestTrue(TEXT("The panel names the changed track"), RailwayTrackCommands::DescribeDraft().ToString().Contains(Editing().Find(Id)->Stored()->DisplayName.ToString()));
+	Draft().Cancel();
+
+	// Mixed constructions of several tracks, one value for all. The panel follows every change of the tracks, also in the middle of this one.
+	{
+		const TSoftObjectPtr<URailwayTrackVisualDefinition> Was = Editing().Find(Id)->Stored()->Visual, Ballast(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast_Wood.DA_SYNTH_TrackVisual_1000_Ballast_Wood")));
+		TArray<TStrongObjectPtr<URailwayTrackProperties>> Shown;
+		TArray<const UObject*> Objects;
+		for (const FName Track : {Id, Other})
+		{
+			Shown.Emplace(NewObject<URailwayTrackProperties>());
+			Shown.Last()->Read(Whole(Track));
+			Objects.Add(Shown.Last().Get());
+		}
+		const auto Again = Draft().OnChanged.AddLambda([&Shown] { if (!URailwayTrackProperties::IsInUse()) for (const auto& One : Shown) One->Read(FRailwaySelectionItem(One->Item)); });
+		auto* Property = URailwayTrackProperties::StaticClass()->FindPropertyByName(TEXT("Visual"));
+		const auto Set = [&](const TArray<int32>& Which, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Value)
+		{
+			TArray<const UObject*> Edited;
+			for (const int32 I : Which) Edited.Add(Objects[I]);
+			for (const int32 I : Which) { Shown[I]->PreEditChange(Property); Shown[I]->Visual = Value; }
+			for (const int32 I : Which)
+			{
+				FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet, Edited);
+				Shown[I]->PostEditChangeProperty(Event);
+			}
+			Editing().Tracks();
+		};
+		const auto Of = [](FName Track) { return Editing().Find(Track)->Stored()->Visual; };
+		if (Ballast.LoadSynchronous() && Of(Id).IsNull() && Of(Other).IsNull())
+		{
+			Set({1}, Ballast);
+			TestTrue(TEXT("Only the second track has the construction"), Of(Id).IsNull() && Of(Other) == Ballast);
+			Set({0, 1}, {});
+			TestTrue(TEXT("Both without"), Of(Id).IsNull() && Of(Other).IsNull());
+			Set({0}, Ballast);
+			Set({0, 1}, {});
+			TestTrue(TEXT("Both without, the other way round"), Of(Id).IsNull() && Of(Other).IsNull());
+			Set({0, 1}, Ballast);
+			TestTrue(TEXT("Both with it"), Of(Id) == Ballast && Of(Other) == Ballast);
+			for (int32 I = 0; I < 5; ++I) TestTrue(TEXT("Undo a construction"), Undo());
+			Editing().Tracks();
+		}
+		else AddInfo(TEXT("NOT RUN: construction asset not found or already used"));
+		TestTrue(TEXT("Constructions as before"), Of(Id) == Was);
+		Draft().OnChanged.Remove(Again);
+	}
+
+	// Buttons act on the mark only if its track is selected.
+	Draft().SetMarked(FRailwayTrackPlace{Id, 50});
+	TestFalse(TEXT("Mark on a track that is not selected"), RailwayTrackCommands::MarkedPlace().IsSet());
+	URailwayEditorSubsystem::Get()->Select({Whole(Id)});
+	TestTrue(TEXT("Mark on the selected track"), RailwayTrackCommands::MarkedPlace().IsSet());
+
+	// Undo while something is dragged ends the drag; the handle then points to nothing that exists any more.
+	{
+		TestTrue(TEXT("Split"), Editing().Split(Id, 250, Error));
+		TestTrue(TEXT("Join again"), Editing().Join(Id, Editing().Tracks()[1].Id == Id ? Editing().Tracks()[2].Id : Editing().Tracks()[1].Id, Error));
+		Draft().BeginDrag();
+		TestTrue(TEXT("Drag"), Draft().Change(Id, ToLength(0, 133), Error));
+		TestTrue(TEXT("Undo while dragging"), Undo());
+		Editing().Tracks();
+		TestTrue(TEXT("The drag has ended"), !Draft().IsDragging() && !Draft().IsActive());
+		FRailwayTrackHandle Stale;
+		Stale.Track = Id;
+		Stale.First = Stale.Last = 99;
+		TestFalse(TEXT("Old handle"), RailwayTrackHandles::Drag(Stale, FVector::ZeroVector, Error));
+		TestTrue(TEXT("Undo the split"), Undo());
+		Editing().Tracks();
+	}
+
+	// A curvature step that would appear at a connection
+	{
+		FName Rest;
+		const auto View = *Editing().Find(Other);
+		const FVector2D Arc = View.Range(2, 2);
+		TestTrue(TEXT("Split in the curve: ") + Error.ToString(), Editing().Split(Other, (Arc.X + Arc.Y) / 2, Error, &Rest));
+		Bench.S.Hold = ERailwayHold::End;
+		TestTrue(TEXT("Radius of one half: ") + Error.ToString(), Draft().Change(Other, ToRadius(2, 230), Error));
+		TestTrue(TEXT("The step at the connection is named"), Draft().Messages().ContainsByPredicate([](const auto& M) { return M.Severity == ERailwayIssueSeverity::Warning && M.Text.ToString().Contains(TEXT("at the connection between")); }));
+		Draft().Cancel();
+		Bench.S.Hold = ERailwayHold::Start;
+	}
+	return true;
+}
+
+/** A closed circle of two tracks: joined, it is connected with itself; split and reversed it stays closed. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayChangeRingTest, "Railway.Editor.Change.Ring", TestFlags)
+bool FRailwayChangeRingTest::RunTest(const FString&)
+{
+	FBench Bench(*this);
+	FHand Hand{*this};
+	Draft().Cancel();
+	const FName Id = LayCurve(*this, Hand, Bench.S);
+	FText Error;
+	// A closed plan of straights and half circles, written into the laid track.
+	{
+		auto* Asset = Editing().Find(Id)->Asset.Get();
+		FTrackAlignmentDesc D;
+		TArray<FText> Errors;
+		if (!TestTrue(TEXT("Read"), Unreal::ToDesc(Editing().Find(Id)->Data, D, Errors) && D.Horizontal.size() > 4)) return false;
+		D.Horizontal.resize(4);
+		for (int32 I = 0; I < 4; ++I)
+		{
+			auto& E = D.Horizontal[I];
+			const bool bArc = I % 2 == 1;
+			E.Type = bArc ? EHorizontalElementType::Arc : EHorizontalElementType::Straight;
+			E.StartCurvature = E.EndCurvature = bArc ? 1. / 100 : 0;
+			E.Length = bArc ? UE_DOUBLE_PI * 100 : 150;
+		}
+		const double L = Railway::Edit::LengthOf(D);
+		D.Profile = {{0, 5, 0}, {L, 5, 0}};
+		D.Cant = {{0, 0}, {L, 0}};
+		Unreal::FromDesc(D, Asset->FindTrack(Id)->Data);
+		Asset->MarkChanged();
+		if (!TestTrue(TEXT("Closed plan"), Editing().Find(Id) && Editing().Find(Id)->Track)) return false;
+	}
+	const auto Closed = [&](const TCHAR* When, int32 Tracks)
+	{
+		int32 Connections = 0;
+		for (const auto& Asset : Editing().Assets()) Connections += Asset->Connections.Num();
+		TestEqual(FString(When) + TEXT(": tracks"), Editing().Tracks().Num(), Tracks);
+		TestEqual(FString(When) + TEXT(": connections"), Connections, Tracks);
+		for (const auto& View : Editing().Tracks())
+			for (const auto End : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End}) TestNotNull(FString(When) + TEXT(": every end is connected"), Editing().ConnectionAt({View.Id, End}));
+		TArray<FRailwayEditorIssue> Issues;
+		Editing().Validate(Issues);
+		for (const auto& I : Issues)
+			if (I.Severity == ERailwayIssueSeverity::Error) AddError(FString(When) + TEXT(": ") + I.What.ToString());
+	};
+	FName Second;
+	TestTrue(TEXT("Split: ") + Error.ToString(), Editing().Split(Id, 300, Error, &Second));
+	TestTrue(TEXT("Close: ") + Error.ToString(), Editing().Connect({TPair<FRailwayTrackEnd, FRailwayTrackEnd>(FRailwayTrackEnd{Id, ERailwayTrackEnd::Start}, FRailwayTrackEnd{Second, ERailwayTrackEnd::End})}, Error));
+	Closed(TEXT("Two tracks"), 2);
+	const FString Two = Dump();
+	TestTrue(TEXT("Join: ") + Error.ToString(), Editing().Join(Id, Second, Error));
+	Closed(TEXT("Joined"), 1);
+	TestTrue(TEXT("Reverse: ") + Error.ToString(), Editing().Reverse({Id}, Error));
+	Closed(TEXT("Reversed"), 1);
+	TestTrue(TEXT("Split again: ") + Error.ToString(), Editing().Split(Id, 420, Error));
+	Closed(TEXT("Split again"), 2);
+	// One end alone cannot move away from its own other end.
+	Bench.S.Hold = ERailwayHold::Start;
+	TestTrue(TEXT("Longer: ") + Error.ToString(), Draft().Change(Id, ToLength(0, 160), Error));
+	TestFalse(TEXT("The ring is not torn"), Draft().Apply(Error));
+	Draft().Cancel();
+	TestTrue(TEXT("Back"), Undo() && Undo() && Undo() && Dump() == Two);
+	return true;
+}
+
+/** 100 random steps, then all of them back and forward again. Every state must be exactly the one that was there before. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayChangeSequenceTest, "Railway.Editor.Change.Sequence", TestFlags)
+bool FRailwayChangeSequenceTest::RunTest(const FString&)
+{
+	using namespace Railway::Edit;
+	FBench Bench(*this);
+	FHand Hand{*this};
+	Draft().Cancel();
+	LayCurve(*this, Hand, Bench.S);
+	LayCurve(*this, Hand, Bench.S, 500);
+	if (HasAnyErrors()) return false;
+	FRandomStream Random(608);
+	TArray<FString> States{Dump()};
+	TMap<FString, int32> Done;
+	int32 Refused = 0;
+	const int32 First = UndoSteps();
+	for (int32 Try = 0; Try < 2000 && States.Num() <= 100; ++Try)
+	{
+		const auto Tracks = Editing().Tracks();
+		const auto& View = Tracks[Random.RandHelper(Tracks.Num())];
+		const FName Id = View.Id;
+		const double Length = View.Track->GetHorizontalLength(), S = Random.FRandRange(0.f, 1.f) * Length;
+		const int32 Element = Random.RandHelper(View.Data.HorizontalElements.Num());
+		const int32 Steps = UndoSteps();
+		FText Error;
+		FString What;
+		bool bDone = false;
+		FRailwayTrackDraft::FChange Change;
+		FChangeRules Rules;
+		Rules.Hold = EHold(Random.RandHelper(3));
+		Rules.Heights = EHeights(Random.RandHelper(2));
+		switch (Random.RandHelper(9))
+		{
+		case 0:
+			What = TEXT("length");
+			Change = [=, L = View.Data.HorizontalElements[Element].LengthMeters * Random.FRandRange(.7f, 1.4f)](const FTrackAlignmentDesc& D) { FElementChange C{size_t(Element)}; C.Length = L; return ChangeElement(D, C, Rules); };
+			break;
+		case 1:
+			What = TEXT("radius");
+			Change = [=, F = Random.FRandRange(.8f, 1.3f)](const FTrackAlignmentDesc& D) { FElementChange C{size_t(Element)}; C.StartCurvature = D.Horizontal[Element].StartCurvature * F; return ChangeElement(D, C, Rules); };
+			break;
+		case 2:
+			What = TEXT("height");
+			Change = [=, Rise = Random.FRandRange(-1.f, 1.f)](const FTrackAlignmentDesc& D) { return SetHeightAt(D, S, ElevationAt(D.Profile, S) + Rise, 15, Rules.Heights); };
+			break;
+		case 3:
+			What = TEXT("cant");
+			Change = [=, Cant = Random.FRandRange(-.08f, .08f)](const FTrackAlignmentDesc& D) { return InsertCantPoint(D, S, Cant); };
+			break;
+		case 4:
+			What = TEXT("vertical curve");
+			Change = [=, Point = size_t(Random.RandHelper(8)), L = Random.FRandRange(1.f, 40.f)](const FTrackAlignmentDesc& D) { return SetVerticalCurves(D, std::span(&Point, 1), L, {}); };
+			break;
+		case 5:
+			What = TEXT("move");
+			Change = [=, X = Random.FRandRange(-20.f, 20.f), H = Random.FRandRange(-1.f, 1.f)](const FTrackAlignmentDesc& D) { FTrackMove M; M.X = D.StartPosition.X + X; M.Heading = D.StartHeading + H; return MoveTrack(D, M); };
+			break;
+		case 6:
+			What = TEXT("split");
+			bDone = Tracks.Num() < 8 && Editing().Split(Id, S, Error);
+			break;
+		case 7:
+			What = TEXT("join");
+			for (const auto& Other : Tracks)
+				if (Other.Id != Id && Editing().PlanJoin(Id, Other.Id).Problems.IsEmpty())
+				{
+					bDone = Editing().Join(Id, Other.Id, Error);
+					break;
+				}
+			break;
+		default:
+			What = TEXT("reverse");
+			bDone = Editing().Reverse({Id}, Error);
+		}
+		if (Change)
+		{
+			bDone = Draft().Change(Id, Change, Error) && Draft().Apply(Error);
+			if (!bDone) Draft().Cancel();
+		}
+		const FString Now = Dump();
+		if (!bDone || Now == States.Last())
+		{
+			++Refused;
+			if (!TestEqual(What + TEXT(": a refused step changes nothing"), Now, States.Last()) || !TestEqual(What + TEXT(": no undo step"), UndoSteps(), Steps)) return false;
+			continue;
+		}
+		++Done.FindOrAdd(What);
+		if (!TestEqual(What + TEXT(": one undo step"), UndoSteps(), Steps + 1)) return false;
+		TArray<FRailwayEditorIssue> Issues;
+		Editing().Validate(Issues);
+		for (const auto& I : Issues)
+			if (I.Severity == ERailwayIssueSeverity::Error) { AddError(What + TEXT(": ") + I.What.ToString()); return false; }
+		States.Add(Now);
+	}
+	FString Text;
+	for (const auto& [Name, Count] : Done) Text += FString::Printf(TEXT("%s %d, "), *Name, Count);
+	AddInfo(FString::Printf(TEXT("%s%d refused"), *Text, Refused));
+	TestTrue(TEXT("Every kind of step was done"), Done.Num() == 9 && States.Num() == 101);
+	for (int32 I = States.Num() - 2; I >= 0; --I)
+		if (!TestTrue(FString::Printf(TEXT("Back to step %d"), I), Undo() && Dump() == States[I])) return false;
+	TestEqual(TEXT("As many undo steps as before"), UndoSteps(), First);
+	for (int32 I = 1; I < States.Num(); ++I)
+		if (!TestTrue(FString::Printf(TEXT("Forward to step %d"), I), Redo() && Dump() == States[I])) return false;
 	return true;
 }
 #endif

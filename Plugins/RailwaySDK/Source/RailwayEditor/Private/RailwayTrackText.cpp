@@ -4,9 +4,11 @@
 
 FText RailwayTrackText::Number(double Value, int32 Digits)
 {
-	FString Text = FString::Printf(TEXT("%.*f"), Digits, Value);
-	if (Text.StartsWith(TEXT("-")) && FCString::Atod(*Text) == 0) Text.RightChopInline(1);
-	return FText::FromString(MoveTemp(Text));
+	if (!FMath::IsFinite(Value)) return FText::FromString(FString::Printf(TEXT("%f"), Value));
+	// With the decimal separator of the number fields
+	FNumberFormattingOptions Options;
+	Options.SetUseGrouping(false).SetMinimumFractionalDigits(Digits).SetMaximumFractionalDigits(Digits);
+	return FText::AsNumber(FMath::Abs(Value) < 0.5 * FMath::Pow(10., -Digits) ? 0. : Value, &Options);
 }
 
 FText RailwayTrackText::Explain(const Railway::Edit::FChangeIssue& I)
@@ -31,6 +33,7 @@ FText RailwayTrackText::Explain(const Railway::Edit::FChangeIssue& I)
 	case FixedTransition: return LOCTEXT("ChangeFixedTransition", "The transitions alone would turn further than the whole curve. Use a smaller radius or shorter transitions.");
 	case FixedNoSpace: return FText::Format(LOCTEXT("ChangeFixedNoSpace", "There is not enough space between the fixed ends. A straight beside the curve would be {0} m long."), Number(I.Value, 2));
 	case FixedSide: return LOCTEXT("ChangeFixedSide", "With this length the curve would have to turn to the other side.");
+	case FixedGrade: return LOCTEXT("ChangeFixedGrade", "The track would get another length, and with one gradient from end to end the gradient at the fixed ends would change. Change the height at a place in between first, or choose which side may move.");
 	case InsideCurve: return FText::Format(LOCTEXT("ChangeInsideCurve", "The place at {0} m lies inside of a vertical curve. Move or shorten that curve first."), At);
 	case NoRoom: return FText::Format(LOCTEXT("ChangeNoRoom", "There is no room for a vertical curve at {0} m."), At);
 	case CurveOverlap: return FText::Format(LOCTEXT("ChangeCurveOverlap", "Vertical curves would overlap by {0} m before {1} m. Shorten one of them or keep more distance."), Number(I.Value, 2), At);

@@ -78,7 +78,7 @@ struct FRailwayTrackChange
 
 /**
  * Where the stations of a track went. For data that name a place in a track. Pieces that are not listed are gone; To is None if the
- * whole track is gone. Undo and redo do not send it, because they bring back such data themselves if they are part of the undo step.
+ * whole track is gone. Sent inside the undo step, after the tracks have changed. Undo and redo do not send it, because they bring back such data themselves if they are part of the undo step.
  */
 struct FRailwayStationChange
 {
@@ -144,8 +144,8 @@ public:
 	FText WhyNotConnected(const FRailwayTrackEnd& A, const FRailwayTrackEnd& B, FText* Warning = nullptr);
 	/** The same for any two ends, both seen in the direction that leaves their track. */
 	static FText WhyNotFitting(const Railway::Edit::FEnd& A, const Railway::Edit::FEnd& B, double GaugeA, double GaugeB);
-	/** Connections that would not fit any more with this geometry. A connected track is never moved. */
-	TArray<FText> BrokenBy(const TMap<FName, const Railway::Track::FTrackAlignment*>& Changed);
+	/** Connections that would not fit any more with this geometry. A connected track is never moved. Warnings: they fit, but the curvature would now change there. */
+	TArray<FText> BrokenBy(const TMap<FName, const Railway::Track::FTrackAlignment*>& Changed, TArray<FText>* Warnings = nullptr);
 	/** Pairs of ends that lie in the same place, fit and are not connected. Empty Only: all tracks. */
 	TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>> OpenPairs(const TSet<FName>& Only = {});
 
@@ -188,6 +188,8 @@ public:
 	void Validate(TArray<FRailwayEditorIssue>& Issues);
 	/** Changes with the tracks and with the selection. */
 	uint32 GetVersion() const { return Version; }
+	/** An undo step is being made. OnStationsChanged follows if stations changed. */
+	bool IsChanging() const { return Changing > 0; }
 
 	/** Tracks were changed, also by undo. */
 	FSimpleMulticastDelegate OnTracksChanged;
@@ -195,6 +197,7 @@ public:
 
 private:
 	struct FEdit;
+	int32 Changing = 0;
 	bool CanChange(FText& WhyNot);
 	bool ShowTracks(float);
 	void Update();

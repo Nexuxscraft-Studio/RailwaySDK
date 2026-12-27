@@ -31,6 +31,8 @@ public:
 	const std::vector<double>& Borders() const { return Edges; }
 	const FRailwayProfileTerrain& Terrain() const { return Ground; }
 	bool HasTerrainData() const { return bTerrainData; }
+	/** More than one manifest belongs to the route, so none is used. */
+	bool HasSeveralManifests() const { return bSeveral; }
 	double ToShown(double Z) const { return Z + Offset; }
 	double ToLocal(double Shown) const { return Shown - Offset; }
 	double ElevationAt(double Station) const;
@@ -112,7 +114,7 @@ private:
 	uint32 DraftVersion = MAX_uint32, TracksVersion = MAX_uint32;
 	FVector2D Size = FVector2D(800, 400);
 	double First = 0, Middle = 0, PerMeter = 1;
-	bool bFit = true, bTerrainData = false;
+	bool bFit = true, bTerrainData = false, bSeveral = false;
 	EPoints Points = EPoints::Heights;
 	TArray<int32> Chosen;
 	TOptional<FHit> Held;

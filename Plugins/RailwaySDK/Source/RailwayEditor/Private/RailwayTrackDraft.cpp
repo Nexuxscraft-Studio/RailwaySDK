@@ -25,6 +25,25 @@ FTrackValidationPolicy DraftPolicy()
 
 FVector ToVec(const FTrackVec3& P) { return FVector(P.X, P.Y, P.Z); }
 
+/** Segment numbers as in the outliner, "4 to 9, 12". */
+FText Numbers(const TArray<int32>& Sorted)
+{
+	TArray<FText> Parts;
+	for (int32 I = 0; I < Sorted.Num();)
+	{
+		int32 J = I;
+		while (J + 1 < Sorted.Num() && Sorted[J + 1] == Sorted[J] + 1) ++J;
+		Parts.Add(I == J ? Number(Sorted[I] + 1, 0) : FText::Format(LOCTEXT("SegmentRange", "{0} to {1}"), Number(Sorted[I] + 1, 0), Number(Sorted[J] + 1, 0)));
+		I = J + 1;
+	}
+	if (Parts.Num() > 6)
+	{
+		Parts.SetNum(6);
+		Parts.Add(INVTEXT("..."));
+	}
+	return FText::Join(INVTEXT(", "), Parts);
+}
+
 /** Part of the new track that differs from the old one, and how many whole segments moved. */
 void FindDifference(FRailwayTrackDraft::FTrack& T, const FTrackAlignmentDesc& Old)
 {
@@ -36,7 +55,7 @@ void FindDifference(FRailwayTrackDraft::FTrack& T, const FTrackAlignmentDesc& Ol
 		return FVector::Dist(ToVec(A.EvaluateReferencePosition(FStation(SA)).Value), ToVec(B.EvaluateReferencePosition(FStation(SB)).Value)) > SameHere;
 	};
 	const double OldL = T.Before->GetHorizontalLength(), NewL = T.Track->GetHorizontalLength();
-	T.Moved = 0;
+	T.Moved.Reset();
 	double From = NewL, To = 0;
 	const auto Take = [&](double A, double B) { From = FMath::Min(From, A); To = FMath::Max(To, B); };
 	bool bBefore = Differs(*T.Before, 0, *T.Track, 0);
@@ -46,7 +65,7 @@ void FindDifference(FRailwayTrackDraft::FTrack& T, const FTrackAlignmentDesc& Ol
 		const bool bAfter = Differs(*T.Before, FMath::Min(OldAt[I + 1], OldL), *T.Track, FMath::Min(NewAt[I + 1], NewL));
 		const bool bOwn = A.Length != B.Length || A.StartCurvature != B.StartCurvature || A.EndCurvature != B.EndCurvature;
 		if (bBefore || bAfter || bOwn) Take(NewAt[I], NewAt[I + 1]);
-		if (bBefore && bAfter && !bOwn) ++T.Moved;
+		if ((bBefore || bAfter) && !bOwn) T.Moved.Add(I);
 		bBefore = bAfter;
 	}
 	// Heights and cant between the segment borders: from the last equal point to the first equal one, counted from both ends.
@@ -73,12 +92,14 @@ FRailwayTrackDraft& FRailwayTrackDraft::Get()
 FRailwayTrackDraft::FRailwayTrackDraft()
 {
 	TracksHandle = URailwayTrackEditing::Get()->OnTracksChanged.AddRaw(this, &FRailwayTrackDraft::OnTracksChanged);
+	SelectionHandle = URailwayEditorSubsystem::Get()->OnSelectionChanged.AddRaw(this, &FRailwayTrackDraft::OnSelectionChanged);
 	StationsHandle = URailwayTrackEditing::Get()->OnStationsChanged.AddRaw(this, &FRailwayTrackDraft::OnStationsChanged);
 }
 
 FRailwayTrackDraft::~FRailwayTrackDraft()
 {
 	if (!UObjectInitialized()) return; // the editor has already gone
+	if (auto* Editor = URailwayEditorSubsystem::Get()) Editor->OnSelectionChanged.Remove(SelectionHandle);
 	if (auto* Editing = URailwayTrackEditing::Get())
 	{
 		Editing->OnTracksChanged.Remove(TracksHandle);
@@ -154,9 +175,8 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 	const auto Refuse = [&]
 	{
 		bRefused = true;
-		Said = {{ERailwayIssueSeverity::Error, Error}};
-		if (!bDragging)
-			for (const auto& M : SavedSaid) Said.Add(M);
+		Said = {bDragging ? FMessage{ERailwayIssueSeverity::Error, Error} : NotUsed(Error)};
+		if (!bDragging) Said.Append(SavedSaid);
 		Notify();
 		return false;
 	};
@@ -223,8 +243,10 @@ void FRailwayTrackDraft::Judge()
 	auto& Editing = *URailwayTrackEditing::Get();
 	TMap<FName, const FTrackAlignment*> New;
 	for (const auto& T : Tracks) New.Add(T.Id, T.Track.get());
-	Broken = Editing.BrokenBy(New);
+	TArray<FText> Steps;
+	Broken = Editing.BrokenBy(New, &Steps);
 	for (const auto& Text : Broken) Said.Add({ERailwayIssueSeverity::Error, Text});
+	for (const auto& Text : Steps) Said.Add({ERailwayIssueSeverity::Warning, Text});
 	for (const auto& T : Tracks)
 	{
 		// Warnings that the saved track has as well are not news.
@@ -271,7 +293,7 @@ void FRailwayTrackDraft::Judge()
 			Row(bStart ? LOCTEXT("EffectStartHeight", "Start height") : LOCTEXT("EffectEndHeight", "End height"), Arrow(A.Elevation + Offset, B.Elevation + Offset, 3, TEXT("m")));
 			Row(bStart ? LOCTEXT("EffectStartGrade", "Start gradient") : LOCTEXT("EffectEndGrade", "End gradient"), Arrow(A.Grade * 1000, B.Grade * 1000, 2, TEXT("per mille")));
 		}
-		if (T.Moved > 0) Row(LOCTEXT("EffectMoved", "Other segments that move"), FText::AsNumber(T.Moved));
+		if (!T.Moved.IsEmpty()) Row(LOCTEXT("EffectMoved", "Other segments that move"), Numbers(T.Moved));
 		if (T.Range.Y > T.Range.X) Row(LOCTEXT("EffectRange", "Changed from"), FText::Format(LOCTEXT("EffectRangeValue", "{0} m to {1} m"), Number(T.Range.X, 2), Number(T.Range.Y, 2)));
 	}
 }
@@ -308,7 +330,10 @@ void FRailwayTrackDraft::EndDrag(bool bKeep)
 	{
 		Tracks = MoveTemp(Saved);
 		Mark = SavedMark;
-		const TArray<FMessage> Reasons = bKeep ? Said : TArray<FMessage>();
+		TArray<FMessage> Reasons;
+		if (bKeep)
+			for (const auto& M : Said)
+				if (M.Severity == ERailwayIssueSeverity::Error) Reasons.Add(NotUsed(M.Text));
 		Notes.Reset();
 		Judge();
 		Said.Append(Reasons);
@@ -346,6 +371,7 @@ bool FRailwayTrackDraft::Apply(FText& Error)
 	Shown.Reset();
 	Broken.Reset();
 	Notes.Reset();
+	RememberMark();
 	Notify();
 	return true;
 }
@@ -370,9 +396,11 @@ bool FRailwayTrackDraft::Cancel()
 void FRailwayTrackDraft::OnTracksChanged()
 {
 	auto& Editing = *URailwayTrackEditing::Get();
-	for (auto* Place : {&Under, &Mark})
-		if (*Place && !Editing.Find((*Place)->Track)) Place->Reset();
+	if (Under && !Editing.Find(Under->Track)) Under.Reset();
 	if (bApplying) return;
+	// Undo and changes on disk do not say where stations went, so the mark would be another place. Our own changes say it right after this.
+	if (Mark && !Editing.IsChanging())
+		if (const auto* View = Editing.Find(Mark->Track); !View || !FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&View->Data, &MarkData, 0)) Mark.Reset();
 	const auto IsOld = [&Editing](const FTrack& T)
 	{
 		const auto* View = Editing.Find(T.Id);
@@ -392,13 +420,39 @@ void FRailwayTrackDraft::OnStationsChanged(const TArray<FRailwayStationChange>& 
 	if (!Mark || bApplying) return; // a draft already counts in the new stations
 	const auto Old = *Mark;
 	bool bFound = false;
+	TOptional<FRailwayTrackPlace> New; // stays empty if the place is gone
 	for (const auto& Change : Changes)
 	{
 		if (Change.From != Old.Track) continue;
 		bFound = true;
-		if (const auto Now = Railway::Edit::MapStation(std::span(Change.Pieces.GetData(), size_t(Change.Pieces.Num())), Old.Station)) Mark = FRailwayTrackPlace{Change.To, *Now};
+		if (const auto Now = Railway::Edit::MapStation(std::span(Change.Pieces.GetData(), size_t(Change.Pieces.Num())), Old.Station); Now && !Change.To.IsNone()) New = FRailwayTrackPlace{Change.To, *Now};
 	}
-	if (bFound) Notify();
+	if (!bFound) return;
+	Mark = New;
+	RememberMark();
+	Notify();
+}
+
+void FRailwayTrackDraft::RememberMark()
+{
+	const auto* View = Mark ? URailwayTrackEditing::Get()->Find(Mark->Track) : nullptr;
+	if (View) MarkData = View->Data;
+	else Mark.Reset();
+}
+
+FRailwayTrackDraft::FMessage FRailwayTrackDraft::NotUsed(const FText& Why) const
+{
+	return {ERailwayIssueSeverity::Error, IsActive() ? FText::Format(LOCTEXT("InputNotUsed", "The last input was not used, the preview is as before. {0}"), Why) : Why};
+}
+
+/** A refused input belongs to what was selected then. */
+void FRailwayTrackDraft::OnSelectionChanged()
+{
+	if (IsActive() || bDragging || Said.IsEmpty()) return;
+	Said.Reset();
+	SavedSaid.Reset();
+	bRefused = false;
+	Notify();
 }
 
 void FRailwayTrackDraft::SetHover(const TOptional<FRailwayTrackPlace>& Place)
@@ -412,6 +466,7 @@ void FRailwayTrackDraft::SetMarked(const TOptional<FRailwayTrackPlace>& Place)
 {
 	if (Mark == Place) return;
 	Mark = Place;
+	RememberMark();
 	Notify();
 }
 

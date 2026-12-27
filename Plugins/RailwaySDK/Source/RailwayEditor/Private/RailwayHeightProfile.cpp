@@ -27,6 +27,7 @@ FRailwayHeightProfile::FRailwayHeightProfile()
 
 FRailwayHeightProfile::~FRailwayHeightProfile()
 {
+	EndDrag(false); // the panel may be closed while a point is held
 	if (auto* Registry = IAssetRegistry::Get()) Registry->OnAssetAdded().Remove(FilesHandle);
 }
 
@@ -89,6 +90,7 @@ bool FRailwayHeightProfile::Update()
 		bLookForData = false;
 		DataRoute = Route;
 		const auto Found = FRailwayGeodataImport::FindManifests(Route);
+		bSeveral = Found.Num() > 1;
 		Manifest = Found.Num() == 1 ? Found[0] : nullptr;
 	}
 	bTerrainData = Manifest.IsValid() && Context->Geo.IsValid();
@@ -263,6 +265,11 @@ bool FRailwayHeightProfile::BeginDrag(const FHit& Hit, const FVector2D& Pixel)
 bool FRailwayHeightProfile::DragTo(const FVector2D& Pixel, bool bOnlyHeight, FText& Error)
 {
 	if (!Held) return false;
+	if (!FRailwayTrackDraft::Get().IsDragging()) // ended from outside, for example by undo
+	{
+		Held.Reset();
+		return false;
+	}
 	const size_t I = size_t(Held->Index);
 	const auto Heights = FRailwayTrackDraft::Rules().Heights;
 	const auto All = Indices();

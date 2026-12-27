@@ -20,6 +20,7 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayVisualCompiler.h"
 #include "RailwayTrackEditStep.h"
+#include "RailwayTrackText.h"
 #include "RenderUnreal/RailwayTrackActor.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "UObject/UObjectIterator.h"
@@ -37,7 +38,7 @@ constexpr double SamePlace = 1e-3; // m, ends closer than this are examined for 
 
 FIntPoint CellOf(double X, double Y) { return {int32(FMath::FloorToDouble(X / EndCell)), int32(FMath::FloorToDouble(Y / EndCell))}; }
 FTrackElementId NewElementId() { return Unreal::ToElementId(FGuid::NewGuid()); }
-FText Metres(double Value, int32 Digits = 2) { return FText::FromString(FString::Printf(TEXT("%.*f"), Digits, Value)); }
+FText Metres(double Value, int32 Digits = 2) { return RailwayTrackText::Number(Value, Digits); }
 }
 
 int32 FRailwayTrackView::ElementAt(double Station) const
@@ -648,6 +649,17 @@ bool URailwayTrackEditing::PlaceActors(FText& Error)
 		if (const auto* View = Find(It->TrackId); View && View->Asset.Get() == Asset && !Shown.Contains(It->TrackId)) Shown.Add(It->TrackId, *It);
 		else Unused.Add(*It);
 	}
+	// A file that cannot be saved would leave the level and the tracks different on disk. So nothing is changed at all.
+	const auto IsProtected = [&Error](const UPackage* Package)
+	{
+		FString File;
+		if (!FPackageName::DoesPackageExist(Package->GetName(), &File) || !IFileManager::Get().IsReadOnly(*File)) return false;
+		Error = FText::Format(LOCTEXT("LevelReadOnly", "A file of the level is write-protected: {0}. Check it out or remove the protection."), FText::FromString(Package->GetName()));
+		return true;
+	};
+	for (const auto* Actor : Unused)
+		if (IsProtected(Actor->GetPackage())) return false;
+	if (!Anchor->GetLevel()->IsUsingExternalActors() && Tracks().ContainsByPredicate([&Shown](const auto& View) { return !Shown.Contains(View.Id); }) && IsProtected(Anchor->GetLevel()->GetPackage())) return false;
 	for (auto* Actor : Unused) World->EditorDestroyActor(Actor, true);
 	const FRailwayPlainActorScope Plain;
 	for (const auto& View : Tracks())

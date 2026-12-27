@@ -188,6 +188,19 @@ bool FRailwayTracksSaveTest::RunTest(const FString&)
 	}
 	IPlatformFile::GetPlatformPhysical().SetReadOnly(*AssetFile, false);
 	Editing().Reread();
+	// The file of an actor that would have to be removed counts as well: otherwise the level and the tracks would not fit on disk.
+	for (TActorIterator<ARailwayTrackActor> It(World()); It; ++It)
+	{
+		const FString ActorFile = RailwayWizard::PackageFile(It->GetPackage()->GetName(), false);
+		if (!It->IsPackageExternal() || !IFileManager::Get().FileExists(*ActorFile)) continue;
+		const int32 Had = Actors(), Steps = UndoSteps();
+		IPlatformFile::GetPlatformPhysical().SetReadOnly(*ActorFile, true);
+		FText Why;
+		TestTrue(TEXT("Actor file is write-protected"), !Editing().Delete({{RailwaySelection::Track, It->TrackId.ToString()}}, Why) && Why.ToString().Contains(TEXT("write-protected")));
+		TestTrue(TEXT("Nothing was changed"), Dump() == Data && Actors() == Had && UndoSteps() == Steps && !Editing().Assets()[0]->GetPackage()->IsDirty());
+		IPlatformFile::GetPlatformPhysical().SetReadOnly(*ActorFile, false);
+		break;
+	}
 	Purge(Before, First);
 	Purge(Before, Second);
 	return Same(*this, TEXT("Test content is gone"), Before, Content());
@@ -693,6 +706,7 @@ bool FRailwayTracksTourTest::RunTest(const FString&)
 		TestTrue(TEXT("Clicked segment is selected"), Items.Num() == 1 && Items[0].Kind == RailwaySelection::Segment && Items[0].Id == Editing().Tracks()[1].Data.HorizontalElements[0].ElementId.ToString());
 	});
 	Shot(TEXT("07_SegmentSelected"));
+	Step([Tour] { Tour->Look(110, 55, 170, 130); }, .5f);
 	Step([this, Tour]
 	{ // rectangle over the parallel tracks
 		Tour->Mouse->Aim(Tour->At(15, 80));
@@ -1009,7 +1023,7 @@ bool FRailwayTracksConstructionTest::RunTest(const FString&)
 		const auto World = [] { return GEditor->PlayWorld ? GEditor->PlayWorld.Get() : GEditor->GetEditorWorldContext().World(); };
 		const auto Right = [Run, World](int32 I, bool bWood) { const auto Parts = PartsOf(World(), Run->Ids[I]); return bWood ? Parts.IsWood() : Parts.IsSimple(); };
 		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([this, Wood, Right] { for (int32 I = 0; I < Wood.Num(); ++I) if (!Right(I, Wood[I])) return HasAnyErrors(); return true; },
-			[this, Run, Wood, World, What] { for (int32 I = 0; I < Wood.Num(); ++I) AddError(FString::Printf(TEXT("%s: track %d should have %s: %s"), What, I + 1, Wood[I] ? TEXT("sleepers, fasteners and ballast") : TEXT("simple rails"), *PartsOf(World(), Run->Ids[I]).ToString())); return true; }, 20));
+			[this, Run, Wood, World, What] { for (int32 I = 0; I < Wood.Num(); ++I) AddError(FString::Printf(TEXT("%s: track %d should have %s: %s; in the asset: %s"), What, I + 1, Wood[I] ? TEXT("sleepers, fasteners and ballast") : TEXT("simple rails"), *PartsOf(World(), Run->Ids[I]).ToString(), *Editing().Find(Run->Ids[I])->Stored()->Visual.ToString())); return true; }, 20));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, Wood, What]
 		{
 			if (HasAnyErrors()) return true;
@@ -1370,6 +1384,37 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		TestTrue(TEXT("The place in the profile is shown in the viewport"), Draft().Hover() && Draft().Hover()->Track == Id && FMath::Abs(Draft().Hover()->Station - 100) < 1);
 	});
 	Shot(TEXT("24_HeightProfile"));
+	// Delete with the focus on a button of a panel must not reach the level editor.
+	const auto DeleteOn = [this, Step, Id](FName Panel, FName Button)
+	{
+		const FUser User{*this, [Panel]() -> TSharedPtr<SWidget>
+		{
+			const auto Tab = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(Panel);
+			return Tab ? Tab->GetContent().ToSharedPtr() : nullptr;
+		}};
+		Step([User, Button, Id]
+		{
+			GEditor->SelectNone(false, true);
+			GEditor->SelectActor(const_cast<ARailwayRouteAnchor*>(URailwayEditorSubsystem::Get()->Context()->Anchor()), true, true);
+			URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Id.ToString()}});
+		}, .5f);
+		Step([this, User, Button]
+		{
+			TestTrue(TEXT("An actor is selected in the level"), GEditor->GetSelectedActorCount() == 1);
+			User.Click(Button);
+		}, .3f);
+		Step([] { FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Delete, FModifierKeysState(), 0, false, 0, 0)); }, .5f);
+		Step([this, Button, Id]
+		{
+			const auto* Context = URailwayEditorSubsystem::Get()->Context();
+			TestTrue(FString::Printf(TEXT("Delete after %s leaves the selected actor"), *Button.ToString()), Context && IsValid(Context->Anchor()));
+			GEditor->SelectNone(true, true);
+			URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Id.ToString()}});
+		}, .5f);
+	};
+	DeleteOn(TEXT("RailwayTrackProfile"), TEXT("Profile.Fit"));
+	Step([] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab); }, .5f);
+	DeleteOn(RailwayWorkspace::PropertiesTab, TEXT("Track.Connect"));
 	Step([Profile] { Profile->Move(Profile->Height(1)); Profile->Button(true); });
 	Step([Profile] { Profile->Move(FVector2D(Profile->Height(1)) + FVector2D(12, -14), {EKeys::LeftMouseButton}); });
 	Step([this, Draft] { TestTrue(TEXT("The point follows the mouse"), Draft().IsDragging() && Draft().IsActive()); });
@@ -1478,7 +1523,9 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		if (!HasAnyErrors()) TestEqual(TEXT("Tracks after playing"), Dump(), Tour->Saved);
 		Draft().Cancel();
 		URailwayEditorSubsystem::Get()->CloseRoute();
-		Tour->Made.Clean(*this, Tour->Run.Clean);
+		// For the package check: the saved route stays in this disposable copy.
+		if (FParse::Param(FCommandLine::Get(), TEXT("RailwayKeepRoute"))) AddInfo(TEXT("Kept: ") + RailwayWizard::LevelPackage(Tour->Made.Draft));
+		else Tour->Made.Clean(*this, Tour->Run.Clean);
 		return true;
 	}));
 	return true;

@@ -48,6 +48,33 @@ TAttribute<EVisibility> When(TFunction<bool()> Condition)
 
 namespace
 {
+class SKeepDelete final : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SKeepDelete) {}
+		SLATE_DEFAULT_SLOT(FArguments, Content)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& Args) { ChildSlot[Args._Content.Widget]; }
+	virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override
+	{
+		if (Event.GetKey() != EKeys::Delete) return FReply::Unhandled();
+		if (Run) Run();
+		return FReply::Handled();
+	}
+	TFunction<void()> Run;
+};
+}
+
+TSharedRef<SWidget> KeepDelete(const TSharedRef<SWidget>& Content, TFunction<void()> Run)
+{
+	const auto Panel = SNew(SKeepDelete)[Content];
+	Panel->Run = MoveTemp(Run);
+	return Panel;
+}
+
+namespace
+{
 /** Search in the coordinate system registry. */
 class SCrsPicker final : public SCompoundWidget
 {

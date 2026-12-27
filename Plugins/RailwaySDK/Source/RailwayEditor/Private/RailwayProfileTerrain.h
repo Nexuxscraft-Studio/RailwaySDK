@@ -22,6 +22,8 @@ public:
 	void Reset();
 	/** One tile. True if there is more to do. */
 	bool Step();
+	/** Longest call of Step, in seconds. For measurements. */
+	double GetLongestStep() const { return LongestStep; }
 	bool IsBusy() const { return Next < Jobs.Num(); }
 
 	const TArray<FSample>& Samples() const { return Heights; }
@@ -39,7 +41,7 @@ private:
 	TWeakObjectPtr<const URailwayGeoDefinition> Geo;
 	Railway::Track::FTrackAlignmentDesc Plan;
 	FString Source;
-	double Side = -1, StepLength = 1;
+	double Side = -1, StepLength = 1, LongestStep = 0;
 	TArray<FSample> Heights;
 	TArray<FVector2D> Places;
 	TArray<FJob> Jobs;
