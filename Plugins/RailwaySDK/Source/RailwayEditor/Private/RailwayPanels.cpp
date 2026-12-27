@@ -387,12 +387,13 @@ TSharedRef<SWidget> RailwayWorkspace::MakeValidation() { return SNew(SRouteValid
 
 TSharedRef<SWidget> RailwayWorkspace::MakeHeightProfile()
 {
-	return WithRoute(Hint(TAttribute<FText>::CreateLambda([]
-	{
-		auto* Editing = URailwayTrackEditing::Get();
-		return Editing && !Editing->Tracks().IsEmpty() ? LOCTEXT("ProfileLater", "The height profile is planned for Build 006.8. Until then, Route Properties shows the heights and gradients of the selected track.")
-			: LOCTEXT("ProfileEmpty", "This route has no track yet. Use Lay Track in the toolbar.");
-	})));
+	return WithRoute(SNew(SWidgetSwitcher).WidgetIndex_Lambda([]
+		{
+			auto* Editing = URailwayTrackEditing::Get();
+			return HasRoute() && Editing && !Editing->Tracks().IsEmpty() ? 1 : 0;
+		})
+		+ SWidgetSwitcher::Slot()[Hint(LOCTEXT("ProfileEmpty", "This route has no track yet. Use Lay Track in the toolbar."))]
+		+ SWidgetSwitcher::Slot()[RailwayTrackPanels::MakeHeightProfile()]);
 }
 
 #undef LOCTEXT_NAMESPACE

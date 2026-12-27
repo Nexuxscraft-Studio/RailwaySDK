@@ -309,6 +309,20 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeDraft()
 		];
 }
 
+TSharedRef<SWidget> RailwayTrackPanels::MakeHeightsRule()
+{
+	return SNew(SSegmentedControl<ERailwayChangeHeights>).Tag(TEXT("Change.Heights")).ToolTipText(LOCTEXT("HeightsTip", "Keep Heights: heights stay and gradients are calculated again.\nKeep Gradients: gradients stay and all later heights change."))
+		.Value_Lambda([] { return URailwayTrackSettings::Get().ChangeHeights; }).OnValueChanged_Lambda([](ERailwayChangeHeights Value)
+		{
+			auto& S = URailwayTrackSettings::Get();
+			S.ChangeHeights = Value;
+			S.SaveConfig();
+			S.Changed();
+		})
+		+ SSegmentedControl<ERailwayChangeHeights>::Slot(ERailwayChangeHeights::KeepHeights).Text(LOCTEXT("KeepHeights", "Keep Heights"))
+		+ SSegmentedControl<ERailwayChangeHeights>::Slot(ERailwayChangeHeights::KeepGradients).Text(LOCTEXT("KeepGradients", "Keep Gradients"));
+}
+
 TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
 {
 	const auto Save = [] { URailwayTrackSettings::Get().SaveConfig(); URailwayTrackSettings::Get().Changed(); };
@@ -327,10 +341,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
 			]
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
 			[
-				SNew(SSegmentedControl<ERailwayChangeHeights>).Tag(TEXT("Change.Heights")).ToolTipText(LOCTEXT("HeightsTip", "Keep Heights: heights stay and gradients are calculated again.\nKeep Gradients: gradients stay and all later heights change."))
-				.Value_Lambda([] { return URailwayTrackSettings::Get().ChangeHeights; }).OnValueChanged_Lambda([Save](ERailwayChangeHeights Value) { URailwayTrackSettings::Get().ChangeHeights = Value; Save(); })
-				+ SSegmentedControl<ERailwayChangeHeights>::Slot(ERailwayChangeHeights::KeepHeights).Text(LOCTEXT("KeepHeights", "Keep Heights"))
-				+ SSegmentedControl<ERailwayChangeHeights>::Slot(ERailwayChangeHeights::KeepGradients).Text(LOCTEXT("KeepGradients", "Keep Gradients"))
+				MakeHeightsRule()
 			]
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
 			[

@@ -11,6 +11,10 @@ namespace RailwayTrackPanels
 	TSharedRef<SWidget> MakeChange();
 	/** Only effects, messages, Apply and Cancel. Hidden without a draft and messages. */
 	TSharedRef<SWidget> MakeDraft();
+	/** Whether heights or gradients stay. */
+	TSharedRef<SWidget> MakeHeightsRule();
+	/** Heights, gradients and cant along one track. */
+	TSharedRef<SWidget> MakeHeightProfile();
 }
 
 /** Commands on the selection and on the marked place. They need a finished draft, because they write at once. */
