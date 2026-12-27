@@ -38,7 +38,7 @@ Built after a feasibility test, method and measured times in [TRACK_EDITING_MATH
 
 ## 5. Missing terrain
 
-Gaps are drawn as gaps. A height is never invented; the track line continues. One tile is read per step, so that the editor stays usable. A tile that is no longer in the local cache is made again from the source files in one step and can take longer.
+Gaps are drawn as gaps. A height is never invented; the track line continues. One tile is read per step, so that the editor stays usable. A tile that is no longer in the local cache is made again from the source files in one step; this stops the editor for up to 0.6 s per tile ([measured](BUILD006_08_VALIDATION.md#performance)).
 
 ## 6. Acceptance
 

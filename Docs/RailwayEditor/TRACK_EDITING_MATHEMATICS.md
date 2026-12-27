@@ -10,7 +10,7 @@ Element with length `L`, curvature `k0` to `k1`, split at `s`: `km = k0 + (k1 - 
 
 **Cant at a split** is interpolated linearly; both parts get that value.
 
-Splits closer than 1 mm to an element border are refused, because they would create elements that no one can select.
+Splits closer than 1 mm to an element border are refused, because they would create elements that no one can select. Splits closer than 0.9 mm to the end of a vertical curve or to a cant point are refused too: the stations would have to be moved together (§10) and the heights would change.
 
 ## 2. Tangent to tangent
 
@@ -60,7 +60,7 @@ The first and last point must always be at 0 and at the total length, otherwise 
 
 ## 6a. Join and reverse
 
-**Join** needs equal gauge, reference width, pivot and cant at the joint, and equal height. Equal grade: the point at the joint is removed, and two parabolas made by a split become one again. A point with curve length 0 is never kept there: rounding gives a tiny grade break, which the exact limit 0 refuses. Different grade: the user must enter a vertical curve. In the plan, the second track gets a derived start, so it moves by the remaining gap. The largest movement along the track (gap + kink x length) is shown and must stay below 1e-5 m, otherwise the join is refused.
+**Join** needs equal gauge, reference width, pivot and cant at the joint, and equal height. Equal grade: the point at the joint is removed, and two parabolas made by a split become one again. A point with curve length 0 is never kept there: rounding gives a tiny grade break, which the exact limit 0 refuses. Different grade: the user must enter a vertical curve. In the plan, the second track gets a derived start, so it moves by the remaining gap. The largest movement along the track (gap + kink x length, and the same for a remaining difference of the gradients) is shown and must stay below 1e-5 m, otherwise the join is refused.
 
 **Reverse**, length `L`: order of elements reversed; `k0' = -k1`, `k1' = -k0`; start = old end pose with heading + 180 degrees; stations `L - s`; heights and vertical curve lengths stay; cant `h' = -h`, because left and right change; the ramp flag of an interval moves to its new first point. The low-rail pivot is not affected (it uses the amount of cant). Negative zero is stored as zero. The plan part was checked (6e-14 m, twice reversed = original); cant and profile are checked in C++ against RailwayTrack (`TrackGeometryEditCases.inl`, case `Reverses`). Twice reversed gives the same lengths, curvatures, heights and cant bit by bit where no station had to be rounded; the start pose is evaluated and returns within 1e-12 m.
 
@@ -88,7 +88,7 @@ Reference checks cover the plan and simple parabolas only and use the same eleme
 
 The two straights close the plan in the frame of the first one: `b = (goal.y - curve.y) / sin T`, `a = goal.x - curve.x - b cos T`. The end pose is evaluated again and must meet the old one within a tenth of the limits of the builder (1e-7 m, 1e-10 rad). Refused with its reason: no straight on both sides, parallel straights (`|sin T| < 1e-6`), transitions that turn further than the curve, a straight shorter than 1 mm, a curve that would turn to the other side.
 
-With both ends fixed the total length changes, so the outermost height points slide along the gradients of the ends. With a single point its station follows from both gradients.
+With both ends fixed the total length changes, so the outermost height points slide along the gradients of the ends. With a single point its station follows from both gradients. If the profile has one gradient from end to end, a different total length cannot keep both heights and both gradients; the change is refused. After solving, the gradients of both ends are compared with the old ones (1e-8).
 
 **Transitions follow.** A transition that touched the old curvature takes over the new one (switch in the panel). Otherwise the sudden change of curvature is reported.
 
@@ -104,12 +104,12 @@ A height typed for any place is the height of the **track**, not of the grade po
 
 Input: heights of the terrain along the track, largest gradient `g`, vertical radius `R`, wanted height above the terrain. All limits come from the user. The end points of the part keep their height; where the track is connected they also keep their gradient.
 
-1. Terrain every 5 m. A gap is refused with its place.
+1. Terrain every 5 m. Every ground point between the ends is checked. A gap, or two points more than 20 m apart, is refused with its place and never bridged.
 2. The middle between the lowest and the highest `g`-limited envelope of the terrain. It keeps `g` itself and is the centre of the candidates: 13 heights up to 4 m above and below, every 20 m.
 3. Shortest path. One step joins two candidates up to 1 km apart (more if `R` needs it) with one gradient. Its cost is the squared deviation from the terrain, from prefix sums, plus 5 m²·m for each further point. A state remembers gradient and free length of the step before it, so a vertical curve of length `R |g2 - g1|` always fits between its neighbours. Per point, the cheapest state in each of 8 gradient classes is kept.
 4. Points that save too little are removed, the others are moved off the grid in steps that become smaller. Each step keeps all limits.
-5. The builder decides, as for every change.
+5. Radius and gradient of the result are checked against the entered values. A gradient that exactly reaches the limit is allowed. Then the builder decides, as for every change.
 
 It is a heuristic: not finding a profile is no proof that none exists. The deviation is measured to the grade lines, not to the parabolas between them. The result is only a preview.
 
-Measured without the engine, 81 synthetic lines of 1, 10 and 50 km with gradients of 10, 25 and 40 ‰ and radii of 500, 2000 and 10,000 m: 80 profiles, all accepted by the builder and none above the limit; one correct refusal because the fixed heights needed 20.6 ‰. Time up to 4, 125 and 684 ms.
+Measured without the engine, 81 synthetic lines of 1, 10 and 50 km with gradients of 10, 25 and 40 ‰ and radii of 500, 2000 and 10,000 m: 80 profiles, all accepted by the builder and none above the limit; one correct refusal because the fixed heights needed 20.6 ‰. Time up to 4 ms for 1 km, 125 ms for 10 km and about 0.8 s for 50 km.

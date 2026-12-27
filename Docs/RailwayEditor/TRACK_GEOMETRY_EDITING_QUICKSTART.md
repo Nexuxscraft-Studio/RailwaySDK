@@ -8,10 +8,12 @@ Gelegtes Gleis lässt sich ändern, ohne es zu löschen: mit Zahlen, mit Griffen
 
 1. **Edit Track** drücken und ein Gleisstück anklicken.
 2. Einen Wert in **Route Properties** eintragen, einen Griff ziehen oder das **Height Profile** benutzen.
-3. Es erscheint eine **Vorschau**. Der Kasten *Preview of …, not applied yet* nennt das Gleis und die Wirkung: wie weit das Ende wandert, wie viele andere Stücke sich bewegen, welche Neigungen sich ändern.
+3. Es erscheint eine **Vorschau**. Der Kasten *Preview of …, not applied yet* nennt das Gleis und die Wirkung: wie weit das Ende wandert, welche anderen Stücke sich bewegen, welche Neigungen sich ändern.
 4. **Apply** oder Enter übernimmt alles in einem Schritt. **Cancel** oder Esc verwirft es. Vorher ist nichts geändert.
 
-Grün: möglich. Gelb: möglich mit Hinweis. Rot: nicht möglich, der Grund steht dabei. Blau: ausgewählt. Mehrere Änderungen lassen sich in einer Vorschau sammeln.
+Grün: möglich. Gelb: möglich mit Hinweis. Rot: nicht möglich, der Grund steht dabei. Blau: ausgewählt. Mehrere Änderungen lassen sich in einer Vorschau sammeln. Eine nicht mögliche Eingabe ändert die Vorschau nicht; der Grund steht im Kasten.
+
+![Abgelehnt mit Grund](Build006_08/08_Refused.png)
 
 ## Was sich mitbewegt
 
@@ -19,7 +21,7 @@ Grün: möglich. Gelb: möglich mit Hinweis. Rot: nicht möglich, der Grund steh
 |---|---|
 | *Start Stays* | Alles hinter dem Stück bewegt sich mit |
 | *End Stays* | Alles davor bewegt sich mit |
-| *Both Ends Stay* | Beide Enden bleiben mit Höhe und Neigung. Das geht nur bei Gerade – Bogen – Gerade; die Geraden gleichen aus. Sonst wird abgelehnt |
+| *Both Ends Stay* | Beide Enden bleiben mit Höhe und Neigung. Das geht nur bei Gerade – Bogen – Gerade; die Geraden gleichen aus. Sonst wird abgelehnt, auch wenn das ganze Gleis nur eine einzige Neigung hat |
 | *Keep Heights* | Höhenpunkte behalten ihre Höhe, Neigungen ändern sich |
 | *Keep Gradients* | Neigungen bleiben, spätere Höhen ändern sich |
 | *Transitions follow* | Übergangsbögen passen sich an den neuen Radius an |
@@ -42,7 +44,7 @@ Weiße Quadrate an den Enden ändern die Länge, der Griff in der Bogenmitte än
 - **Constant Gradient** macht zwischen dem ersten und letzten ausgewählten Punkt eine gleichmäßige Neigung.
 - Überhöhung: Punkte im unteren Band. Plus hebt die linke Schiene, minus die rechte. Rampen, die nicht zu einem Übergangsbogen passen, werden gemeldet.
 
-**Heights from Terrain** schlägt Höhen nahe am Gelände vor. Größte Neigung und Ausrundungsradius tragen Sie selbst ein; es gibt keine Vorgabe. Der Vorschlag gilt zwischen zwei ausgewählten Höhenpunkten oder für das ganze Gleis, die Enden behalten ihre Höhe. Er ist nur eine Vorschau.
+**Heights from Terrain** schlägt Höhen nahe am Gelände vor. Größte Neigung und Ausrundungsradius tragen Sie selbst ein; es gibt keine Vorgabe. Lücken im Gelände werden nicht überbrückt, sondern gemeldet. Der Vorschlag gilt zwischen zwei ausgewählten Höhenpunkten oder für das ganze Gleis, die Enden behalten ihre Höhe. Er ist nur eine Vorschau.
 
 ![Vorschlag aus dem Gelände](Build006_08/04_FromTerrain.png)
 
@@ -53,6 +55,8 @@ Weiße Quadrate an den Enden ändern die Länge, der Griff in der Bogenmitte än
 - **Reverse Track** dreht die Fahrtrichtung um. Das Gleis bleibt liegen, die Station zählt vom anderen Ende.
 
 ![Geteiltes Gleis](Build006_08/05_Split.png)
+
+![Umgekehrtes Gleis](Build006_08/07_Reversed.png)
 
 Alle Tasten: [EDITOR_KEYBOARD_SHORTCUTS](EDITOR_KEYBOARD_SHORTCUTS.md).
 

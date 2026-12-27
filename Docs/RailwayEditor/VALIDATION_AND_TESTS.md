@@ -145,6 +145,10 @@ Also NOT RUN for the level of a route: the native save window with unsaved chang
 
 Tests, results, screenshots and what was not run: [BUILD006_07_VALIDATION](BUILD006_07_VALIDATION.md).
 
+## 2f. Build 006.8
+
+Tests, results, screenshots and what was not run: [BUILD006_08_VALIDATION](BUILD006_08_VALIDATION.md). The owner's check in 16 steps: [quickstart](TRACK_GEOMETRY_EDITING_QUICKSTART.md).
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |

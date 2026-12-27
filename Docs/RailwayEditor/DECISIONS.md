@@ -96,3 +96,18 @@ Within the brief; the owner can change them.
 | nearly equal stations | at least 1 mm between vertical curves, borders exactly equal | [mathematics §4](TRACK_PLACEMENT_MATHEMATICS.md) |
 | changing the construction of laid track | only the look changes; the cant reference width stays, although the rails may be some millimetres nearer | [placement §5](INTERACTIVE_TRACK_PLACEMENT.md) |
 | tolerances of 003 | unchanged | — |
+
+## 6. Decisions made while building 006.8
+
+Within the brief; the owner can change them.
+
+| Topic | Decision | Document |
+|---|---|---|
+| preview | one unsaved preview for all inputs (number, handle, profile); Apply writes exactly that | [quickstart](TRACK_GEOMETRY_EDITING_QUICKSTART.md) |
+| connected ends | a change that would open a connection is refused; the other track never moves | [connections](TRACK_CONNECTIONS.md) |
+| both ends fixed | only straight – curve – straight, and not with one single gradient from end to end | [mathematics §9](TRACK_EDITING_MATHEMATICS.md) |
+| places close together | equal or at least 0.9 mm apart; a split that is nearer to a vertical curve is refused | [mathematics §10](TRACK_EDITING_MATHEMATICS.md) |
+| Join | equal gradient needed; moves at most 0.01 mm | [mathematics §6a](TRACK_EDITING_MATHEMATICS.md) |
+| Heights from Terrain | limits are always entered by the user, no preset; gaps are never bridged | [mathematics §11](TRACK_EDITING_MATHEMATICS.md) |
+| parallel offset after Reverse | stays, counted in the direction in which the group was laid | asset header |
+| data of later builds | open questions, nothing built | [requirements](FUTURE_TRACK_REFERENCES.md) |
