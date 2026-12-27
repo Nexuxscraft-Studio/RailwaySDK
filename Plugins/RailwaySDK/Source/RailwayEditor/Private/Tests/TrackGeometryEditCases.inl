@@ -386,6 +386,62 @@ inline void Elements(const FCheck& C)
 	Proven(C, "Moved", M.Track);
 }
 
+/** A grip that is dragged to a place its element can reach gets there. */
+inline void Drags(const FCheck& C)
+{
+	const auto D = Sample();
+	const auto Grip = [](const FTrackAlignmentDesc& T, std::size_t I, EGrip G)
+	{
+		std::vector<FHorizontalElementDesc> E(T.Horizontal.begin(), T.Horizontal.begin() + I + (G == EGrip::Start ? 0 : 1));
+		if (G == EGrip::Middle) E.back().Length /= 2;
+		const auto P = Integrate({T.StartPosition.X, T.StartPosition.Y, T.StartHeading}, E);
+		return FTrackVec2{P.X, P.Y};
+	};
+	int Tried = 0;
+	for (std::size_t I = 0; I < D.Horizontal.size(); ++I)
+		for (const auto G : {EGrip::Start, EGrip::End, EGrip::Middle})
+			for (const auto Hold : {EHold::Start, EHold::End, EHold::Both})
+				for (const double Factor : {0.8, 1.15})
+				{
+					const auto& E = D.Horizontal[I];
+					if (G == EGrip::Middle && E.Type != EHorizontalElementType::Arc) continue;
+					const auto Rules = RulesOf(G, {Hold});
+					FElementChange Wanted{I};
+					(G == EGrip::Middle ? Wanted.StartCurvature : Wanted.Length) = Factor * (G == EGrip::Middle ? E.StartCurvature : E.Length);
+					const auto Goal = ChangeElement(D, Wanted, Rules);
+					if (!Goal.IsValid()) continue;
+					const std::string Label = "Drag " + std::to_string(I) + "/" + std::to_string(int(G)) + "/" + std::to_string(int(Hold)) + " by " + std::to_string(Factor);
+					const auto Place = Grip(Goal.Track, I, G);
+					const auto Found = Drag(D, I, G, Place, {Hold});
+					C.True(Label, Found.has_value());
+					if (!Found) continue;
+					++Tried;
+					const auto Reached = ChangeElement(D, *Found, Rules);
+					C.True(Label + " is possible", Reached.IsValid());
+					C.Near(Label + " reaches the place", Length(Grip(Reached.Track, I, G) - Place), 0, 1e-5);
+				}
+	C.True("Many grips", Tried > 20);
+	// Rounded values
+	const auto Rounded = Drag(D, 0, EGrip::End, Grip(D, 0, EGrip::End) + FTrackVec2{0.0123, 0.04}, {}, 0.01);
+	C.True("Rounded length", Rounded && Rounded->Length && std::abs(*Rounded->Length * 100 - std::round(*Rounded->Length * 100)) < 1e-9);
+	C.True("A straight has no radius", !Drag(D, 0, EGrip::Middle, {5, 5}, {}));
+
+	// Two changes in one map
+	const auto A = ChangeElement(D, {1, D.Horizontal[1].Length * 1.2}, {});
+	const auto B = ChangeElement(A.Track, {3, D.Horizontal[3].Length * 0.7}, {});
+	const auto Both = Chain(A.Map, B.Map);
+	const auto Turned = Chain(Both, std::vector<FStationPiece>{{0, Edit::LengthOf(B.Track), Edit::LengthOf(B.Track), 0}});
+	for (double S = 0; S <= Edit::LengthOf(D); S += 3.7)
+	{
+		const auto Step = MapStation(A.Map, S);
+		C.Near("Chained station", MapStation(Both, S).value_or(-1), MapStation(B.Map, *Step).value_or(-2), 1e-9);
+		C.Near("Chained and turned", MapStation(Turned, S).value_or(-1), Edit::LengthOf(B.Track) - *MapStation(Both, S), 1e-9);
+	}
+	const auto Back = Chain(std::vector<FStationPiece>{{0, 10, 10, 0}}, std::vector<FStationPiece>{{0, 4, 0, 8}, {4, 10, 8, 14}});
+	C.Near("Turned first", MapStation(Back, 8).value_or(-1), 4, 1e-12);
+	C.Near("Turned first, other piece", MapStation(Back, 1).value_or(-1), 13, 1e-12);
+}
+
 inline void ProfilePoints(const FCheck& C)
 {
 	const auto D = Sample();

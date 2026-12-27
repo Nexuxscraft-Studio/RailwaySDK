@@ -9,7 +9,7 @@ using FCase = void (*)(const Railway::Edit::Tests::FCheck&);
 const TMap<FString, FCase>& Cases()
 {
 	using namespace Railway::Edit::Tests;
-	static const TMap<FString, FCase> All = {{TEXT("Splits"), &Splits}, {TEXT("JoinLimits"), &JoinLimits}, {TEXT("Reverses"), &Reverses}, {TEXT("Elements"), &Elements}, {TEXT("ProfilePoints"), &ProfilePoints}, {TEXT("CantPoints"), &CantPoints}};
+	static const TMap<FString, FCase> All = {{TEXT("Splits"), &Splits}, {TEXT("JoinLimits"), &JoinLimits}, {TEXT("Reverses"), &Reverses}, {TEXT("Elements"), &Elements}, {TEXT("Drags"), &Drags}, {TEXT("ProfilePoints"), &ProfilePoints}, {TEXT("CantPoints"), &CantPoints}};
 	return All;
 }
 }

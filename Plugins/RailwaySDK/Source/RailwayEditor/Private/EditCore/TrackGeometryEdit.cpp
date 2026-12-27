@@ -198,6 +198,27 @@ std::optional<double> MapStation(std::span<const FStationPiece> Map, double Stat
 	return Found;
 }
 
+std::vector<FStationPiece> Chain(std::span<const FStationPiece> First, std::span<const FStationPiece> Second)
+{
+	std::vector<FStationPiece> Result;
+	for (const auto& A : First)
+	{
+		const double Low = (std::min)(A.To0, A.To1), High = (std::max)(A.To0, A.To1), Length = A.To1 - A.To0;
+		const auto Back = [&A, Length](double Now) { return Length != 0 ? A.From0 + (A.From1 - A.From0) * ((Now - A.To0) / Length) : A.From0; };
+		const std::size_t From = Result.size();
+		for (const auto& B : Second)
+		{
+			const double S0 = (std::max)(Low, B.From0), S1 = (std::min)(High, B.From1);
+			if (S1 - S0 <= K_SamePlace) continue;
+			const auto On = [&B](double S) { return B.To0 + (B.To1 - B.To0) * ((S - B.From0) / (B.From1 - B.From0)); };
+			if (Length >= 0) Result.push_back({Back(S0), Back(S1), On(S0), On(S1)});
+			else Result.push_back({Back(S1), Back(S0), On(S1), On(S0)});
+		}
+		if (Length < 0) std::reverse(Result.begin() + From, Result.end());
+	}
+	return Result;
+}
+
 std::vector<double> ElementBorders(const FTrackAlignmentDesc& Track)
 {
 	std::vector<double> Result{0};
@@ -324,10 +345,27 @@ FChanged ChangeElement(const FTrackAlignmentDesc& Track, const FElementChange& C
 	if ((bBefore && E[C.Index - 1].EndCurvature != Old[C.Index - 1].EndCurvature) || (bAfter && E[C.Index + 1].StartCurvature != Old[C.Index + 1].StartCurvature))
 		R.Issues.push_back({EChange::TransitionFollows, false, After[C.Index]});
 
-	// Stations go with their element.
+	// Stations go with their element. The straights beside a curve between fixed ends stay where they are and only end elsewhere:
+	// their points keep the distance from the fixed end, so that height and gradient there do not change.
+	std::size_t FixedA = E.size(), FixedB = E.size();
+	if (Rules.Hold == EHold::Both)
+	{
+		for (FixedA = C.Index; Old[FixedA].Type != T::Straight;) --FixedA;
+		for (FixedB = C.Index; Old[FixedB].Type != T::Straight;) ++FixedB;
+	}
+	const auto Place = [&](double S)
+	{
+		if (FixedA < E.size() && S > Before[FixedA] && S < Before[FixedA + 1] - K_SamePlace) return (std::min)(After[FixedA] + (S - Before[FixedA]), After[FixedA + 1]);
+		if (FixedB < E.size() && S > Before[FixedB] + K_SamePlace && S < Before[FixedB + 1]) return (std::max)(After[FixedB + 1] - (Before[FixedB + 1] - S), After[FixedB]);
+		return Carry(Before, After, S);
+	};
 	const auto Heights = R.Track.Profile;
-	for (auto& P : R.Track.Profile) P.Station = Carry(Before, After, P.Station);
-	for (auto& P : R.Track.Cant) P.Station = Carry(Before, After, P.Station);
+	for (auto& P : R.Track.Profile) P.Station = Place(P.Station);
+	for (auto& P : R.Track.Cant) P.Station = Place(P.Station);
+	for (std::size_t I = 1; I < R.Track.Cant.size(); ++I)
+		if (!(R.Track.Cant[I].Station > R.Track.Cant[I - 1].Station)) return Bad(EChange::PointOrder);
+	for (std::size_t I = 1; I < R.Track.Profile.size(); ++I)
+		if (!(R.Track.Profile[I].Station > R.Track.Profile[I - 1].Station)) return Bad(EChange::PointOrder);
 	if (Rules.Heights == EHeights::KeepGrades)
 		for (std::size_t I = 1; I < Heights.size(); ++I)
 			R.Track.Profile[I].Elevation = R.Track.Profile[I - 1].Elevation + GradeOf(Heights[I - 1], Heights[I]) * (R.Track.Profile[I].Station - R.Track.Profile[I - 1].Station);
@@ -349,8 +387,101 @@ FChanged ChangeElement(const FTrackAlignmentDesc& Track, const FElementChange& C
 		Settle(R.Track, &R.Issues);
 		CheckHeights(R);
 	}
-	for (std::size_t I = 0; I < E.size(); ++I) R.Map.push_back({Before[I], Before[I + 1], After[I], After[I + 1]});
+	for (std::size_t I = 0; I < E.size(); ++I)
+	{
+		const double Common = (std::min)(Old[I].Length, E[I].Length);
+		if (I == FixedA) R.Map.push_back({Before[I], Before[I] + Common, After[I], After[I] + Common});
+		else if (I == FixedB) R.Map.push_back({Before[I + 1] - Common, Before[I + 1], After[I + 1] - Common, After[I + 1]});
+		else R.Map.push_back({Before[I], Before[I + 1], After[I], After[I + 1]});
+	}
 	return R;
+}
+
+FChangeRules RulesOf(EGrip Grip, FChangeRules Rules)
+{
+	if (Rules.Hold != EHold::Both && Grip != EGrip::Middle) Rules.Hold = Grip == EGrip::Start ? EHold::End : EHold::Start;
+	return Rules;
+}
+
+std::optional<FElementChange> Drag(const FTrackAlignmentDesc& Track, std::size_t Index, EGrip Grip, FTrackVec2 Target, const FChangeRules& InRules, double Step)
+{
+	using T = EHorizontalElementType;
+	const auto& All = Track.Horizontal;
+	if (Index >= All.size() || !std::isfinite(Target.X + Target.Y) || (Grip == EGrip::Middle && All[Index].Type != T::Arc)) return {};
+	const FChangeRules Rules = RulesOf(Grip, InRules);
+	// Only the elements that take part, so that long tracks stay fast.
+	std::size_t A = Index > 0 ? Index - 1 : 0, B = (std::min)(Index + 1, All.size() - 1);
+	if (Rules.Hold == EHold::Both)
+	{
+		while (A > 0 && All[A].Type != T::Straight) --A;
+		while (B + 1 < All.size() && All[B].Type != T::Straight) ++B;
+	}
+	const FPose First = PoseAfter({Track.StartPosition, Track.StartHeading}, std::span(All).first(A));
+	FTrackAlignmentDesc Part;
+	Part.StartPosition = First.Position;
+	Part.StartHeading = First.Heading;
+	Part.Horizontal.assign(All.begin() + A, All.begin() + B + 1);
+	Part.Profile = {{0, 0, 0}, {LengthOf(Part), 0, 0}};
+	Part.Cant = {{0, 0}, {LengthOf(Part), 0}};
+	const std::size_t I = Index - A;
+
+	const auto ChangeFor = [&](double Value)
+	{
+		FElementChange C;
+		C.Index = I;
+		(Grip == EGrip::Middle ? C.StartCurvature : C.Length) = Value;
+		return C;
+	};
+	const auto Place = [&](double Value) -> std::optional<FTrackVec2>
+	{
+		const FChanged Now = ChangeElement(Part, ChangeFor(Value), Rules);
+		if (!Now.IsValid()) return {};
+		const auto& E = Now.Track.Horizontal;
+		FPose P = PoseAfter({Now.Track.StartPosition, Now.Track.StartHeading}, std::span(E).first(I));
+		if (Grip == EGrip::Start) return P.Position;
+		auto Element = E[I];
+		if (Grip == EGrip::Middle) Element.Length /= 2;
+		return PoseAfter(P, Element).Position;
+	};
+	// Gauss-Newton for one unknown; a step that leaves the possible range is halved.
+	const double Was = Grip == EGrip::Middle ? All[Index].StartCurvature : All[Index].Length;
+	double Value = Was;
+	auto Now = Place(Value);
+	for (int Round = 0; Now && Round < 30; ++Round)
+	{
+		double Small = Grip == EGrip::Middle ? 1e-4 * std::abs(Value) : 1e-4 * (std::max)(Value, 1.);
+		auto Near = Place(Value + Small);
+		if (!Near) Near = Place(Value + (Small = -Small));
+		if (!Near) break;
+		const FTrackVec2 Rate = (*Near - *Now) * (1 / Small), Miss = Target - *Now;
+		const double Weight = Rate.X * Rate.X + Rate.Y * Rate.Y;
+		if (!(Weight > 1e-18)) break;
+		double Move = (Rate.X * Miss.X + Rate.Y * Miss.Y) / Weight;
+		const double Most = Grip == EGrip::Middle ? std::abs(Value) / 2 : (std::max)(Value, 1.);
+		Move = std::clamp(Move, -Most, Most);
+		const double Before = Length(Miss);
+		bool bBetter = false;
+		for (int Half = 0; Half < 20 && !bBetter; ++Half, Move /= 2)
+			if (const auto Next = Place(Value + Move); Next && Length(Target - *Next) < Before)
+			{
+				Value += Move;
+				Now = Next;
+				bBetter = true;
+				break;
+			}
+		if (!bBetter || std::abs(Move) < 1e-10 * std::abs(Value)) break;
+	}
+	if (!Now) return {};
+	if (Step > 0)
+	{
+		const double Shown = Grip == EGrip::Middle ? 1 / std::abs(Value) : Value;
+		const double Round = (std::max)(std::round(Shown / Step), 1.) * Step;
+		const double Rounded = Grip == EGrip::Middle ? std::copysign(1 / Round, Value) : Round;
+		if (Place(Rounded)) Value = Rounded;
+	}
+	FElementChange Result = ChangeFor(Value);
+	Result.Index = Index;
+	return Result;
 }
 
 FChanged MoveTrack(const FTrackAlignmentDesc& Track, const FTrackMove& M)

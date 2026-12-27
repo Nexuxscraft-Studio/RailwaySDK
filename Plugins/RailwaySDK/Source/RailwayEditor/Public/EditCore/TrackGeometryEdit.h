@@ -38,6 +38,8 @@ struct FStationPiece
 };
 /** New place of an old station; empty if it is not in the map. At a border the later piece counts. */
 RAILWAYEDITOR_API std::optional<double> MapStation(std::span<const FStationPiece> Map, double Station);
+/** One map for two changes, one after the other. Both keep the order of the stations. */
+RAILWAYEDITOR_API std::vector<FStationPiece> Chain(std::span<const FStationPiece> First, std::span<const FStationPiece> Second);
 
 struct FChanged
 {
@@ -72,6 +74,21 @@ struct FChangeRules
 	bool bTransitionsFollow = true; // transitions beside a changed curvature take it over
 };
 RAILWAYEDITOR_API FChanged ChangeElement(const FTrackAlignmentDesc& Track, const FElementChange& Change, const FChangeRules& Rules);
+
+/** What a handle in the viewport moves. */
+enum class EGrip : std::uint8_t
+{
+	Start, // length; the end of the element stays
+	End, // length; the start of the element stays
+	Middle // curvature of an arc
+};
+/**
+ * The change that brings the grip as close to Target as its element allows. Step: length and radius are rounded to it; 0: off.
+ * Empty if nothing fits. Heights play no part. Hold and transitions as in Rules; Both also applies to Start and End.
+ */
+RAILWAYEDITOR_API std::optional<FElementChange> Drag(const FTrackAlignmentDesc& Track, std::size_t Index, EGrip Grip, FTrackVec2 Target, const FChangeRules& Rules, double Step = 0);
+/** Rules for a grip: Start keeps the end and the other way round, unless both ends are fixed. */
+RAILWAYEDITOR_API FChangeRules RulesOf(EGrip Grip, FChangeRules Rules);
 
 /** Moves the whole track as one piece. */
 struct FTrackMove

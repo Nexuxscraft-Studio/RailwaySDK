@@ -19,8 +19,8 @@
 #include "RailwayEditorLog.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayVisualCompiler.h"
+#include "RailwayTrackEditStep.h"
 #include "RenderUnreal/RailwayTrackActor.h"
-#include "ScopedTransaction.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "UObject/UObjectIterator.h"
 
@@ -424,16 +424,12 @@ const FRailwayTrackConnection* URailwayTrackEditing::ConnectionAt(const FRailway
 	return nullptr;
 }
 
-FText URailwayTrackEditing::WhyNotConnected(const FRailwayTrackEnd& A, const FRailwayTrackEnd& B, FText* Warning)
+FText URailwayTrackEditing::WhyNotFitting(const FEnd& A, const FEnd& B, double GaugeA, double GaugeB)
 {
-	const auto *X = Find(A.Track), *Y = Find(B.Track);
-	if (!X || !Y || !X->Track || !Y->Track) return LOCTEXT("ConnectInvalid", "One of the tracks is not valid.");
-	if (A == B) return LOCTEXT("ConnectSame", "This is the same end.");
-	if (ConnectionAt(A) || ConnectionAt(B)) return LOCTEXT("ConnectUsed", "One of the ends is already connected. Branches need a turnout, which is planned for Build 009.");
-	const FFit Fit = Compare(X->Leaving(A.End), Y->Leaving(B.End));
+	const FFit Fit = Compare(A, B);
 	if (Fit.Distance > K_PositionGap) return FText::Format(LOCTEXT("ConnectGap", "The ends are {0} m apart."), Metres(Fit.Distance, 3));
-	if (FMath::Abs(X->Data.GaugeMeters - Y->Data.GaugeMeters) > 1e-6)
-		return FText::Format(LOCTEXT("ConnectGauge", "The gauges differ: {0} mm and {1} mm."), Metres(X->Data.GaugeMeters * 1000, 0), Metres(Y->Data.GaugeMeters * 1000, 0));
+	if (FMath::Abs(GaugeA - GaugeB) > 1e-6)
+		return FText::Format(LOCTEXT("ConnectGauge", "The gauges differ: {0} mm and {1} mm."), Metres(GaugeA * 1000, 0), Metres(GaugeB * 1000, 0));
 	if (Fit.Height > K_PositionGap) return FText::Format(LOCTEXT("ConnectHeight", "The heights differ by {0} m."), Metres(Fit.Height, 3));
 	if (!Fit.IsContinuous())
 	{
@@ -441,6 +437,17 @@ FText URailwayTrackEditing::WhyNotConnected(const FRailwayTrackEnd& A, const FRa
 		if (Fit.Grade > 1e-8) return FText::Format(LOCTEXT("ConnectGrade", "The gradients differ by {0} per mille."), Metres(Fit.Grade * 1000, 3));
 		return FText::Format(LOCTEXT("ConnectCant", "The cant differs by {0} mm."), Metres(Fit.Cant * 1000, 1));
 	}
+	return {};
+}
+
+FText URailwayTrackEditing::WhyNotConnected(const FRailwayTrackEnd& A, const FRailwayTrackEnd& B, FText* Warning)
+{
+	const auto *X = Find(A.Track), *Y = Find(B.Track);
+	if (!X || !Y || !X->Track || !Y->Track) return LOCTEXT("ConnectInvalid", "One of the tracks is not valid.");
+	if (A == B) return LOCTEXT("ConnectSame", "This is the same end.");
+	if (ConnectionAt(A) || ConnectionAt(B)) return LOCTEXT("ConnectUsed", "One of the ends is already connected. Branches need a turnout, which is planned for Build 007.");
+	if (const FText Why = WhyNotFitting(X->Leaving(A.End), Y->Leaving(B.End), X->Data.GaugeMeters, Y->Data.GaugeMeters); !Why.IsEmpty()) return Why;
+	const FFit Fit = Compare(X->Leaving(A.End), Y->Leaving(B.End));
 	if (Warning && Fit.HasCurvatureStep()) *Warning = LOCTEXT("ConnectStep", "The curvature changes suddenly at the connection. A transition curve avoids this.");
 	return {};
 }
@@ -594,65 +601,6 @@ URailwayTrackGeometryDefinition* URailwayTrackEditing::TargetAsset(FText& Error)
 	Reread();
 	return Asset;
 }
-
-/** One change: collects the assets, checks the result and puts everything back if it is not valid. */
-struct URailwayTrackEditing::FEdit
-{
-	URailwayTrackEditing& Owner;
-	FScopedTransaction Transaction;
-	struct FBackup { URailwayTrackGeometryDefinition* Asset; TArray<FRailwayStoredTrack> Tracks; TArray<FRailwayTrackConnection> Connections; TSet<FName> Broken; bool bDirty; };
-	TArray<FBackup> Backups;
-	bool bDone = false;
-
-	FEdit(URailwayTrackEditing& InOwner, const FText& Name) : Owner(InOwner), Transaction(Name) {}
-	void Touch(URailwayTrackGeometryDefinition* Asset)
-	{
-		if (Backups.ContainsByPredicate([Asset](const auto& B) { return B.Asset == Asset; })) return;
-		TSet<FName> Broken;
-		for (const auto& View : Owner.Tracks())
-			if (View.Asset == Asset && !View.Track) Broken.Add(View.Id);
-		const bool bDirty = Asset->GetPackage()->IsDirty();
-		Asset->Modify();
-		Backups.Add({Asset, Asset->Tracks, Asset->Connections, MoveTemp(Broken), bDirty});
-	}
-	void Changed()
-	{
-		for (const auto& B : Backups) B.Asset->MarkChanged();
-		Owner.Update();
-	}
-	bool Finish(FText& Error)
-	{
-		Changed();
-		for (const auto& B : Backups)
-			for (const auto& Track : B.Asset->Tracks)
-				if (const auto* View = Owner.Find(Track.Data.SegmentId); !View || !View->Track)
-				{
-					// Data that were broken before must not block work on other tracks.
-					if (B.Broken.Contains(Track.Data.SegmentId)) continue;
-					Error = FText::Format(LOCTEXT("EditInvalid", "The change is not possible: {0}."), FText::FromString(View ? View->Error : FString()));
-					return false;
-				}
-		if (!Owner.PlaceActors(Error)) return false;
-		bDone = true;
-		URailwayEditorSubsystem::Get()->RefreshSoon();
-		return true;
-	}
-	~FEdit()
-	{
-		if (bDone) return;
-		for (auto& B : Backups)
-		{
-			B.Asset->Tracks = MoveTemp(B.Tracks);
-			B.Asset->Connections = MoveTemp(B.Connections);
-		}
-		Changed();
-		FText Ignored;
-		if (!Backups.IsEmpty()) Owner.PlaceActors(Ignored);
-		Transaction.Cancel();
-		for (const auto& B : Backups)
-			if (!B.bDirty) B.Asset->GetPackage()->SetDirtyFlag(false);
-	}
-};
 
 namespace
 {
@@ -887,6 +835,7 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 		return false;
 	}
 	FEdit Edit(*this, LOCTEXT("DeleteTrackUndo", "Delete Track"));
+	TArray<FRailwayStationChange> Moved;
 	for (const auto& Asset : Assets())
 		if (Asset.IsValid()) Edit.Touch(Asset.Get()); // connections may be in any of them
 	for (const auto& Entry : Gone)
@@ -918,6 +867,8 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 				Piece.Data.SegmentId = URailwayTrackGeometryDefinition::NewTrackId();
 				Piece.DisplayName = FText::Format(LOCTEXT("PieceName", "{0} ({1})"), Old.DisplayName, Pieces.Num());
 			}
+			const FVector2D Kept = View->Range(Range.Key, Range.Value);
+			Moved.Add({Entry.Key, Piece.Data.SegmentId, {{Kept.X, Kept.Y, 0, Kept.Y - Kept.X}}});
 			Piece.Sections.Reset();
 			for (auto Section : Old.Sections)
 			{
@@ -953,8 +904,11 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 		const int32 Index = Asset->Tracks.IndexOfByPredicate([&](const auto& T) { return T.Data.SegmentId == Entry.Key; });
 		Asset->Tracks.RemoveAt(Index);
 		Asset->Tracks.Insert(Pieces, Index);
+		if (Keep.IsEmpty()) Moved.Add({Entry.Key});
 	}
-	return Edit.Finish(Error);
+	if (!Edit.Finish(Error)) return false;
+	OnStationsChanged.Broadcast(Moved);
+	return true;
 }
 
 bool URailwayTrackEditing::CreateSection(const TArray<FRailwaySelectionItem>& Items, const FText& Name, FText& Error, FGuid* OutId)

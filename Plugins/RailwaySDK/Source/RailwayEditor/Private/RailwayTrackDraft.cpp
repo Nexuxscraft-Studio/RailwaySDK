@@ -1,0 +1,402 @@
+#include "RailwayTrackDraft.h"
+#include "Editor.h"
+#include "RailwayEditorSubsystem.h"
+#include "RailwayTrackProperties.h"
+#include "RailwayTrackSettings.h"
+#include "RailwayTrackText.h"
+#include "TrackUnreal/RailwayTrackConversion.h"
+
+#define LOCTEXT_NAMESPACE "RailwayEditor"
+
+using namespace Railway::Track;
+using RailwayTrackText::Number;
+
+namespace
+{
+constexpr double SameHere = 1e-6; // m, smaller movements are rounding
+
+FTrackValidationPolicy DraftPolicy()
+{
+	FTrackValidationPolicy Policy;
+	Policy.bWarnCantRampTransitionMismatch = true;
+	return Policy;
+}
+
+FVector ToVec(const FTrackVec3& P) { return FVector(P.X, P.Y, P.Z); }
+
+/** Part of the new track that differs from the old one, and how many whole segments moved. */
+void FindDifference(FRailwayTrackDraft::FTrack& T, const FTrackAlignmentDesc& Old)
+{
+	const auto& New = T.Desc;
+	const auto OldAt = Railway::Edit::ElementBorders(Old), NewAt = Railway::Edit::ElementBorders(New);
+	const int32 N = int32(New.Horizontal.size());
+	const auto Differs = [](const FTrackAlignment& A, double SA, const FTrackAlignment& B, double SB)
+	{
+		return FVector::Dist(ToVec(A.EvaluateReferencePosition(FStation(SA)).Value), ToVec(B.EvaluateReferencePosition(FStation(SB)).Value)) > SameHere;
+	};
+	const double OldL = T.Before->GetHorizontalLength(), NewL = T.Track->GetHorizontalLength();
+	T.Moved = 0;
+	double From = NewL, To = 0;
+	const auto Take = [&](double A, double B) { From = FMath::Min(From, A); To = FMath::Max(To, B); };
+	bool bBefore = Differs(*T.Before, 0, *T.Track, 0);
+	for (int32 I = 0; I < N; ++I)
+	{
+		const auto &A = Old.Horizontal[I], &B = New.Horizontal[I];
+		const bool bAfter = Differs(*T.Before, FMath::Min(OldAt[I + 1], OldL), *T.Track, FMath::Min(NewAt[I + 1], NewL));
+		const bool bOwn = A.Length != B.Length || A.StartCurvature != B.StartCurvature || A.EndCurvature != B.EndCurvature;
+		if (bBefore || bAfter || bOwn) Take(NewAt[I], NewAt[I + 1]);
+		if (bBefore && bAfter && !bOwn) ++T.Moved;
+		bBefore = bAfter;
+	}
+	// Heights and cant between the segment borders: from the last equal point to the first equal one, counted from both ends.
+	const auto Compare = [&](const auto& A, const auto& B, auto Same)
+	{
+		size_t First = 0, Last = 0;
+		while (First < A.size() && First < B.size() && Same(A[First], B[First], 0.)) ++First;
+		if (First == A.size() && First == B.size()) return;
+		while (Last < A.size() && Last < B.size() && Same(A[A.size() - 1 - Last], B[B.size() - 1 - Last], NewL - OldL)) ++Last;
+		Take(First > 0 ? B[FMath::Min(First - 1, B.size() - 1)].Station : 0, Last > 0 ? B[B.size() - FMath::Min(Last, B.size())].Station : NewL);
+	};
+	Compare(Old.Profile, New.Profile, [](const auto& A, const auto& B, double Shift) { return FMath::Abs(A.Station + Shift - B.Station) < SameHere && FMath::Abs(A.Elevation - B.Elevation) < SameHere && FMath::Abs(A.VerticalCurveLength - B.VerticalCurveLength) < SameHere; });
+	Compare(Old.Cant, New.Cant, [](const auto& A, const auto& B, double Shift) { return FMath::Abs(A.Station + Shift - B.Station) < SameHere && FMath::Abs(A.Cant - B.Cant) < SameHere; });
+	T.Range = From <= To ? FVector2D(FMath::Max(From, 0.), FMath::Min(To, NewL)) : FVector2D::ZeroVector;
+}
+}
+
+FRailwayTrackDraft& FRailwayTrackDraft::Get()
+{
+	static FRailwayTrackDraft Draft;
+	return Draft;
+}
+
+FRailwayTrackDraft::FRailwayTrackDraft()
+{
+	TracksHandle = URailwayTrackEditing::Get()->OnTracksChanged.AddRaw(this, &FRailwayTrackDraft::OnTracksChanged);
+	StationsHandle = URailwayTrackEditing::Get()->OnStationsChanged.AddRaw(this, &FRailwayTrackDraft::OnStationsChanged);
+}
+
+FRailwayTrackDraft::~FRailwayTrackDraft()
+{
+	if (!UObjectInitialized()) return; // the editor has already gone
+	if (auto* Editing = URailwayTrackEditing::Get())
+	{
+		Editing->OnTracksChanged.Remove(TracksHandle);
+		Editing->OnStationsChanged.Remove(StationsHandle);
+	}
+}
+
+Railway::Edit::FChangeRules FRailwayTrackDraft::Rules()
+{
+	const auto& S = URailwayTrackSettings::Get();
+	Railway::Edit::FChangeRules R;
+	R.Hold = S.Hold == ERailwayHold::Start ? Railway::Edit::EHold::Start : S.Hold == ERailwayHold::End ? Railway::Edit::EHold::End : Railway::Edit::EHold::Both;
+	R.Heights = S.ChangeHeights == ERailwayChangeHeights::KeepHeights ? Railway::Edit::EHeights::KeepHeights : Railway::Edit::EHeights::KeepGrades;
+	R.bTransitionsFollow = S.bTransitionsFollow;
+	return R;
+}
+
+bool FRailwayTrackDraft::Read(FName Id, FTrackAlignmentDesc& OutDesc, std::shared_ptr<const FTrackAlignment>& OutTrack) const
+{
+	if (const auto* T = Find(Id))
+	{
+		OutDesc = T->Desc;
+		OutTrack = T->Track;
+		return true;
+	}
+	const auto* View = URailwayTrackEditing::Get()->Find(Id);
+	TArray<FText> Errors;
+	if (!View || !View->Track || !Unreal::ToDesc(View->Data, OutDesc, Errors)) return false;
+	OutTrack = View->Track;
+	return true;
+}
+
+bool FRailwayTrackDraft::Complete(FTrack& T, FText& Error) const
+{
+	FTrackBuildReport Report;
+	T.Track = FTrackAlignmentBuilder::Build(T.Desc, {}, Report);
+	if (!T.Track)
+	{
+		Error = LOCTEXT("DraftNotBuilt", "This geometry is not possible.");
+		for (const auto& Issue : Report.Issues)
+			if (Issue.Severity == ETrackIssueSeverity::Error)
+			{
+				Error = FText::Format(LOCTEXT("DraftNotBuiltAt", "This geometry is not possible: {0} at {1} m."), FText::FromString(UTF8_TO_TCHAR(Issue.Field.c_str())), Number(Issue.Station, 2));
+				break;
+			}
+		return false;
+	}
+	FTrackAlignmentDesc Old;
+	TArray<FText> Errors;
+	if (!Unreal::ToDesc(T.Base, Old, Errors)) return false;
+	FindDifference(T, Old);
+	T.Centre.Reset();
+	T.Left.Reset();
+	T.Right.Reset();
+	if (T.Range.Y > T.Range.X)
+	{
+		std::vector<FStation> S;
+		T.Track->SampleStations(FStation(T.Range.X), FStation(T.Range.Y), 0.05, 25, S);
+		for (const auto& Station : S)
+		{
+			T.Centre.Add(ToVec(T.Track->EvaluateReferencePosition(Station).Value));
+			T.Left.Add(ToVec(T.Track->EvaluateLeftRail(Station).Value));
+			T.Right.Add(ToVec(T.Track->EvaluateRightRail(Station).Value));
+		}
+	}
+	return true;
+}
+
+bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FText& Error)
+{
+	const auto Refuse = [&]
+	{
+		bRefused = true;
+		Said = {{ERailwayIssueSeverity::Error, Error}};
+		if (!bDragging)
+			for (const auto& M : SavedSaid) Said.Add(M);
+		Notify();
+		return false;
+	};
+	if (!bDragging) SavedSaid = bRefused ? SavedSaid : Said;
+	if (!URailwayTrackEditing::Get()->CanEdit(Error)) return Refuse();
+	TArray<FTrack> Next = bDragging ? Saved : Tracks;
+	TArray<FText> NewNotes;
+	TSet<FName> Used;
+	for (const auto& One : Changes)
+	{
+		auto* T = Next.FindByPredicate([&](const auto& X) { return X.Id == One.Key; });
+		if (!T)
+		{
+			const auto* View = URailwayTrackEditing::Get()->Find(One.Key);
+			FTrack New;
+			TArray<FText> Errors;
+			if (!View || !View->Track || !Unreal::ToDesc(View->Data, New.Desc, Errors))
+			{
+				Error = LOCTEXT("DraftNoTrack", "This track does not exist any more or is not valid.");
+				return Refuse();
+			}
+			New.Id = One.Key;
+			New.Base = View->Data;
+			New.Before = New.Track = View->Track;
+			const double L = View->Track->GetHorizontalLength();
+			New.Map = {{0, L, 0, L}};
+			T = &Next.Add_GetRef(MoveTemp(New));
+		}
+		auto Result = One.Value(T->Desc);
+		if (!Result.IsValid())
+		{
+			Error = RailwayTrackText::Errors(Result.Issues);
+			if (Changes.Num() > 1) Error = FText::Format(LOCTEXT("DraftNone", "{0} None of the selected parts was changed."), Error);
+			return Refuse();
+		}
+		for (const auto& Issue : Result.Issues)
+			if (const FText Text = RailwayTrackText::Explain(Issue); !Text.IsEmpty() && !NewNotes.ContainsByPredicate([&Text](const auto& X) { return X.EqualTo(Text); })) NewNotes.Add(Text);
+		T->Desc = MoveTemp(Result.Track);
+		T->Map = Railway::Edit::Chain(T->Map, Result.Map);
+		Used.Add(One.Key);
+	}
+	for (auto& T : Next)
+		if (Used.Contains(T.Id) && !Complete(T, Error)) return Refuse();
+	// Values that came back to what is saved are no change.
+	Next.RemoveAll([](const FTrack& T)
+	{
+		FRailwayAlignmentData Data = T.Base;
+		Unreal::FromDesc(T.Desc, Data);
+		return FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&Data, &T.Base, 0);
+	});
+	Tracks = MoveTemp(Next);
+	Notes = MoveTemp(NewNotes);
+	bRefused = false;
+	Judge();
+	Notify();
+	return true;
+}
+
+void FRailwayTrackDraft::Judge()
+{
+	Said.Reset();
+	Shown.Reset();
+	Broken.Reset();
+	if (Tracks.IsEmpty()) return;
+	auto& Editing = *URailwayTrackEditing::Get();
+	TMap<FName, const FTrackAlignment*> New;
+	for (const auto& T : Tracks) New.Add(T.Id, T.Track.get());
+	Broken = Editing.BrokenBy(New);
+	for (const auto& Text : Broken) Said.Add({ERailwayIssueSeverity::Error, Text});
+	for (const auto& T : Tracks)
+	{
+		// Warnings that the saved track has as well are not news.
+		FTrackAlignmentDesc Old;
+		TArray<FText> Errors;
+		FTrackBuildReport Was, Now;
+		if (Unreal::ToDesc(T.Base, Old, Errors)) FTrackAlignmentBuilder::Build(Old, DraftPolicy(), Was);
+		FTrackAlignmentBuilder::Build(T.Desc, DraftPolicy(), Now);
+		int32 Count = 0;
+		for (const auto& Issue : Now.Issues)
+		{
+			const FText Text = RailwayTrackText::Explain(Issue);
+			const bool bKnown = std::any_of(Was.Issues.begin(), Was.Issues.end(), [&](const auto& W)
+			{
+				const auto Place = Railway::Edit::MapStation(T.Map, W.Station);
+				return W.Code == Issue.Code && Place && FMath::Abs(*Place - Issue.Station) < 0.01;
+			});
+			if (Issue.Severity != ETrackIssueSeverity::Warning || Text.IsEmpty() || bKnown || ++Count > 5) continue;
+			Said.Add({ERailwayIssueSeverity::Warning, Text});
+		}
+	}
+	for (const auto& Text : Notes) Said.Add({ERailwayIssueSeverity::Warning, Text});
+
+	const auto Arrow = [](double A, double B, int32 Digits, const TCHAR* Unit)
+	{
+		const FText From = Number(A, Digits), To = Number(B, Digits);
+		return From.EqualTo(To) ? FText() : FText::Format(LOCTEXT("EffectArrow", "{0} to {1} {2} ({3}{4})"), From, To, FText::FromString(Unit), FText::FromString(B > A ? TEXT("+") : TEXT("")), Number(B - A, Digits));
+	};
+	for (const auto& T : Tracks)
+	{
+		const auto* View = Editing.Find(T.Id);
+		const FText Name = View && View->Stored() ? View->Stored()->DisplayName : FText::FromName(T.Id);
+		const auto Row = [&](const FText& What, const FText& Value) { if (!Value.IsEmpty()) Shown.Emplace(Tracks.Num() > 1 ? FText::Format(LOCTEXT("EffectOf", "{0}, {1}"), Name, What) : What, Value); };
+		Row(LOCTEXT("EffectLength", "Length"), Arrow(T.Before->GetHorizontalLength(), T.Track->GetHorizontalLength(), 3, TEXT("m")));
+		for (const bool bStart : {true, false})
+		{
+			const auto A = Railway::Edit::EndOf(*T.Before, bStart), B = Railway::Edit::EndOf(*T.Track, bStart);
+			const double Distance = Length(B.Position - A.Position), Turn = FMath::RadiansToDegrees(FMath::Abs(WrapAngle(B.Heading - A.Heading)));
+			Row(bStart ? LOCTEXT("EffectStart", "Start moves") : LOCTEXT("EffectEnd", "End moves"), Distance > 5e-4 || Turn > 5e-4 ? FText::Format(LOCTEXT("EffectMove", "{0} m, turns {1} deg"), Number(Distance, 3), Number(Turn, 3)) : FText());
+			const double Offset = Editing.ToAbsolute(FVector(A.Position.X, A.Position.Y, A.Elevation)).Get(A.Elevation) - A.Elevation;
+			Row(bStart ? LOCTEXT("EffectStartHeight", "Start height") : LOCTEXT("EffectEndHeight", "End height"), Arrow(A.Elevation + Offset, B.Elevation + Offset, 3, TEXT("m")));
+			Row(bStart ? LOCTEXT("EffectStartGrade", "Start gradient") : LOCTEXT("EffectEndGrade", "End gradient"), Arrow(A.Grade * 1000, B.Grade * 1000, 2, TEXT("per mille")));
+		}
+		if (T.Moved > 0) Row(LOCTEXT("EffectMoved", "Other segments that move"), FText::AsNumber(T.Moved));
+		if (T.Range.Y > T.Range.X) Row(LOCTEXT("EffectRange", "Changed from"), FText::Format(LOCTEXT("EffectRangeValue", "{0} m to {1} m"), Number(T.Range.X, 2), Number(T.Range.Y, 2)));
+	}
+}
+
+void FRailwayTrackDraft::BeginDrag()
+{
+	if (bDragging) return;
+	Saved = Tracks;
+	SavedSaid = bRefused ? TArray<FMessage>() : Said;
+	bDragging = true;
+}
+
+void FRailwayTrackDraft::EndDrag(bool bKeep)
+{
+	if (!bDragging) return;
+	bDragging = false;
+	if (!bKeep || bRefused)
+	{
+		Tracks = MoveTemp(Saved);
+		const TArray<FMessage> Reasons = bKeep ? Said : TArray<FMessage>();
+		Notes.Reset();
+		Judge();
+		Said.Append(Reasons);
+		bRefused = false;
+	}
+	Saved.Reset();
+	Notify();
+}
+
+bool FRailwayTrackDraft::CanApply(FText& WhyNot) const
+{
+	if (Tracks.IsEmpty()) WhyNot = LOCTEXT("DraftEmpty", "There is no change to apply.");
+	else if (bDragging) WhyNot = LOCTEXT("DraftDragging", "Release the mouse first.");
+	else if (!Broken.IsEmpty()) WhyNot = Broken[0];
+	else return URailwayTrackEditing::Get()->CanEdit(WhyNot);
+	return false;
+}
+
+bool FRailwayTrackDraft::Apply(FText& Error)
+{
+	if (!CanApply(Error)) return false;
+	TArray<FRailwayTrackChange> Changes;
+	for (const auto& T : Tracks) Changes.Add({T.Id, T.Base, T.Desc, T.Map});
+	{
+		TGuardValue Guard(bApplying, true);
+		if (!URailwayTrackEditing::Get()->Apply(Changes, LOCTEXT("ApplyUndo", "Change Track Geometry"), Error))
+		{
+			Said.Insert({ERailwayIssueSeverity::Error, Error}, 0);
+			Notify();
+			return false;
+		}
+	}
+	Tracks.Reset();
+	Said.Reset();
+	Shown.Reset();
+	Broken.Reset();
+	Notes.Reset();
+	Notify();
+	return true;
+}
+
+bool FRailwayTrackDraft::Cancel()
+{
+	const bool bAny = IsActive() || bDragging || !Said.IsEmpty();
+	Tracks.Reset();
+	Saved.Reset();
+	Said.Reset();
+	SavedSaid.Reset();
+	Shown.Reset();
+	Broken.Reset();
+	Notes.Reset();
+	bDragging = bRefused = false;
+	if (bAny) Notify();
+	return bAny;
+}
+
+/** Undo, deletion, another route or level: a draft never lives on for other data than those it was made from. */
+void FRailwayTrackDraft::OnTracksChanged()
+{
+	auto& Editing = *URailwayTrackEditing::Get();
+	for (auto* Place : {&Under, &Mark})
+		if (*Place && !Editing.Find((*Place)->Track)) Place->Reset();
+	if (bApplying) return;
+	const auto IsOld = [&Editing](const FTrack& T)
+	{
+		const auto* View = Editing.Find(T.Id);
+		return !View || !View->Track || !FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&View->Data, &T.Base, 0);
+	};
+	if (Tracks.ContainsByPredicate(IsOld) || Saved.ContainsByPredicate(IsOld))
+	{
+		Cancel();
+		RailwayTrackSelection::Tell(LOCTEXT("DraftDropped", "The track was changed, so the preview that was not applied has been dropped."), false);
+	}
+	else if (IsActive()) Judge(); // connections may be different now
+	Notify();
+}
+
+void FRailwayTrackDraft::OnStationsChanged(const TArray<FRailwayStationChange>& Changes)
+{
+	if (!Mark) return;
+	const auto Old = *Mark;
+	bool bFound = false;
+	for (const auto& Change : Changes)
+	{
+		if (Change.From != Old.Track) continue;
+		bFound = true;
+		if (const auto Now = Railway::Edit::MapStation(std::span(Change.Pieces.GetData(), size_t(Change.Pieces.Num())), Old.Station)) Mark = FRailwayTrackPlace{Change.To, *Now};
+	}
+	if (bFound) Notify();
+}
+
+void FRailwayTrackDraft::SetHover(const TOptional<FRailwayTrackPlace>& Place)
+{
+	if (Under == Place) return;
+	Under = Place;
+	if (GEditor) GEditor->RedrawLevelEditingViewports(false);
+}
+
+void FRailwayTrackDraft::SetMarked(const TOptional<FRailwayTrackPlace>& Place)
+{
+	if (Mark == Place) return;
+	Mark = Place;
+	Notify();
+}
+
+void FRailwayTrackDraft::Notify()
+{
+	++Version;
+	OnChanged.Broadcast();
+	if (GEditor) GEditor->RedrawLevelEditingViewports(false);
+}
+
+#undef LOCTEXT_NAMESPACE
