@@ -1,4 +1,5 @@
 #include "EditCore/TrackPlacement.h"
+#include "EditCore/TrackGeometryEdit.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -761,34 +762,8 @@ void Append(FTrackAlignmentDesc& Track, const FPart& Part, const FNewId& NewId)
 
 FTrackAlignmentDesc Extract(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, std::size_t First, std::size_t Last)
 {
-	FTrackAlignmentDesc D = Desc;
-	const auto A = Track.GetElement(static_cast<std::int32_t>(First)).Value, B = Track.GetElement(static_cast<std::int32_t>(Last)).Value;
-	const double S0 = A.StartStation.Value, S1 = Last + 1 == Desc.Horizontal.size() ? Track.GetHorizontalLength() : B.StartStation.Value + B.Length;
-	D.Horizontal.assign(Desc.Horizontal.begin() + First, Desc.Horizontal.begin() + Last + 1);
-	const FTrackFrame Start = Track.EvaluateTrackFrame(FStation(S0)).Value, End = Track.EvaluateTrackFrame(FStation(S1), ETrackSide::Before).Value;
-	D.StartPosition = {Start.ReferencePoint.X, Start.ReferencePoint.Y};
-	D.StartHeading = Start.Heading;
-	const auto At = Borders(D.Horizontal);
-	const double Total = At.back();
-
-	D.Profile = {{0, Start.ReferencePoint.Z, 0}};
-	for (const auto& P : Desc.Profile)
-	{
-		// The part of a parabola inside the cut is a parabola again, with its joint in the middle.
-		const double From = (std::max)(P.Station - P.VerticalCurveLength / 2, S0), To = (std::min)(P.Station + P.VerticalCurveLength / 2, S1);
-		if (P.VerticalCurveLength <= 0 || To - From <= K_ShortestCurve / 2) continue;
-		const double Grade = Track.EvaluateGradient(FStation(From), ETrackSide::After).Value, Z = Track.EvaluateElevation(FStation(From)).Value;
-		const double L = To - From;
-		// Slightly shorter at a cut edge, as in MakeProfile.
-		D.Profile.push_back({From - S0 + L / 2, Z + Grade * L / 2, From == S0 || To == S1 ? Shorter(L) : L});
-	}
-	D.Profile.push_back({Total, End.ReferencePoint.Z, 0});
-
-	D.Cant = {{0, Start.Cant.Height}};
-	for (const auto& C : Desc.Cant)
-		if (C.Station > S0 + 1e-6 && C.Station < S1 - 1e-6) D.Cant.push_back({OnBorder(At, C.Station - S0), C.Cant, C.RampToNext});
-	D.Cant.push_back({Total, End.Cant.Height});
-	return D;
+	const auto At = Borders(Desc.Horizontal);
+	return CutOut(Desc, Track, At[First], At[Last + 1]);
 }
 
 bool FFit::IsContinuous() const

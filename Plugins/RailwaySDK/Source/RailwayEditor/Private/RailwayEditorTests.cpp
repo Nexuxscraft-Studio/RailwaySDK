@@ -43,7 +43,7 @@ using RailwayEditorTest::FTestRoute;
 
 namespace
 {
-constexpr auto Flags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+constexpr auto EditorTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 const FName TestOwner = TEXT("RailwayEditorTest");
 
 bool HasIssue(FName Code)
@@ -63,7 +63,7 @@ FRailwayToolDescriptor Action(FName Id, FName Area, int32 Order = 0)
 }
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorExtensionsTest, "Railway.Editor.Extensions", Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorExtensionsTest, "Railway.Editor.Extensions", EditorTestFlags)
 bool FRailwayEditorExtensionsTest::RunTest(const FString&)
 {
 	FRailwayEditorExtensions Extensions;
@@ -108,7 +108,7 @@ bool FRailwayEditorExtensionsTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorContextTest, "Railway.Editor.Context", Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorContextTest, "Railway.Editor.Context", EditorTestFlags)
 bool FRailwayEditorContextTest::RunTest(const FString&)
 {
 	auto* Editor = URailwayEditorSubsystem::Get();
@@ -190,7 +190,7 @@ bool FRailwayRelease::Update()
 }
 
 /** Each step changes something; the check after it relies on the automatic update only. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorUpdateTest, "Railway.Editor.AutomaticUpdate", Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorUpdateTest, "Railway.Editor.AutomaticUpdate", EditorTestFlags)
 bool FRailwayEditorUpdateTest::RunTest(const FString&)
 {
 	const auto Test = MakeShared<FTestRoute>();
@@ -282,7 +282,7 @@ bool FRailwayExpectEditable::Update()
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorPieTest, "Railway.Editor.PlayInEditor", Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorPieTest, "Railway.Editor.PlayInEditor", EditorTestFlags)
 bool FRailwayEditorPieTest::RunTest(const FString&)
 {
 	const auto Test = MakeShared<FTestRoute>();
@@ -300,7 +300,7 @@ bool FRailwayEditorPieTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorModeTest, "Railway.Editor.Mode", Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorModeTest, "Railway.Editor.Mode", EditorTestFlags)
 bool FRailwayEditorModeTest::RunTest(const FString&)
 {
 	FTestRoute Test;
@@ -422,7 +422,7 @@ bool FRailwayCloseWorkspace::Update()
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorWorkspaceTest, "Railway.Editor.Workspace", Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEditorWorkspaceTest, "Railway.Editor.Workspace", EditorTestFlags)
 bool FRailwayEditorWorkspaceTest::RunTest(const FString&)
 {
 	const auto Tabs = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager();

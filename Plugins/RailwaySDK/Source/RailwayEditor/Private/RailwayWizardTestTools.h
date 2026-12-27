@@ -50,7 +50,7 @@
 
 namespace RailwayWizardTest
 {
-constexpr auto Flags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+constexpr auto WizardTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 using enum ERailwayWizardPage;
 
 /** Provisional test data near Gernrode (SELKETALBAHN_REFERENCE): not surveyed, height system unknown. */

@@ -58,7 +58,7 @@ double Terrain(double X, double Y)
 }
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksSaveTest, "Railway.Editor.Tracks.Persistence", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksSaveTest, "Railway.Editor.Tracks.Persistence", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTracksSaveTest::RunTest(const FString&)
 {
 	using namespace RailwayTrackRouteTest;
@@ -191,7 +191,7 @@ bool FRailwayTracksSaveTest::RunTest(const FString&)
 }
 
 /** Needs two starts of the editor: -RailwayTracksRestart=write lays and saves, =read compares in a new process. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksRestartTest, "Railway.Editor.Tracks.Restart", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksRestartTest, "Railway.Editor.Tracks.Restart", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTracksRestartTest::RunTest(const FString&)
 {
 	using namespace RailwayTrackRouteTest;
@@ -240,7 +240,7 @@ bool FRailwayTracksRestartTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksTerrainTest, "Railway.Editor.Tracks.Terrain", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksTerrainTest, "Railway.Editor.Tracks.Terrain", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTracksTerrainTest::RunTest(const FString&)
 {
 	using namespace RailwayTrackRouteTest;
@@ -462,7 +462,7 @@ struct FTrackTour
 }
 
 /** The way of a user from the empty route to saved and reloaded track. -RailwayWizardScreenshots=<folder> keeps pictures of the editor. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksTourTest, "Railway.Editor.Tracks.Tour", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksTourTest, "Railway.Editor.Tracks.Tour", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTracksTourTest::RunTest(const FString&)
 {
 	using namespace RailwayTrackRouteTest;
@@ -915,7 +915,7 @@ struct FConstructionRun
 }
 
 /** The construction of track that is already laid, changed with the mouse in the panels: simple rails to sleepers, fasteners and ballast, and back. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksConstructionTest, "Railway.Editor.Tracks.Construction", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksConstructionTest, "Railway.Editor.Tracks.Construction", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTracksConstructionTest::RunTest(const FString&)
 {
 	using namespace RailwayTrackRouteTest;
