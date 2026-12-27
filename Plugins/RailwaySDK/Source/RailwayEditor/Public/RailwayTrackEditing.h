@@ -203,7 +203,8 @@ private:
 	void Update();
 	void Evaluate(FRailwayTrackView& View, const FRailwayStoredTrack& Stored);
 	URailwayTrackGeometryDefinition* TargetAsset(FText& Error);
-	bool PlaceActors(FText& Error);
+	/** OutStarted: the level may have been changed, also if it fails. */
+	bool PlaceActors(FText& Error, bool* OutStarted = nullptr);
 	bool ConnectEnds(const TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>& Pairs);
 	FText NewName() const;
 	const URailwayRouteDefinition* Route() const;

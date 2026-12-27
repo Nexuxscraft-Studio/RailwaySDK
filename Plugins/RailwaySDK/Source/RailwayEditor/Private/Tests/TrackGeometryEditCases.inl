@@ -734,7 +734,20 @@ inline void FromGround(const FCheck& C)
 	Dense.erase(Dense.begin() + 100, Dense.begin() + 455);
 	Refused("From ground: heights missing altogether", ProfileFromGround(D, Dense, {0, 1, .04, 500}), EChange::GroundGap);
 	C.True("From ground: exactly the limit", ProfileFromGround(D, Flat, {0, 1, .03, 500}).IsValid());
-	C.True("From ground: huge radius", !ProfileFromGround(D, Flat, {0, 1, .04, 1e300}).IsValid() || true);
+	for (const double L : {333.3, 777.7, 1234.567, 3000.1, 7654.321})
+		for (const double Rise : {7.7, 13.1, -19.9})
+		{
+			const auto R = ProfileFromGround(Straight(L, 100.1, 100.1 + Rise), Sampled(L, [](double) { return 90.; }), {0, 1, std::abs(Rise) / L, 500});
+			C.True("From ground: exactly the needed gradient, " + std::to_string(L) + " m", R.IsValid());
+		}
+	{
+		auto Q = Straight(1000, 100, 100);
+		Q.Profile.insert(Q.Profile.begin() + 1, {950, 100, 0});
+		auto Hole = Sampled(1000, [](double) { return 100.; }, 1);
+		Hole.erase(Hole.begin() + 901, Hole.end() - 1);
+		Refused("From ground: gap over the end of the part", ProfileFromGround(Q, Hole, {0, 1, .04, 500}), EChange::GroundGap);
+	}
+	C.True("From ground: huge radius", ProfileFromGround(D, Flat, {0, 1, .04, 1e300}).IsValid());
 	C.True("Height beside the track", Has(SetHeightAt(D, -5, 100, 30, EHeights::KeepHeights).Issues, EChange::OutOfTrack) && Has(SetHeightAt(D, 1001, 100, 30, EHeights::KeepHeights).Issues, EChange::OutOfTrack));
 	Flat[90].Height = NAN;
 	const auto Gap = ProfileFromGround(D, Flat, {0, 1, .04, 500});

@@ -449,7 +449,7 @@ bool FRailwayChangeReviewTest::RunTest(const FString&)
 		Draft().BeginDrag();
 		TestTrue(TEXT("Drag"), Draft().Change(Id, ToLength(0, 133), Error));
 		TestTrue(TEXT("Undo while dragging"), Undo());
-		Editing().Tracks();
+		TestFalse(TEXT("The next movement of the same frame"), Draft().Change(Id, ToLength(0, 134), Error)); // nobody has looked at the tracks yet
 		TestTrue(TEXT("The drag has ended"), !Draft().IsDragging() && !Draft().IsActive());
 		FRailwayTrackHandle Stale;
 		Stale.Track = Id;

@@ -391,6 +391,7 @@ void URailwayEditTrackTool::OnClickDrag(const FInputDeviceRay& Pos)
 	if (!Held) return Super::OnClickDrag(Pos);
 	auto& Draft = FRailwayTrackDraft::Get();
 	if (!bMovedHandle && FVector2D::Distance(From, Pos.ScreenPosition) <= 3) return;
+	URailwayTrackEditing::Get()->Tracks(); // notices undo
 	if (bMovedHandle && !Draft.IsDragging()) // ended from outside, for example by undo
 	{
 		Held.Reset();

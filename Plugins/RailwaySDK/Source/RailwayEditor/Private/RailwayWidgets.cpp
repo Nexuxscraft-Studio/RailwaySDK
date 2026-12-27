@@ -56,6 +56,9 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args) { ChildSlot[Args._Content.Widget]; }
+	// A click beside the controls gives the focus to the panel and not to the dock around it.
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent&) override { return FReply::Handled().SetUserFocus(AsShared(), EFocusCause::Mouse); }
 	virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override
 	{
 		if (Event.GetKey() != EKeys::Delete) return FReply::Unhandled();

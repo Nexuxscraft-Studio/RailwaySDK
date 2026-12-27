@@ -629,7 +629,7 @@ bool URailwayTrackEditing::ActorsAreComplete()
 	return true;
 }
 
-bool URailwayTrackEditing::PlaceActors(FText& Error)
+bool URailwayTrackEditing::PlaceActors(FText& Error, bool* OutStarted)
 {
 	const auto* Context = URailwayEditorSubsystem::Get()->Context();
 	auto* Anchor = Context ? Context->Anchor() : nullptr;
@@ -660,6 +660,9 @@ bool URailwayTrackEditing::PlaceActors(FText& Error)
 	for (const auto* Actor : Unused)
 		if (IsProtected(Actor->GetPackage())) return false;
 	if (!Anchor->GetLevel()->IsUsingExternalActors() && Tracks().ContainsByPredicate([&Shown](const auto& View) { return !Shown.Contains(View.Id); }) && IsProtected(Anchor->GetLevel()->GetPackage())) return false;
+	for (const auto& [Id, Actor] : Shown)
+		if (!IsPlaced(*Actor, *Anchor) && IsProtected(Actor->GetPackage())) return false;
+	if (OutStarted) *OutStarted = true;
 	for (auto* Actor : Unused) World->EditorDestroyActor(Actor, true);
 	const FRailwayPlainActorScope Plain;
 	for (const auto& View : Tracks())

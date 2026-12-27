@@ -8,7 +8,10 @@
 #include "InteractiveToolManager.h"
 #include "LandscapeStreamingProxy.h"
 #include "RailwayTerrainTestTools.h"
+#include "GeoTerrainCorridor.h"
 #include "RailwayHeightProfile.h"
+#include "GeodataImport.h"
+#include "RailwayTerrainCorridor.h"
 #include "RailwayTrackDraft.h"
 #include "RailwayTrackPanels.h"
 #include "RailwayTrackTools.h"
@@ -1208,11 +1211,11 @@ struct FProfileHand
 		FSlateApplication::Get().ProcessMouseMoveEvent(FPointerEvent(0, FSlateApplication::CursorPointerIndex, To, Last, Down, EKeys::Invalid, 0, FModifierKeysState()));
 		Last = To;
 	}
-	void Button(bool bDown, bool bTwice = false)
+	void Button(bool bDown, bool bTwice = false, bool bCtrl = false)
 	{
 		auto& Slate = FSlateApplication::Get();
 		const auto Window = Slate.FindWidgetWindow(View().ToSharedRef())->GetNativeWindow();
-		const FPointerEvent E(0, FSlateApplication::CursorPointerIndex, Last, Last, bDown ? TSet<FKey>{EKeys::LeftMouseButton} : TSet<FKey>{}, EKeys::LeftMouseButton, 0, FModifierKeysState());
+		const FPointerEvent E(0, FSlateApplication::CursorPointerIndex, Last, Last, bDown ? TSet<FKey>{EKeys::LeftMouseButton} : TSet<FKey>{}, EKeys::LeftMouseButton, 0, FModifierKeysState(false, false, bCtrl, false, false, false, false, false, false));
 		if (bTwice) Slate.ProcessMouseButtonDoubleClickEvent(Window, E);
 		else if (bDown) Slate.ProcessMouseButtonDownEvent(Window, E);
 		else Slate.ProcessMouseButtonUpEvent(E);
@@ -1413,8 +1416,10 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		}, .5f);
 	};
 	DeleteOn(TEXT("RailwayTrackProfile"), TEXT("Profile.Fit"));
+	DeleteOn(TEXT("RailwayTrackProfile"), TEXT("Profile.Selected")); // a text: the click goes to the panel
 	Step([] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab); }, .5f);
 	DeleteOn(RailwayWorkspace::PropertiesTab, TEXT("Track.Connect"));
+	DeleteOn(RailwayWorkspace::PropertiesTab, TEXT("Properties.Title"));
 	Step([Profile] { Profile->Move(Profile->Height(1)); Profile->Button(true); });
 	Step([Profile] { Profile->Move(FVector2D(Profile->Height(1)) + FVector2D(12, -14), {EKeys::LeftMouseButton}); });
 	Step([this, Draft] { TestTrue(TEXT("The point follows the mouse"), Draft().IsDragging() && Draft().IsActive()); });
@@ -1441,6 +1446,21 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		if (TestNotNull(TEXT("Draft with cant"), D)) TestEqual(TEXT("Typed cant"), D->Track->EvaluateCant(Railway::Track::FStation(40)).Value.Height, .015, 1e-3);
 	});
 	Shot(TEXT("26_CantAndWarnings"));
+	// Only leaving a field must not write its value to a point that is added to the selection.
+	Step([User] { User.Click(TEXT("Profile.Cant")); }, .3f);
+	Step([this, Profile]
+	{
+		if (!Profile->Follow()) return;
+		const auto& C = Profile->Copy.Desc().Cant[2];
+		Profile->Move(FVector2D(Profile->Copy.X(C.Station), Profile->Copy.CantY(C.Cant)));
+		Profile->Button(true, false, true);
+		Profile->Button(false, false, true);
+	}, .4f);
+	Step([this, Draft, Id]
+	{
+		const auto* D = Draft().Find(Id);
+		if (TestNotNull(TEXT("Draft with cant"), D)) TestTrue(TEXT("Leaving a field by Ctrl + click changes nothing"), FMath::IsNearlyEqual(D->Desc.Cant[1].Cant, .015, 1e-9) && FMath::Abs(D->Desc.Cant[2].Cant) < 1e-9);
+	});
 	Step([User] { User.Click(TEXT("Change.Apply")); }, .6f);
 	Step([this, Draft, Before] { TestTrue(TEXT("Apply button"), !Draft().IsActive() && Dump() != *Before); });
 	Shown(TEXT("after heights and cant"));
@@ -1454,6 +1474,36 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	Step([User] { User.Click(TEXT("Profile.Suggest")); }, .5f);
 	Step([this, Draft, Before] { TestTrue(TEXT("The suggestion is only a preview"), Draft().IsActive() && !Draft().IsRefused() && Dump() == *Before); });
 	Shot(TEXT("30_FromTerrain"));
+	// The profile reads one tile per frame. A tile without its cache file has to be calculated once.
+	Step([this]
+	{
+		const auto* Context = URailwayEditorSubsystem::Get()->Context();
+		const auto Found = FRailwayGeodataImport::FindManifests(Context->Route->DefinitionId);
+		if (Found.Num() != 1 || !Context->Geo.IsValid()) return;
+		TArray<double> Cached, Fresh;
+		for (int32 T = 0; T < Found[0]->Tiles.Num() && Cached.Num() < 4; ++T)
+		{
+			const FString File = FRailwayTerrainCorridorService::CacheFolder(Found[0]->RouteDefinitionId) / Found[0]->Tiles[T].InputHash + TEXT(".tile");
+			if (Found[0]->Tiles[T].InputHash.IsEmpty()) continue;
+			{ // makes sure that the file exists
+				Railway::Geo::FRasterGrid Grid;
+				FString Why;
+				FRailwayTerrainCorridorService::LoadTile(*Found[0], *Context->Geo, T, {}, Grid, Why);
+			}
+			for (auto* Times : {&Cached, &Fresh})
+			{
+				Railway::Geo::FRasterGrid Grid;
+				FString Why;
+				const double Began = FPlatformTime::Seconds();
+				TestTrue(TEXT("Tile: ") + Why, FRailwayTerrainCorridorService::LoadTile(*Found[0], *Context->Geo, T, {}, Grid, Why));
+				Times->Add((FPlatformTime::Seconds() - Began) * 1000);
+				if (Times == &Cached) IFileManager::Get().Delete(*File);
+			}
+		}
+		Cached.Sort();
+		Fresh.Sort();
+		AddInfo(Cached.IsEmpty() ? FString(TEXT("NOT RUN: no cache file of a tile found")) : FString::Printf(TEXT("%d elevation tiles: largest time from the cache %.1f ms, without it %.1f ms"), Cached.Num(), Cached.Last(), Fresh.Last()));
+	});
 	Step([this, Draft, Before] { TestTrue(TEXT("Dropped again"), Draft().Cancel() && Dump() == *Before); });
 
 	// Split with S under the mouse, join and reverse with the commands.

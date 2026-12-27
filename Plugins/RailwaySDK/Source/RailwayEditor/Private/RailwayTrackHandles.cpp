@@ -77,6 +77,7 @@ FText RailwayTrackHandles::Value(const FRailwayTrackHandle& H)
 
 bool RailwayTrackHandles::Drag(const FRailwayTrackHandle& H, const FVector& Target, FText& Error)
 {
+	URailwayTrackEditing::Get()->Tracks(); // notices undo, which drops the draft
 	const auto Rules = FRailwayTrackDraft::Rules();
 	FTrackAlignmentDesc Now;
 	std::shared_ptr<const FTrackAlignment> Track;

@@ -265,6 +265,7 @@ bool FRailwayHeightProfile::BeginDrag(const FHit& Hit, const FVector2D& Pixel)
 bool FRailwayHeightProfile::DragTo(const FVector2D& Pixel, bool bOnlyHeight, FText& Error)
 {
 	if (!Held) return false;
+	URailwayTrackEditing::Get()->Tracks(); // notices undo
 	if (!FRailwayTrackDraft::Get().IsDragging()) // ended from outside, for example by undo
 	{
 		Held.Reset();

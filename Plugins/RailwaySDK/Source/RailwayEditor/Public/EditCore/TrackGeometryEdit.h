@@ -137,7 +137,7 @@ RAILWAYEDITOR_API FChanged SetCant(const FTrackAlignmentDesc& Track, std::span<c
 RAILWAYEDITOR_API FChanged DeleteCantPoints(const FTrackAlignmentDesc& Track, std::span<const std::size_t> Points);
 
 /** Part between two stations with the same places, heights and cant. Elements keep their IDs, also those that are cut. */
-RAILWAYEDITOR_API FTrackAlignmentDesc CutOut(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, double From, double To);
+RAILWAYEDITOR_API FTrackAlignmentDesc CutOut(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, double From, double To, std::vector<FChangeIssue>* Issues = nullptr);
 
 struct FSplit
 {

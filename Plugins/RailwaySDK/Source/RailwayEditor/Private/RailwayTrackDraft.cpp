@@ -180,6 +180,14 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 		Notify();
 		return false;
 	};
+	// Undo may have ended the drag already without anyone having looked at the tracks since.
+	const bool bWasDragging = bDragging;
+	URailwayTrackEditing::Get()->Tracks();
+	if (bWasDragging && !bDragging)
+	{
+		Error = LOCTEXT("DragEnded", "The track was changed in the meantime.");
+		return false;
+	}
 	if (!bDragging) SavedSaid = bRefused ? SavedSaid : Said;
 	if (!URailwayTrackEditing::Get()->CanEdit(Error)) return Refuse();
 	TArray<FTrack> Next = bDragging ? Saved : Tracks;
@@ -336,8 +344,9 @@ void FRailwayTrackDraft::EndDrag(bool bKeep)
 				if (M.Severity == ERailwayIssueSeverity::Error) Reasons.Add(NotUsed(M.Text));
 		Notes.Reset();
 		Judge();
+		SavedSaid = Said;
 		Said.Append(Reasons);
-		bRefused = false;
+		bRefused = !Reasons.IsEmpty();
 	}
 	Saved.Reset();
 	Notify();
@@ -401,6 +410,7 @@ void FRailwayTrackDraft::OnTracksChanged()
 	// Undo and changes on disk do not say where stations went, so the mark would be another place. Our own changes say it right after this.
 	if (Mark && !Editing.IsChanging())
 		if (const auto* View = Editing.Find(Mark->Track); !View || !FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&View->Data, &MarkData, 0)) Mark.Reset();
+	if (const auto* View = Mark && Editing.IsChanging() ? Editing.Find(Mark->Track) : nullptr) MarkData = View->Data;
 	const auto IsOld = [&Editing](const FTrack& T)
 	{
 		const auto* View = Editing.Find(T.Id);

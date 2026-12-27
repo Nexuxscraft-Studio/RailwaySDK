@@ -58,6 +58,8 @@ struct FDeviation
 	}
 };
 
+constexpr double K_GradeRounding = 1e-10; // a gradient calculated again from its heights
+
 /** What lies outside of the searched part. */
 struct FEnd
 {
@@ -86,7 +88,7 @@ struct FTask
 		};
 		for (std::size_t I = A; I < B; ++I)
 		{
-			if (!(P[I + 1].S - P[I].S > 2 * K_HalfCurve) || !(std::abs(G(I)) <= Grade)) return false;
+			if (!(P[I + 1].S - P[I].S > 2 * K_HalfCurve) || !(std::abs(G(I)) <= Grade + K_GradeRounding)) return false;
 			if (T(I) + T(I + 1) > P[I + 1].S - P[I].S) return false;
 		}
 		if (A == 0 && !Before.bKeep && T(0) > Before.Room) return false;
@@ -116,7 +118,7 @@ std::vector<FPoint> Search(const FTask& T)
 	const int OnStart = K_Heights - 2, OnEnd = K_Heights - 1;
 	for (int I = 1; I < N; ++I)
 	{
-		const double S = I * Step, Least = (std::max)(T.Start.Z - T.Grade * S, T.End.Z - T.Grade * (L - S)), Most = (std::min)(T.Start.Z + T.Grade * S, T.End.Z + T.Grade * (L - S));
+		const double S = I * Step, Least = (std::max)(T.Start.Z - T.Grade * S, T.End.Z - T.Grade * (L - S)), Most = (std::max)(Least, (std::min)(T.Start.Z + T.Grade * S, T.End.Z + T.Grade * (L - S))); // equal if the needed gradient is the limit
 		const double Middle = std::clamp((Low[I] + High[I]) / 2, Least, Most);
 		for (int H = 0; H < OnStart; ++H)
 			if (const double V = Middle + K_Offsets[H]; V >= Least && V <= Most) Z[Cell(I, H)] = V;
@@ -142,7 +144,7 @@ std::vector<FPoint> Search(const FTask& T)
 				{
 					const FPoint B{T.Start.S + J * Step, Z[Cell(J, K)]};
 					const double Long = B.S - A.S, G = (B.Z - A.Z) / Long;
-					if (!(std::abs(G) <= T.Grade)) continue;
+					if (!(std::abs(G) <= T.Grade + K_GradeRounding)) continue;
 					if (I == 0 && T.Before.bKeep && K != OnStart && !(J == N && std::abs(G - *T.Before.Grade) < 1e-9)) continue;
 					if (J == N && T.After.bKeep && H != OnEnd && !(I == 0 && std::abs(G - *T.After.Grade) < 1e-9)) continue;
 					const bool bFree = I == 0 && (!T.Before.Grade || T.Before.bKeep);
@@ -256,9 +258,9 @@ FChanged ProfileFromGround(const FTrackAlignmentDesc& Track, std::span<const FGr
 	// Every height counts, also a short gap between two compared places.
 	for (std::size_t I = 0; I < Ground.size(); ++I)
 	{
-		if (Ground[I].Station < T.Start.S - 1e-6 || Ground[I].Station > T.End.S + 1e-6) continue;
-		if (!std::isfinite(Ground[I].Height)) return Refuse(EChange::GroundGap, Ground[I].Station);
-		if (I > 0 && !(Ground[I].Station - Ground[I - 1].Station <= K_GroundStep)) return Refuse(EChange::GroundGap, (std::max)(Ground[I - 1].Station, T.Start.S));
+		const double S = Ground[I].Station;
+		if (S >= T.Start.S - 1e-6 && S <= T.End.S + 1e-6 && !std::isfinite(Ground[I].Height)) return Refuse(EChange::GroundGap, S);
+		if (I > 0 && S > T.Start.S + 1e-6 && Ground[I - 1].Station < T.End.S - 1e-6 && !(S - Ground[I - 1].Station <= K_GroundStep)) return Refuse(EChange::GroundGap, (std::max)(Ground[I - 1].Station, T.Start.S));
 	}
 
 	const int Count = (std::max)(2, int(std::ceil(L / K_Sample)) + 1);
@@ -293,9 +295,12 @@ FChanged ProfileFromGround(const FTrackAlignmentDesc& Track, std::span<const FGr
 	New.insert(New.end(), P.begin() + Wish.Last + 1, P.end());
 	P = std::move(New);
 	FinishHeights(R);
-	if (R.IsValid())
-		for (const auto& I : Describe(R.Track.Profile))
-			if (I.Radius > 0 && I.Radius < Wish.Radius * (1 - 1e-9) && I.Begin > T.Start.S - 1e-6 && I.End < T.End.S + 1e-6) return Refuse(EChange::GroundNoWay, I.Begin, Wish.Radius, Wish.MaxGrade);
+	if (!R.IsValid()) return R;
+	const auto& Q = R.Track.Profile;
+	for (std::size_t I = 0; I + 1 < Q.size(); ++I)
+		if (Q[I].Station > T.Start.S - 1e-3 && Q[I + 1].Station < T.End.S + 1e-3 && std::abs((Q[I + 1].Elevation - Q[I].Elevation) / (Q[I + 1].Station - Q[I].Station)) > Wish.MaxGrade + 2e-9) return Refuse(EChange::GroundNoWay, Q[I].Station, Wish.Radius, Wish.MaxGrade);
+	for (const auto& I : Describe(Q))
+		if (I.Radius > 0 && I.Radius < Wish.Radius * (1 - 1e-9) && I.End > T.Start.S + 1e-6 && I.Begin < T.End.S - 1e-6) return Refuse(EChange::GroundNoWay, I.Begin, Wish.Radius, Wish.MaxGrade);
 	return R;
 }
 }

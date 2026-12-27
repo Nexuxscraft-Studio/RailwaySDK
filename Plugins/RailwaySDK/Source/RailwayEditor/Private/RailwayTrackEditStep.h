@@ -41,8 +41,7 @@ struct URailwayTrackEditing::FEdit
 					Error = FText::Format(NSLOCTEXT("RailwayEditor", "EditInvalid", "The change is not possible: {0}."), FText::FromString(View ? View->Error : FString()));
 					return false;
 				}
-		bPlaced = true;
-		if (!Owner.PlaceActors(Error)) return false;
+		if (!Owner.PlaceActors(Error, &bPlaced)) return false;
 		bDone = true;
 		URailwayEditorSubsystem::Get()->RefreshSoon();
 		return true;

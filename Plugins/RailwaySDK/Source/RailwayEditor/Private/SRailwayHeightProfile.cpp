@@ -312,6 +312,8 @@ FReply SRailwayHeightProfile::OnMouseButtonDown(const FGeometry& G, const FPoint
 	bMoved = false;
 	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && !bPanning)
 	{
+		// First, because a number field that loses the focus writes its value to the points that are selected now.
+		FSlateApplication::Get().SetUserFocus(Event.GetUserIndex(), Mine, EFocusCause::Mouse);
 		Pressed = Profile->Pick(At);
 		// With a modifier the click is only counted on release, and dragging does nothing.
 		if (Pressed && (Event.IsControlDown() || Event.IsShiftDown()))

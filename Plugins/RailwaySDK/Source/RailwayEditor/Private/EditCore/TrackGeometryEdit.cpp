@@ -821,7 +821,7 @@ FChanged DeleteCantPoints(const FTrackAlignmentDesc& Track, std::span<const std:
 
 // ---- Split, join, reverse
 
-FTrackAlignmentDesc CutOut(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, double S0, double S1)
+FTrackAlignmentDesc CutOut(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, double S0, double S1, std::vector<FChangeIssue>* Issues)
 {
 	FTrackAlignmentDesc D = Desc;
 	const auto At = ElementBorders(Desc);
@@ -866,7 +866,9 @@ FTrackAlignmentDesc CutOut(const FTrackAlignmentDesc& Desc, const FTrackAlignmen
 		if (C.Station > S0 + K_SamePlace && C.Station < S1 - K_SamePlace) D.Cant.push_back({C.Station - S0, C.Cant, C.RampToNext});
 		else if (C.Station <= S0 + K_SamePlace) D.Cant[0].RampToNext = C.RampToNext;
 	D.Cant.push_back({Total, Last.Cant.Height});
-	Settle(D);
+	const std::size_t Had = Issues ? Issues->size() : 0;
+	Settle(D, Issues);
+	if (Issues) for (std::size_t I = Had; I < Issues->size(); ++I) (*Issues)[I].Station += S0;
 	return D;
 }
 
@@ -894,8 +896,8 @@ FSplit Split(const FTrackAlignmentDesc& Input, const FTrackAlignment& Track, dou
 		if (TooClose(C.Station)) return Bad(EChange::NextToPoint, C.Station);
 
 	R.Station = Station;
-	R.First = CutOut(Desc, Track, 0, Station);
-	R.Second = CutOut(Desc, Track, Station, Total);
+	R.First = CutOut(Desc, Track, 0, Station, &R.Issues);
+	R.Second = CutOut(Desc, Track, Station, Total, &R.Issues);
 	R.First.StartPosition = Desc.StartPosition; // not evaluated, so that the first part keeps every bit
 	R.First.StartHeading = Desc.StartHeading;
 	R.Element = R.First.Horizontal.size() - 1;
