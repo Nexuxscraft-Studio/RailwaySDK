@@ -837,3 +837,14 @@ Dragging in a track with 10,000 segments takes about 49 ms per step. An elevatio
 Manual check: **passed**, reported by the owner on 2026-12-28. The findings about the user interface are [binding for 006.10](Docs/RailwayEditor/BUILD006_10_UI_REQUIREMENTS.md).
 NOT RUN: Play with a player character, view from above, GPU time and memory, source control.
 See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_GEOMETRY_EDITING_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_08_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_08_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_EDITING_MATHEMATICS.md), [requirements for later builds](Docs/RailwayEditor/FUTURE_TRACK_REFERENCES.md).
+
+## Build 006.9 — track visuals and terrain integration (planning, waiting for approval)
+
+Branch `feature/build006-09-track-visuals-terrain-integration` from `master` at `8921f6f` (006.8 merged in PR 52). Date: 2026-12-28.
+
+- Documents only: inventory, proposals for track visuals, terrain fitting, Nanite and editor workflow, implementation plan and open owner decisions. **No C++ changed.**
+- Two defects found by reading the code, not corrected yet: sleepers can lie in the same place where two tracks meet, and different beds leave a hole there; the existing lowering of terrain cuts too deep on gradients (up to about 15 cm at 5 %, calculated separately).
+- Four specialist studies and one independent review of the drafts: no critical, nine high findings, all worked in. No second review after the corrections.
+
+NOT RUN: compile, automation, editor, GPU, cook.
+See [overview and decisions (German)](Docs/RailwayEditor/Build006_09/README.md).
