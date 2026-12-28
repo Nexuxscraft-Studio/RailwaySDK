@@ -1,6 +1,6 @@
 # Build 006.8 — validation
 
-2026-12-27, UE 5.9.0, Win64, D3D12 on an AMD RX 9070 XT. All results come from automated runs. **The owner's check by hand has not been done**: [16 steps](TRACK_GEOMETRY_EDITING_QUICKSTART.md#handprüfung-für-die-abnahme).
+2026-12-27, UE 5.9.0, Win64, D3D12 on an AMD RX 9070 XT. The results below come from automated runs. **The owner's check by hand passed**, reported by the owner on 2026-12-28 ([16 steps](TRACK_GEOMETRY_EDITING_QUICKSTART.md#handprüfung-für-die-abnahme); no record of the single steps).
 
 ## Results
 
@@ -114,7 +114,7 @@ Synthetic, 1000 mm. The tour also ran on official DGM1 near Gernrode in a separa
 
 ## NOT RUN
 
-- the owner's check by hand; Play with a player character; several viewports; view from above; scaled display
+- automated: Play with a player character; several viewports; view from above; scaled display
 - GPU time of the height profile, memory, long sessions
 - frame times in the package, installation on another computer
 - source control, two users on one asset, crash while saving
@@ -122,7 +122,7 @@ Synthetic, 1000 mm. The tour also ran on official DGM1 near Gernrode in a separa
 
 ## Left for Build 006.10
 
-Not critical. The small findings of the last review and those of the owner's check by hand (2026-12-28, still going on) are now part of the [binding requirements for the user interface](BUILD006_10_UI_REQUIREMENTS.md). The main one: a height was typed into *Heights x*, which only stretches the drawing, because *Height (m)* is hidden until a point is selected.
+Not critical. The small findings of the last review and those of the owner's check by hand (2026-12-28) are now part of the [binding requirements for the user interface](BUILD006_10_UI_REQUIREMENTS.md). The main one: a height was typed into *Heights x*, which only stretches the drawing, because *Height (m)* is hidden until a point is selected.
 
 ## Deviations from the brief and limits
 

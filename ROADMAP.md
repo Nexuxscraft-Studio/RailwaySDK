@@ -47,7 +47,7 @@ The order below was set by the owner in the Build 006.1 brief (2026-12-24), revi
 5. Build 006.4 (automated geodata import) is merged.
 6. Build 006.5 (terrain from the wizard, "Create default environment") is merged.
 7. Build 006.7 ([interactive track placement](Docs/RailwayEditor/INTERACTIVE_TRACK_PLACEMENT.md)) is merged; the owner accepted it by hand.
-8. Build 006.8 ([track geometry and profile editing](Docs/RailwayEditor/TRACK_GEOMETRY_EDITING_QUICKSTART.md)) is implemented on its branch; review, merge and the owner's check by hand are open.
+8. Build 006.8 ([track geometry and profile editing](Docs/RailwayEditor/TRACK_GEOMETRY_EDITING_QUICKSTART.md)) is implemented on its branch, reviewed, and passed the owner's check by hand on 2026-12-28; the merge is open.
 9. Not started: 006.6 (imagery, deferred by the owner), 006.9 (visuals and terrain fitting) and 006.10, which includes the [binding requirements for the user interface](Docs/RailwayEditor/BUILD006_10_UI_REQUIREMENTS.md).
 
 Routes are developed without code; vehicles with Blueprints, data assets and PhysikGraph ([owner decisions](ARCHITECTURE.md#owner-decisions-on-authoring-2026-12-24)).

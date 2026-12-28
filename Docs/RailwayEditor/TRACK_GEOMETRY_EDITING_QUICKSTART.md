@@ -62,7 +62,7 @@ Alle Tasten: [EDITOR_KEYBOARD_SHORTCUTS](EDITOR_KEYBOARD_SHORTCUTS.md).
 
 ## Handprüfung für die Abnahme
 
-Bitte mit einer **Kopie** der Strecke. Diese Prüfung hat noch niemand von Hand gemacht.
+Bitte mit einer **Kopie** der Strecke. Der Projektinhaber hat die Prüfung am 28.12.2026 als bestanden gemeldet.
 
 | Nr. | Tun | Erwartung |
 |---|---|---|

@@ -819,7 +819,7 @@ Cook, Win64 Shipping package and run of an invented route: 574 packages, 0 error
 NOT RUN: package with terrain and track together, source control, view from above, memory and long tracks.
 See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_PLACEMENT_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_07_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_07_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_PLACEMENT_MATHEMATICS.md).
 
-## Build 006.8 — RailwayEditor track geometry and profile editing (implemented, review and the owner's check open)
+## Build 006.8 — RailwayEditor track geometry and profile editing (implemented and accepted by the owner, not merged)
 
 Branch `feature/build006-08-track-geometry-profile-editing` from `master` at `b0d0bb5`. Date: 2026-12-27. Not merged.
 
@@ -834,6 +834,6 @@ Cook, Win64 Shipping package and run with real terrain and a changed track toget
 Four rounds of independent review: no critical, three high findings, all fixed; one low one open, some small ones left for 006.10.
 Afterwards two panels were corrected that could not be used completely in a low window. Final code `871a0ca`: affected tours repeated, 3/3. `Selection.Restart` passed and the package was repeated just before the last correction; no complete regression on the final commit.
 Dragging in a track with 10,000 segments takes about 49 ms per step. An elevation tile that is not in the cache stops the editor for up to 0.75 s.
-Manual check: **not done yet**.
+Manual check: **passed**, reported by the owner on 2026-12-28. The findings about the user interface are [binding for 006.10](Docs/RailwayEditor/BUILD006_10_UI_REQUIREMENTS.md).
 NOT RUN: Play with a player character, view from above, GPU time and memory, source control.
 See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_GEOMETRY_EDITING_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_08_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_08_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_EDITING_MATHEMATICS.md), [requirements for later builds](Docs/RailwayEditor/FUTURE_TRACK_REFERENCES.md).
