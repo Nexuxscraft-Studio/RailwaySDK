@@ -12,6 +12,9 @@
 #include "RailwayHeightProfile.h"
 #include "GeodataImport.h"
 #include "RailwayTerrainCorridor.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/PlayerController.h"
+#include "TrackUnreal/RailwayTrackConversion.h"
 #include "RailwayTrackDraft.h"
 #include "RailwayTrackPanels.h"
 #include "RailwayTrackTools.h"
@@ -943,7 +946,7 @@ FParts PartsOf(const UWorld* In, FName Track)
 			C->GetUsedMaterials(Materials);
 			const auto Uses = [&](const TCHAR* Name) { return Materials.ContainsByPredicate([Name](const auto* M) { return M && M->GetName().Contains(Name); }); };
 			if (const auto* Many = Cast<UInstancedStaticMeshComponent>(C)) (Uses(TEXT("Timber")) ? Parts.Sleepers : Parts.Fasteners) += Many->GetInstanceCount();
-			else Parts.bBed |= Uses(TEXT("Brown"));
+			else Parts.bBed |= Uses(TEXT("Brown")) || Uses(TEXT("Grey"));
 		});
 	}
 	return Parts;
@@ -1679,12 +1682,22 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	}, 2);
 	Shown(TEXT("after opening again"));
 	ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(true));
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(4));
+	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2));
+	Step([this]
+	{
+		// The player starts at the origin of the level, about 2 km away. From there a track is not loaded.
+		UWorld* Play = GEditor->PlayWorld;
+		auto* Player = Play ? Play->GetFirstPlayerController() : nullptr;
+		const TActorIterator<ARailwayTrackActor> Track(Play);
+		if (!Player || !Track || !Track->Render->GetAlignment()) return;
+		const FVector Place = Track->GetActorTransform().TransformPosition(Railway::Track::Unreal::ToUnrealPosition(Track->Render->GetAlignment()->EvaluatePosition(Railway::Track::FStation(0)).Value));
+		Player->SetViewTarget(Play->SpawnActor<ACameraActor>(Place + FVector(0, 0, 500), FRotator::ZeroRotator));
+	}, 3);
 	Step([this, Draft, Id]
 	{
 		UWorld* Play = GEditor->PlayWorld;
 		if (!TestNotNull(TEXT("PIE runs"), Play)) return;
-		for (TActorIterator<ARailwayTrackActor> It(Play); It; ++It) TestTrue(TEXT("Changed track is shown while playing"), PartsOf(Play, It->TrackId).IsWood());
+		for (TActorIterator<ARailwayTrackActor> It(Play); It; ++It) TestTrue(FString::Printf(TEXT("Changed track is shown while playing: %s, state %d, problem '%s'"), *PartsOf(Play, It->TrackId).ToString(), int32(It->Render->GetState()), *It->GetProblem()), PartsOf(Play, It->TrackId).IsWood());
 		FText Error;
 		TestFalse(TEXT("No change while playing"), Draft().Change(Id, [](const Railway::Track::FTrackAlignmentDesc& D) { return Railway::Edit::MoveTrack(D, {}); }, Error));
 		TestFalse(TEXT("No split while playing"), Editing().Split(Id, 50, Error));

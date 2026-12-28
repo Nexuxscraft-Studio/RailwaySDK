@@ -18,6 +18,7 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "RenderUnreal/RailwayTrackActor.h"
+#include "TrackUnreal/RailwayTrackConversion.h"
 #include "UnrealClient.h"
 
 namespace
@@ -52,6 +53,13 @@ struct FTrackProbe
 		}
 		if (Step == 1)
 		{
+			// Track that is more than 2 km away from the player is not loaded.
+			for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
+				if (const auto* Track = It->Render->GetAlignment(); Track && Camera->GetActorLocation().IsZero())
+				{
+					Camera->SetActorLocation(It->GetActorTransform().TransformPosition(Railway::Track::Unreal::ToUnrealPosition(Track->EvaluatePosition(Railway::Track::FStation(0)).Value)));
+					if (auto* Player = World->GetFirstPlayerController()) Player->SetViewTarget(Camera.Get());
+				}
 			int32 Tracks = 0, Ready = 0;
 			for (TActorIterator<ARailwayTrackActor> It(World); It; ++It, ++Tracks) Ready += It->Render->GetState() == ERailwayRenderState::Ready && It->Render->GetActiveChunkCount() > 0;
 			if ((!Tracks || Ready < Tracks) && Time < 60) return true;
