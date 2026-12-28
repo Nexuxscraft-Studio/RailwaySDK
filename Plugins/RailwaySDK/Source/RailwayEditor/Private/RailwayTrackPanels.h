@@ -9,6 +9,8 @@ namespace RailwayTrackPanels
 	TSharedRef<SWidget> MakeCommands();
 	/** What stays when laid track changes, and the changes that are not applied yet. */
 	TSharedRef<SWidget> MakeChange();
+	/** Part of the selected track that Track Construction applies to. */
+	TSharedRef<SWidget> MakeRange();
 	/** Only effects, messages, Apply and Cancel. Hidden without a draft and messages. */
 	TSharedRef<SWidget> MakeDraft();
 	/** Whether heights or gradients stay. */

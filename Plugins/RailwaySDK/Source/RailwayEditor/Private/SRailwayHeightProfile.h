@@ -29,7 +29,15 @@ public:
 	virtual FCursorReply OnCursorQuery(const FGeometry& Geometry, const FPointerEvent& Event) const override;
 
 private:
+	/** In the row of stations. Points are not picked there, so dragging with the left button sets the range. */
+	bool IsInStations(const FVector2D& At) const;
+	/** Station of the track that is shown: a border close to the mouse, otherwise a round value. */
+	double RangeStation(double PixelX) const;
+	void SetRange();
+
 	TSharedPtr<FRailwayHeightProfile> Profile;
+	TOptional<FVector2D> Ranging; // both ends of a range while it is dragged
+	bool bOverStations = false;
 	TOptional<FRailwayHeightProfile::FHit> Pressed;
 	FVector2D From = FVector2D::ZeroVector;
 	bool bMoved = false, bPanning = false;
