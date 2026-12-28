@@ -17,6 +17,43 @@ static void WriteVector(std::vector<float> &Buffer, FTrackVec3 V)
 	Buffer.insert(Buffer.end(), {float(V.X), float(V.Y), float(V.Z)});
 }
 
+bool CanBlend(const FCompiledTrackVisual &Before, const FCompiledTrackVisual &After)
+{
+	if (!Before.Trackbed || !After.Trackbed)
+		return false;
+	const auto &A = *Before.Trackbed, &B = *After.Trackbed;
+	return A.bBallast && B.bBallast && !A.bClosed && !B.bClosed &&
+		std::equal(A.Ring.begin(), A.Ring.end(), B.Ring.begin(), B.Ring.end(), [](const auto &P, const auto &Q)
+			{ return P.ProfileVertex == Q.ProfileVertex && P.Anchor == Q.Anchor; }) &&
+		std::equal(A.Strips.begin(), A.Strips.end(), B.Strips.begin(), B.Strips.end(), [](const auto &P, const auto &Q)
+			{ return P.Out == Q.Out && P.In == Q.In; });
+}
+
+namespace
+{
+// Point of a trackbed at a station, and how fast it moves sideways while the bed changes its shape.
+struct FBedPoint
+{
+	double W = 0, Z = 0, Perimeter = 0, WPerMeter = 0, ZPerMeter = 0;
+};
+
+FBedPoint BedPointAt(const FCompiledSection &Bed, size_t I, double S, std::span<const FBedBlend> Blends)
+{
+	const auto &Own = Bed.Ring[I];
+	for (const auto &B : Blends)
+	{
+		const double U = (S - B.Station) / B.Length; // -1/2 to 1/2
+		if (!(std::abs(U) <= .5 + 1e-9)) continue;
+		const auto &P = B.Before->Ring[I], &Q = B.After->Ring[I];
+		const double T = std::clamp(U + .5, 0., 1.);
+		// Both sides of a border compute the same numbers. At its ends the surface has an edge, which is shaded like a smooth one.
+		const double Rate = (std::abs(U) >= .5 - 1e-9 ? .5 : 1.) / B.Length;
+		return {std::lerp(P.W, Q.W, T), std::lerp(P.Z, Q.Z, T), std::lerp(P.Perimeter, Q.Perimeter, T), (Q.W - P.W) * Rate, (Q.Z - P.Z) * Rate};
+	}
+	return {Own.W, Own.Z, Own.Perimeter};
+}
+}
+
 ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisual &Visual,
 							 const FChunkMeshRequest &Request, FRenderMeshBuffers &Out, FSamplingStats &Stats,
 							 FRenderReport &Report, const std::atomic<bool> *Cancel)
@@ -60,9 +97,10 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 
 	const auto *Bed = Request.bTrackbed && Visual.Trackbed ? &*Visual.Trackbed : nullptr;
 	std::vector<FCrossSectionPoint> Points;
+	std::vector<FBedBlend> Blends;
 	if (Bed)
 	{
-		if (Bed->bClosed || Bed->Strips.empty() || !(Bed->Perimeter > 0) ||
+		if (Bed->Strips.empty() || !(Bed->Perimeter > 0) ||
 			!(Bed->TileAlong > 0 && Bed->TileAcross > 0))
 			return Fail(ERenderIssueCode::InvalidSettings, "Trackbed");
 		for (auto Strip : Bed->Strips)
@@ -73,6 +111,16 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 				const auto &P = Bed->Ring[Id];
 				Points.push_back({P.W, P.Z, P.Anchor});
 			}
+		for (const auto &B : Request.Blends)
+		{
+			if (!B.Reaches(Chunk->S0.Value, Chunk->S1.Value)) continue;
+			if (!B.Before || !B.After || !(B.Length > 0) || B.Before->Ring.size() != Bed->Ring.size() || B.After->Ring.size() != Bed->Ring.size())
+				return Fail(ERenderIssueCode::InvalidSettings, "Trackbed.Blend", B.Station);
+			Blends.push_back(B);
+			const auto &Other = Bed == B.Before ? *B.After : *B.Before;
+			for (auto Strip : Bed->Strips)
+				for (auto Id : {Strip.Out, Strip.In}) Points.push_back({Other.Ring[Id].W, Other.Ring[Id].Z, Other.Ring[Id].Anchor});
+		}
 	}
 	if (Visual.Rail && Visual.RailMesh)
 		return Fail(ERenderIssueCode::InvalidSettings, "RailGeometryMode");
@@ -143,7 +191,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		auto Status = SampleWithBudget(A, Chunk->S0, Chunk->S1, Samples, Settings.Lods[Request.Lod], Grid, Stats, Report,
 									   std::min(Settings.MaxStationsPerChunk, Settings.Chunks.MaxVerticesPerChunk / 16u));
 		if (Status != ERenderStatus::Ok) return Status;
-		if (Grid.size() * 16 > Settings.Chunks.MaxVerticesPerChunk)
+		if (Grid.size() * 16 + 16 > Settings.Chunks.MaxVerticesPerChunk)
 			return Fail(ERenderIssueCode::VertexBudgetExceeded, "MeshBudget", Chunk->S0.Value, double(Grid.size() * 16),
 						Settings.Chunks.MaxVerticesPerChunk);
 
@@ -216,6 +264,34 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 				}
 			}
 		}
+		for (bool bEnd : {false, true})
+		{
+			if (!(bEnd ? Chunk->End : Chunk->Start).bCloseRails) continue;
+			const std::uint32_t Ring = bEnd ? std::uint32_t(Grid.size() - 1) * 16 : 0;
+			const auto Frame = A.EvaluateTrackFrame(bEnd ? Grid.back() : Grid.front());
+			if (!Frame.IsOk())
+				return Fail(ERenderIssueCode::TrackStatus, "Frame", Chunk->S0.Value, double(Frame.Status));
+			const auto Normal = Frame.Value.Basis.T * (bEnd ? 1. : -1.);
+			for (std::uint32_t Side = 0; Side < 2; ++Side)
+			{
+				const auto Base = Mesh.VertexCount();
+				for (std::uint32_t J = 0; J < 4; ++J)
+				{
+					const auto From = Ring + 8 * Side + 2 * J;
+					const auto &P = Q[4 * Side + J];
+					WriteVector(Mesh.Positions, Read(From));
+					WriteVector(Mesh.Normals, Normal);
+					WriteVector(Mesh.Tangents, Frame.Value.Basis.R);
+					Mesh.BinormalSigns.push_back(bEnd ? 1.f : -1.f);
+					Mesh.LocalDistance.push_back(float(Mesh.LocalDistance[From]));
+					Mesh.UV0.insert(Mesh.UV0.end(), {float(P.W), float(P.Z)});
+					Mesh.UV1.insert(Mesh.UV1.end(), {0, 0});
+				}
+				for (std::uint32_t J : {1u, 2u})
+					if (!Triangle(Base, Base + J, Base + J + 1, Normal) && !Triangle(Base, Base + J + 1, Base + J, Normal))
+						return Fail(ERenderIssueCode::DegenerateEdge, "RailBox", Chunk->S0.Value);
+			}
+		}
 		const double OffsetError = std::abs(Inner + Outer - Gauge.CantReferenceWidth);
 		const double ErrorLimit = Settings.RailWidthError > 0 ? Settings.RailWidthError : std::max(.010, .01 * Gauge.CantReferenceWidth);
 		if (OffsetError > Settings.RailWidthWarn || OffsetError > ErrorLimit)
@@ -233,6 +309,17 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 			return ERenderStatus::Ok;
 		}
 	}
+	// Where a transition begins and ends the surface has an edge, so there must be points. A border itself is always a chunk end.
+	for (const auto &B : Blends)
+		for (double Side : {-.5, .5})
+		{
+			const FStation Edge(B.Station + Side * B.Length);
+			if (!(Edge > Chunk->S0 && Edge < Chunk->S1)) continue;
+			const auto At = std::lower_bound(Grid.begin(), Grid.end(), Edge);
+			// Points at a smaller distance than this would only give triangles without area.
+			constexpr double Same = 1e-3;
+			if (At->Value - Edge.Value >= Same && Edge.Value - std::prev(At)->Value >= Same) Grid.insert(At, Edge);
+		}
 	// Independent horizontal and cant prefix sums can differ by a few ULPs.
 	// Sample both sides before emitting one ring per coincident station.
 	// Keep exact chunk endpoints and prefer a grade break inside the chunk.
@@ -278,9 +365,9 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		const auto &Ring = Profile.Ring;
 		const auto &Strips = Profile.Strips;
 		const auto& Fine = Visual.Rail->Lods.front();
-		const size_t Seams = size_t(!Chunk->bFirst) + size_t(!Chunk->bLast);
+		const size_t Seams = size_t(!Chunk->Start.bCloseRails) + size_t(!Chunk->End.bCloseRails);
 		const size_t Count = 2 * ((Grid.size() - Seams) * Ring.size() + Seams * Fine.Ring.size() +
-			(Chunk->bFirst + Chunk->bLast) * Strips.size());
+			(Chunk->Start.bCloseRails + Chunk->End.bCloseRails) * Strips.size());
 		if (Count > Settings.Chunks.MaxVerticesPerChunk)
 			return Fail(ERenderIssueCode::VertexBudgetExceeded, "Rail", Chunk->S0.Value, double(Count),
 						Settings.Chunks.MaxVerticesPerChunk);
@@ -340,8 +427,8 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 			{
 				if (Cancel && Cancel->load())
 					return ERenderStatus::Cancelled;
-				const bool Seam = (&F == &Frames.front() && !Chunk->bFirst) ||
-					(&F == &Frames.back() && !Chunk->bLast);
+				const bool Seam = (&F == &Frames.front() && !Chunk->Start.bCloseRails) ||
+					(&F == &Frames.back() && !Chunk->End.bCloseRails);
 				const auto& Current = Seam ? Fine : Profile;
 				const auto Base = Buffer.VertexCount();
 				for (const auto &P : Current.Ring)
@@ -394,7 +481,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 		for (double Sign : {1., -1.})
 			for (int Cap : {-1, 1})
 			{
-				if (!(Cap < 0 ? Chunk->bFirst : Chunk->bLast))
+				if (!(Cap < 0 ? Chunk->Start : Chunk->End).bCloseRails)
 					continue;
 				const auto &F = Cap < 0 ? Frames.front() : Frames.back();
 				const auto Base = Buffer.VertexCount();
@@ -419,13 +506,16 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 	if (Bed)
 	{
 		const auto Step = static_cast<std::uint32_t>(Bed->Ring.size());
-		const auto Count = Buffer.VertexCount() + Frames.size() * Step;
+		const auto CloseEnds = size_t(Chunk->Start.bCloseBed) + size_t(Chunk->End.bCloseBed);
+		const auto Count = Buffer.VertexCount() + Frames.size() * Step + CloseEnds * (Bed->bClosed ? Bed->Strips.size() : 4 * Bed->Strips.size());
 		if (Count > Settings.Chunks.MaxVerticesPerChunk)
 			return Fail(ERenderIssueCode::VertexBudgetExceeded, "Trackbed", Chunk->S0.Value, double(Count),
 						Settings.Chunks.MaxVerticesPerChunk);
 		std::array<std::vector<std::uint32_t>, 256> Groups;
 		const double Offset = std::floor(Frames.front().Distance.Value / Bed->TileAlong);
-		std::vector<FTrackVec3> Positions(Step), Normals(Step);
+		std::vector<FTrackVec3> Positions(Step), Normals(Step), Along(Step);
+		std::vector<double> Perimeters(Step);
+		std::vector<std::vector<FTrackVec3>> EndRings;
 		for (const auto &F : Frames)
 		{
 			if (Cancel && Cancel->load()) return ERenderStatus::Cancelled;
@@ -434,36 +524,43 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 			const auto T = F.Basis.T;
 			for (size_t I = 0; I < Step; ++I)
 			{
-				const auto &P = Bed->Ring[I];
-				const bool Flat = P.Anchor == EAnchor::Level;
+				const bool Flat = Bed->Ring[I].Anchor == EAnchor::Level;
 				const auto &Axes = Flat ? Level : F.Basis;
+				const auto P = BedPointAt(*Bed, I, F.Station.Value, Blends);
+				Perimeters[I] = P.Perimeter;
+				Along[I] = P.WPerMeter == 0 && P.ZPerMeter == 0 ? T :
+					Normalize(T * std::hypot(1., F.Grade) + Axes.R * P.WPerMeter + Axes.U * P.ZPerMeter);
 				Positions[I] = ((Flat ? F.ReferencePoint : F.Origin) - Buffer.Origin) + Axes.R * P.W + Axes.U * P.Z;
 				Normals[I] = {};
 			}
 			// A soft corner shares an index, so it accumulates both placed edge normals.
 			for (auto Strip : Bed->Strips)
 			{
-				const auto N = Cross(T, Positions[Strip.In] - Positions[Strip.Out]);
-				if (!(Length(N) > 1e-12))
-					return Fail(ERenderIssueCode::DegenerateEdge, "Trackbed.Edge", F.Station.Value);
-				for (auto Id : {Strip.Out, Strip.In}) Normals[Id] = Normals[Id] + Normalize(N);
+				for (auto Id : {Strip.Out, Strip.In})
+				{
+					const auto N = Cross(Along[Id], Positions[Strip.In] - Positions[Strip.Out]);
+					if (!(Length(N) > 1e-12))
+						return Fail(ERenderIssueCode::DegenerateEdge, "Trackbed.Edge", F.Station.Value);
+					Normals[Id] = Normals[Id] + Normalize(N);
+				}
 			}
 			for (size_t I = 0; I < Step; ++I)
 			{
 				const auto &P = Bed->Ring[I];
 				const auto X = Positions[I] * Settings.PositionScale;
-				const double U = F.Distance.Value / Bed->TileAlong - Offset, V = P.Perimeter / Bed->TileAcross;
+				const double U = F.Distance.Value / Bed->TileAlong - Offset, V = Perimeters[I] / Bed->TileAcross;
 				if (!(Length(X) + std::abs(U) + std::abs(V) <= std::numeric_limits<float>::max()) ||
 					!(Length(Normals[I]) > 1e-12))
 					return Fail(ERenderIssueCode::NonFinite, "Trackbed.Vertex", F.Station.Value);
 				WriteVector(Buffer.Positions, X);
 				WriteVector(Buffer.Normals, Normalize(Normals[I]));
-				WriteVector(Buffer.Tangents, T);
+				WriteVector(Buffer.Tangents, Along[I]);
 				Buffer.BinormalSigns.push_back(1.f);
 				Buffer.LocalDistance.push_back(float(F.Distance.Value - Chunk->D0.Value));
 				Buffer.UV0.insert(Buffer.UV0.end(), {float(U), float(V)});
 				Buffer.UV1.insert(Buffer.UV1.end(), {float(P.Region), float(P.Perimeter / Bed->Perimeter)});
 			}
+			if (&F == &Frames.front() || &F == &Frames.back()) EndRings.push_back(Positions);
 			if (&F == &Frames.front()) continue;
 			for (auto Strip : Bed->Strips)
 			{
@@ -482,8 +579,61 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 				Group.insert(Group.end(), {D-Step, C-Step, C, D-Step, C, D});
 			}
 		}
-		if (!Buffer.UV3.empty()) Buffer.UV3.resize(2 * Count, 0.f);
-		if (!Buffer.Colors.empty()) Buffer.Colors.resize(4 * Count, 255);
+		for (bool bEnd : {false, true})
+		{
+			if (!(bEnd ? Chunk->End : Chunk->Start).bCloseBed) continue;
+			const auto &F = bEnd ? Frames.back() : Frames.front();
+			const auto &Ring = bEnd ? EndRings.back() : EndRings.front();
+			const auto Level = MakeTrackBasis(F.Heading, F.Pitch, 0);
+			const auto Middle = F.ReferencePoint - Buffer.Origin;
+			const auto Normal = F.Basis.T * (bEnd ? 1. : -1.);
+			auto Vertex = [&](FTrackVec3 X)
+			{
+				WriteVector(Buffer.Positions, X * Settings.PositionScale);
+				WriteVector(Buffer.Normals, Normal);
+				WriteVector(Buffer.Tangents, Level.R);
+				Buffer.BinormalSigns.push_back(Dot(Cross(Normal, Level.R), Level.U) < 0 ? -1.f : 1.f);
+				Buffer.LocalDistance.push_back(float(F.Distance.Value - Chunk->D0.Value));
+				Buffer.UV0.insert(Buffer.UV0.end(), {float(Dot(X - Middle, Level.R) / Bed->TileAlong), float(Dot(X - Middle, Level.U) / Bed->TileAcross)});
+				Buffer.UV1.insert(Buffer.UV1.end(), {float(Bed->EndRegion), 0.f});
+				return Buffer.VertexCount() - 1;
+			};
+			auto Triangle = [&](std::uint32_t I, std::uint32_t J, std::uint32_t K)
+			{
+				auto At = [&](size_t V) -> FTrackVec3
+				{ return {Buffer.Positions[3 * V], Buffer.Positions[3 * V + 1], Buffer.Positions[3 * V + 2]}; };
+				const auto Area = Cross(At(K) - At(I), At(J) - At(I));
+				if (Length(Area) < 2e-12 * Settings.PositionScale * Settings.PositionScale) return;
+				if (Dot(Area, Normal) < 0) std::swap(J, K);
+				auto &Group = Groups[Bed->EndRegion];
+				Group.insert(Group.end(), {I, J, K});
+			};
+			if (Bed->bClosed)
+			{
+				const auto Base = Buffer.VertexCount();
+				for (auto Strip : Bed->Strips) Vertex(Ring[Strip.Out]);
+				for (auto T : Bed->CapTriangles) Triangle(Base + T[0], Base + T[1], Base + T[2]);
+				continue;
+			}
+			// An open surface is closed down to the lower one of its two outer points.
+			const auto Up = Level.U;
+			auto Height = [&](FTrackVec3 X) { return Dot(X - Middle, Up); };
+			const double Ground = std::min(Height(Ring[Bed->Strips.front().Out]), Height(Ring[Bed->Strips.back().In]));
+			for (auto Strip : Bed->Strips)
+			{
+				auto L = Ring[Strip.Out], R = Ring[Strip.In];
+				const double HL = Height(L) - Ground, HR = Height(R) - Ground;
+				if (HL <= 0 && HR <= 0) continue;
+				// Only the part above the ground.
+				if (HL < 0) L = R + (L - R) * (HR / (HR - HL));
+				if (HR < 0) R = L + (R - L) * (HL / (HL - HR));
+				const auto I = Vertex(L), J = Vertex(R), K = Vertex(R - Up * std::max(HR, 0.)), M = Vertex(L - Up * std::max(HL, 0.));
+				Triangle(I, J, K);
+				Triangle(I, K, M);
+			}
+		}
+		if (!Buffer.UV3.empty()) Buffer.UV3.resize(2 * size_t(Buffer.VertexCount()), 0.f);
+		if (!Buffer.Colors.empty()) Buffer.Colors.resize(4 * size_t(Buffer.VertexCount()), 255);
 		for (std::uint16_t Slot = 0; Slot < Groups.size(); ++Slot)
 		{
 			const auto &Group = Groups[Slot];

@@ -15,6 +15,7 @@
 #include "AssetToolsModule.h"
 #include "Factories/DataAssetFactory.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/Material.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Editor.h"
 #include "PropertyEditorModule.h"
@@ -111,6 +112,45 @@ FText DescribeIssue(const FRenderIssue& Issue)
 		UTF8_TO_TCHAR(Issue.Field.c_str()), Reason, Issue.Value, Issue.Limit));
 }
 
+/** Sleepers and fasteners are drawn as instances. In a packaged game a material without this flag shows the default material. */
+void CheckUsage(const UStaticMesh* Mesh, TFunctionRef<const UMaterialInterface*(FName, const UMaterialInterface*)> Shown, TArray<FText>& Warnings)
+{
+	if (!Mesh) return;
+	TSet<const UMaterialInterface*> Checked;
+	for (const auto& Slot : Mesh->GetStaticMaterials())
+	{
+		const auto* Material = Shown(Slot.MaterialSlotName, Slot.MaterialInterface);
+		bool bKnown = false;
+		Checked.Add(Material, &bKnown);
+		if (!Material || bKnown) continue;
+		const auto Require = [&](EMaterialUsage Usage, const TCHAR* Name)
+		{
+			if (!Material->GetUsageByFlag(Usage))
+				Warnings.Add(FText::FromString(FString::Printf(TEXT("Material %s of the mesh %s needs the usage flag \"%s\"; without it a packaged game shows the default material."),
+					*Material->GetName(), *Mesh->GetName(), Name)));
+		};
+		Require(MATUSAGE_InstancedStaticMeshes, TEXT("Used with Instanced Static Meshes"));
+		if (Mesh->IsNaniteEnabled()) Require(MATUSAGE_Nanite, TEXT("Used with Nanite"));
+	}
+}
+
+void CheckUsage(const URailwaySleeperDefinition& Sleeper, TArray<FText>& Warnings)
+{
+	const auto* Override = Sleeper.MaterialOverride.LoadSynchronous();
+	for (const auto& Mesh : Sleeper.Meshes)
+		CheckUsage(Mesh.LoadSynchronous(), [Override](FName, const UMaterialInterface* Own) { return Override ? Override : Own; }, Warnings);
+}
+
+void CheckUsage(const URailwayFastenerDefinition& Fastener, TArray<FText>& Warnings)
+{
+	CheckUsage(Fastener.Mesh.LoadSynchronous(), [&Fastener](FName Slot, const UMaterialInterface* Own)
+	{
+		const auto* Override = Fastener.MaterialOverrides.Find(Slot);
+		const auto* Material = Override ? Override->LoadSynchronous() : nullptr;
+		return Material ? Material : Own;
+	}, Warnings);
+}
+
 void ValidateDefinition(URailwayDefinition& Asset, TArray<FText>& Errors, TArray<FText>& Warnings)
 {
 	if (auto* D=Cast<URailwayRailMeshDefinition>(&Asset))
@@ -138,9 +178,26 @@ void ValidateDefinition(URailwayDefinition& Asset, TArray<FText>& Errors, TArray
 	}
 	else if (auto* Visual = Cast<URailwayTrackVisualDefinition>(&Asset))
 	{
-		FRailwayResolvedVisualAssets Assets;
-		Success = !!CompileTrackVisual(Visual, Gauge, Report, Assets);
+		if (Visual->NominalGaugeMeters > 0)
+		{
+			// The width for cant follows from the rails, as when laid track is shown.
+			double RailCentres = 0;
+			Success = FitsTrackVisual(Visual, {Visual->NominalGaugeMeters, Gauge.MeasurementDepth, 0}, RailCentres, Report);
+		}
+		else
+		{
+			FRailwayResolvedVisualAssets Assets;
+			Success = !!CompileTrackVisual(Visual, Gauge, Report, Assets);
+		}
+		if (const auto* Sleeper = Visual->Sleeper.LoadSynchronous())
+		{
+			CheckUsage(*Sleeper, Warnings);
+			for (const auto& Ref : Visual->Fasteners)
+				if (const auto* Fastener = Sleeper->bIncludesFasteners ? nullptr : Ref.LoadSynchronous()) CheckUsage(*Fastener, Warnings);
+		}
 	}
+	else if (const auto* Sleeper = Cast<URailwaySleeperDefinition>(&Asset)) CheckUsage(*Sleeper, Warnings);
+	else if (const auto* Fastener = Cast<URailwayFastenerDefinition>(&Asset)) CheckUsage(*Fastener, Warnings);
 	for (const auto& Issue : Report.Issues)
 	{
 		if (Issue.Severity == ERenderIssueSeverity::Error) Errors.Add(DescribeIssue(Issue));
@@ -298,6 +355,57 @@ bool FRailwayProfileImportTest::RunTest(const FString&)
 	Profile->Lods[0].Outline.Swap(1, 2);
 	FDataValidationContext Invalid;
 	TestTrue(TEXT("Reject crossing"), Validator->ValidateLoadedAsset(Data, Profile, Invalid) == EDataValidationResult::Invalid);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionValidatorTest, "Railway.Rendering.Editor.ConstructionValidator",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRailwayConstructionValidatorTest::RunTest(const FString&)
+{
+	const auto Prepare = [](URailwayDefinition* Asset, const TCHAR* Name)
+	{
+		Asset->DefinitionId = Name;
+		Asset->DisplayName = FText::FromString(Name);
+	};
+	auto* Rail = NewObject<URailwayRailProfileDefinition>();
+	Prepare(Rail, TEXT("SYNTH_Rail"));
+	TArray<FText> Errors, Warnings;
+	const char* Csv = "lod,u_m,v_m,edge,region\n0,0.03,-0.1,hard,0\n0,0.03,0,hard,0\n0,-0.03,0,hard,0\n0,-0.03,-0.1,hard,0";
+	if (!TestTrue(TEXT("CSV import"), RailwayVisualEditor::Import(*Rail, Csv, false, TEXT("synthetic.csv"), Errors, Warnings))) return false;
+	auto* Material = NewObject<UMaterial>(GetTransientPackage(), TEXT("SYNTH_Timber"));
+	auto* Sleeper = NewObject<URailwaySleeperDefinition>();
+	Prepare(Sleeper, TEXT("SYNTH_Sleeper"));
+	Sleeper->Provenance.bSynthetic = true;
+	Sleeper->Meshes.Add(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube"))));
+	Sleeper->NominalLengthMeters = 2;
+	Sleeper->NominalWidthMeters = .22;
+	Sleeper->NominalHeightMeters = .15;
+	Sleeper->MaterialOverride = Material;
+	auto* Visual = NewObject<URailwayTrackVisualDefinition>();
+	Prepare(Visual, TEXT("SYNTH_Visual"));
+	Visual->Provenance.bSynthetic = true;
+	Visual->RailProfile = Rail;
+	Visual->Sleeper = Sleeper;
+	Visual->SleeperSpacingMeters = .65;
+	const auto Check = [&](URailwayDefinition& Asset)
+	{
+		Errors.Reset();
+		Warnings.Reset();
+		RailwayVisualEditor::ValidateDefinition(Asset, Errors, Warnings);
+		return Errors.IsEmpty();
+	};
+	const auto Mentions = [&](const TCHAR* Text) { return Warnings.ContainsByPredicate([Text](const FText& W) { return W.ToString().Contains(Text); }); };
+	// Rails of .06 m width: at 1.435 m their centres are far from the 1.05 m that was assumed for every asset.
+	Visual->NominalGaugeMeters = 1.435;
+	TestTrue(TEXT("A stated gauge is used: ") + (Errors.IsEmpty() ? FString() : Errors[0].ToString()), Check(*Visual));
+	TestTrue(TEXT("The missing flag is reported for the construction"), Mentions(TEXT("SYNTH_Timber")) && Mentions(TEXT("Instanced Static Meshes")));
+	TestFalse(TEXT("A mesh without Nanite needs no flag for it"), Mentions(TEXT("Used with Nanite")));
+	Check(*Sleeper);
+	TestTrue(TEXT("The missing flag is reported for the sleeper"), Mentions(TEXT("SYNTH_Timber")));
+	Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+	Check(*Visual);
+	TestFalse(TEXT("No warning with the flag"), Mentions(TEXT("SYNTH_Timber")));
 	return true;
 }
 #endif

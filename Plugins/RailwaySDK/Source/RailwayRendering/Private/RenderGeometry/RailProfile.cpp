@@ -130,7 +130,8 @@ bool Triangulate(const Path &P, FCompiledSection &Section)
     return true;
 }
 
-void Layout(const Path &P, FCompiledSection &S)
+// A trackbed runs from left to right on its upper side, so its outer side is on the left; a rail runs counter-clockwise.
+void Layout(const Path &P, FCompiledSection &S, bool bTrackbed = false)
 {
     const size_t N = P.size();
     S.Strips.resize(S.bClosed ? N : N - 1);
@@ -144,7 +145,7 @@ void Layout(const Path &P, FCompiledSection &S)
         S.Strips[I].Region = P[I].Region;
     }
     S.Perimeter = Arc.back();
-    const double Sign = S.bClosed ? 1. : -1.;
+    const double Sign = bTrackbed ? -1. : 1.;
     for (size_t I = 0; I < N; ++I)
     {
         const V A = P[I];
@@ -207,10 +208,34 @@ ERenderStatus CompileTrackbed(const FTrackbedSectionDesc &Bed, double Seat, doub
         if (I && Length(Delta(A, P[I - 1])) < 1e-6)
             return Fail(R, Code::DegenerateEdge, Field);
     }
-    Out.bClosed = false;
+    if (!Valid(Bed.SideDepth))
+        return Fail(R, Code::InvalidSettings, "Trackbed.SideDepth");
+    Out.bClosed = Bed.SideDepth > 0;
+    Out.bBallast = Bed.bBallast;
+    // The region of a point belongs to the edge that starts there. The last one of an open surface has no edge of its own.
+    Out.EndRegion = P.back().Region;
+    if (Out.bClosed)
+    {
+        const V Left = P.front(), Right = P.back();
+        const double Bottom = Left.Z - Bed.SideDepth, Fall = (Right.Z - Left.Z) / (Right.W - Left.W);
+        for (size_t I = 0; I < P.size(); ++I)
+            if (!(P[I].Z - (Bottom + (P[I].W - Left.W) * Fall) > 1e-6))
+                return Fail(R, Code::SelfIntersection, "TopSurface[" + std::to_string(I) + "] reaches the underside");
+        P.back().Edge = EProfileEdge::Hard;
+        P.push_back({Right.W, Right.Z - Bed.SideDepth, Right.Anchor, EProfileEdge::Hard, Out.EndRegion});
+        P.push_back({Left.W, Bottom, Left.Anchor, EProfileEdge::Hard, Out.EndRegion});
+        if (!Triangulate({P.rbegin(), P.rend()}, Out))
+        {
+            Out = {};
+            return Fail(R, Code::InvalidSettings, "Trackbed.EndFace");
+        }
+        for (auto &T : Out.CapTriangles)
+            for (auto &I : T)
+                I = static_cast<Index>(P.size() - 1 - I);
+    }
     Out.TileAlong = Bed.TileAlong;
     Out.TileAcross = Bed.TileAcross;
-    Layout(P, Out);
+    Layout(P, Out, true);
     if (!std::isfinite(Out.Perimeter) || !std::isfinite(Out.MaxRadius))
     {
         Out = {};

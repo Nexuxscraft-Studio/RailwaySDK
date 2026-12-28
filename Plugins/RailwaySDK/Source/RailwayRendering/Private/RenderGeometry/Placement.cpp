@@ -1,4 +1,5 @@
 #include "RenderGeometry/Placement.h"
+#include <algorithm>
 #include <cmath>
 #include <unordered_map>
 
@@ -30,7 +31,7 @@ ERenderStatus PlacementError(FRenderReport& Report, const char* Field, bool Quer
 }
 
 ERenderStatus PlaceSleepers(const Track::FTrackAlignment& A, const FCompiledTrackVisual& V,
-	const FChunkRange& Chunk, std::vector<FRenderInstance>& Out, FRenderReport& Report)
+	const FChunkRange& Chunk, std::vector<FRenderInstance>& Out, FRenderReport& Report, const FSleeperFit* Fit)
 {
 	Out.clear();
 	if (!V.Sleepers)
@@ -45,16 +46,11 @@ ERenderStatus PlaceSleepers(const Track::FTrackAlignment& A, const FCompiledTrac
 	// Keep adjacent integer indices and grid distances distinguishable in double.
 	if (!(Depth > 0 && std::isfinite(Depth) && (End + std::abs(L.GridOffset)) / L.Spacing < 0x1p50))
 		return PlacementError(Report, "Sleepers.Grid");
-	auto Distance = [&](std::int64_t I) { return L.GridOffset + static_cast<double>(I) * L.Spacing; };
-	auto K = static_cast<std::int64_t>(std::ceil((Start - L.GridOffset) / L.Spacing));
-	while (Distance(K - 1) >= Start) --K;
-	while (Distance(K) < Start) ++K;
+	const FSleeperGrid Grid{L.Spacing, L.GridOffset, L.Width};
 	std::unordered_map<std::uint32_t, std::size_t> Counts;
 	std::vector<Track::FStation> Stations;
-	for (;; ++K)
+	auto Add = [&](std::int64_t K, double D)
 	{
-		const double D = Distance(K);
-		if (D > End || (D == End && !Chunk.bLast)) break;
 		const auto S = A.DistanceToStation(FTrackDistance(D));
 		if (!S.IsOk())
 		{
@@ -68,8 +64,22 @@ ERenderStatus PlaceSleepers(const Track::FTrackAlignment& A, const FCompiledTrac
 			Out.clear();
 			return PlacementBudgetError(Report);
 		}
-		Out.push_back({{}, {}, Asset.AssetSlot, K, 0});
+		Out.push_back({{}, {}, Asset.AssetSlot, K, 0, D});
+		return ERenderStatus::Ok;
+	};
+	for (auto K = Grid.FirstAtOrAfter(Start);; ++K)
+	{
+		const double D = Grid.Distance(K);
+		if (D > End || (D == End && !Chunk.bLast)) break;
+		if (Fit && std::binary_search(Fit->Removed.begin(), Fit->Removed.end(), K)) continue;
+		if (const auto Status = Add(K, D); Status != ERenderStatus::Ok) return Status;
 	}
+	if (Fit)
+		for (double D : Fit->Added)
+		{
+			if (D < Start || D > End || (D == End && !Chunk.End.bBorder)) continue;
+			if (const auto Status = Add(Grid.FirstAtOrAfter(D), D); Status != ERenderStatus::Ok) return Status;
+		}
 	std::vector<Track::FTrackFrame> Frames(Stations.size());
 	std::vector<Track::ETrackStatus> Statuses(Stations.size());
 	if (A.EvaluateTrackFrames(Stations, {}, Frames, Statuses) != Track::ETrackStatus::Ok)
@@ -125,7 +135,7 @@ ERenderStatus PlaceFasteners(const FCompiledTrackVisual& V, std::span<const FRen
 						B.T = B.T * -1;
 						B.R = B.R * -1;
 					}
-					Out.push_back({P, B, F.Asset.AssetSlot, S.GridIndex, Side});
+					Out.push_back({P, B, F.Asset.AssetSlot, S.GridIndex, Side, S.Distance});
 				}
 	return ERenderStatus::Ok;
 }

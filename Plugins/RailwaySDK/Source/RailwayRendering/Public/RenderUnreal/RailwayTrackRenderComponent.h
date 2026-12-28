@@ -2,7 +2,7 @@
 
 #include "Components/SceneComponent.h"
 #include "TrackUnreal/RailwayTrackData.h"
-#include "RenderGeometry/Extrusion.h"
+#include "RenderGeometry/Constructions.h"
 #include "RailwayVisualCompiler.h"
 #include <memory>
 #include <utility>
@@ -48,6 +48,19 @@ struct FRailwayPreviewOptions
 	int32 MaxChunksPerFrame = 2;
 };
 
+/** From StartMeters to the next one or to the end of the track. */
+struct FRailwayTrackConstruction
+{
+	/** For messages. If a construction with a name cannot be shown, its part of the track gets simple rails. */
+	FString Name;
+	double StartMeters = 0;
+	/** Length of the ballast transition from the construction before. */
+	double BlendMeters = 0;
+	/** Null: simple rails. */
+	Railway::Rendering::FCompiledTrackVisualPtr Visual;
+	FRailwayResolvedVisualAssets Assets;
+};
+
 UCLASS(ClassGroup=Railway, meta=(BlueprintSpawnableComponent))
 class RAILWAYRENDERING_API URailwayTrackRenderComponent : public USceneComponent
 {
@@ -77,6 +90,14 @@ public:
 	void RequestRebuild(ERailwayRebuildMode Mode, const Railway::Rendering::FCompiledTrackVisual* Compiled = nullptr,
 		const Railway::Rendering::FRenderReport* Diagnostics = nullptr,
 		const struct FRailwayResolvedVisualAssets* Assets = nullptr);
+	/** Several constructions along one track, the first one from 0. Around: this track first, then those connected to it. */
+	void RequestRebuild(TArray<FRailwayTrackConstruction>&& Constructions, Railway::Rendering::FTrackSurroundings Around = {},
+		const Railway::Rendering::FRenderReport* Diagnostics = nullptr);
+	/** Names of the constructions that are replaced by simple rails, because they cannot be built on this track. */
+	const TArray<FString>& GetRejected() const { return Rejected; }
+	/** Chunks whose rails and trackbed, or only sleepers and fasteners, were built since the last request. */
+	int32 GetRebuiltMeshCount() const;
+	int32 GetRebuiltInstanceCount() const;
 	ERailwayRenderState GetState() const { return RenderState; }
 	const Railway::Rendering::FRenderReport& GetLastReport() const { return Report; }
 	const FString& GetLastError() const { return LastError; }
@@ -103,7 +124,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Railway|Visual", meta=(ClampMin="0")) double SleeperSpacingOverrideMeters = 0;
 
 #if WITH_EDITOR
-	void WatchDefinitions(class URailwayTrackVisualDefinition* Definition);
+	void WatchDefinitions(TConstArrayView<class URailwayTrackVisualDefinition*> Definitions);
 	bool ConsumeDefinitionChange() { return std::exchange(bDefinitionChanged, false); }
 #endif
 private:
@@ -114,14 +135,19 @@ private:
 #endif
 	std::shared_ptr<struct FRailwayStreamState> Stream;
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
-	FRailwayResolvedVisualAssets ResolvedAssets;
+	TArray<FRailwayResolvedVisualAssets> ResolvedAssets; // for each construction that is shown
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TArray<FRailwayResolvedVisualAssets> GivenAssets; // for each construction that was requested
+	TArray<FString> Rejected;
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TObjectPtr<UMaterialInterface> PreviewMaterial;
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, TextExportTransient)
 	TObjectPtr<UMaterialInterface> HighlightMaterial;
 	void ReleaseChunk(int32 Index);
+	void ReleaseInstances(int32 Index);
 	void FinalizeChunk(struct FRailwayChunkJob& Job, UStaticMesh* Prepared);
 	void RefreshPreview();
+	void Rebuild(const Railway::Rendering::FRenderReport* Diagnostics);
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	void Reconcile(bool bClear);
 	void Fail(const FString& Message);

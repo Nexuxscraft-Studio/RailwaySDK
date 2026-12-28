@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "PreviewVisualCompiler.h"
+#include "RailwayAssetTracks.h"
 #include "RailwayVisualDefinitions.h"
 #include "RenderUnreal/RailwayRenderingModule.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
@@ -36,8 +37,7 @@ void ARailwayTrackActor::EndPlay(const EEndPlayReason::Type Reason)
 	Loads.Reset();
 	Requested.Reset();
 	// The component drops its meshes. A level that is only hidden can begin play again.
-	Built = {};
-	BuiltVisual = nullptr;
+	Forget();
 	Invalidate();
 	Super::EndPlay(Reason);
 }
@@ -49,8 +49,8 @@ bool ARailwayTrackActor::IsLoading()
 	if (!Loads.IsEmpty() && !Loads.Last()->HasLoadCompleted()) return true;
 	TArray<FSoftObjectPath> Paths;
 	if (!Geometry.IsNull()) Paths.Add(Geometry.ToSoftObjectPath());
-	if (const auto* Asset = Geometry.Get())
-		if (const auto* Track = Asset->FindTrack(TrackId)) AddVisualDependencies(Track->Visual, Paths);
+	// Also the constructions of the tracks at its ends: the sleepers at the joint depend on them.
+	if (const auto* Asset = Geometry.Get()) FRailwayAssetTracks::Of(*Asset)->Surround(*Asset, TrackId, &Requested, &Paths);
 	Paths.RemoveAll([this](const auto& Path) { return Requested.Contains(Path); });
 	if (Paths.IsEmpty()) return false;
 	Requested.Append(Paths);
@@ -81,7 +81,7 @@ void ARailwayTrackActor::Update()
 		UE_LOG(LogRailwayRendering, Warning, TEXT("%s: the track geometry could not be loaded: %s"), *GetName(), *Geometry.ToString());
 		Unavailable = Geometry.ToSoftObjectPath();
 		BuiltAsset.Reset();
-		Built = {};
+		Forget();
 		Problem = TEXT("The track geometry could not be loaded.");
 		Render->SetInputError(Problem);
 		return;
@@ -93,57 +93,111 @@ void ARailwayTrackActor::Update()
 	if (!Problem.IsEmpty()) UE_LOG(LogRailwayRendering, Warning, TEXT("%s: %s"), *GetName(), *Problem);
 }
 
+void ARailwayTrackActor::Forget()
+{
+	Shown = {};
+	Looks.Reset();
+	LookAssets.Reset();
+}
+
 void ARailwayTrackActor::Build(const URailwayTrackGeometryDefinition& Asset)
 {
+	using namespace Railway::Rendering;
 	const auto Fail = [this](const FString& Text)
 	{
 		Problem = Text;
-		Built = {};
+		Shown = {};
 		Render->SetInputError(Text);
 	};
 	bScaleValid = Railway::Track::Unreal::IsValidRouteToWorld(GetActorTransform());
-	const auto* Track = Asset.FindTrack(TrackId);
+	Tracks = FRailwayAssetTracks::Of(Asset);
+	const auto Track = Tracks->Find(Asset, TrackId);
 	if (!Track) return Fail(FString::Printf(TEXT("The asset does not contain the track %s."), *TrackId.ToString()));
 	if (!bScaleValid) return Fail(TEXT("The scale of the track must be 1."));
 #if WITH_EDITOR
-	const bool bVisualChanged = Render->ConsumeDefinitionChange();
-#else
-	constexpr bool bVisualChanged = false;
+	if (Render->ConsumeDefinitionChange()) Forget();
 #endif
-	const bool bSame = Render->GetAlignment() && Problem.IsEmpty() && FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&Track->Data, &Built, 0);
-	if (bSame && !bVisualChanged && BuiltVisual == Track->Visual) return;
+	if (!Track->Alignment) return Fail(Track->Error);
+	const auto Around = Tracks->Surround(Asset, TrackId);
+	// Tracks that did not change are the same objects. Of a neighbour only its effect on this track counts.
+	const bool bSame = Render->GetAlignment() && Problem.IsEmpty() && Shown.Track == Track;
+	if (bSame && Shown.Around == Around.Tracks) return;
+	auto Fit = Around.Values.Tracks.empty() ? FJointFit{} : FitJoints(Around.Values);
+	if (bSame && Shown.Fit == Fit)
+	{
+		Shown.Around = Around.Tracks;
+#if WITH_EDITOR
+		Render->WatchDefinitions(Around.Definitions());
+#endif
+		return;
+	}
 
-	Railway::Rendering::FCompiledTrackVisualPtr Compiled;
-	Railway::Rendering::FRenderReport Report;
-	FRailwayResolvedVisualAssets Assets;
 	Problem.Reset();
-	if (!Track->Visual.IsNull())
+	const FGaugeParams Gauge{Track->Data.GaugeMeters, Track->Data.GaugeMeasurementDepthMeters, Track->Data.CantReferenceWidthMeters};
+	if (!Shown.Track || Shown.Track->Data.GaugeMeters != Track->Data.GaugeMeters || Shown.Track->Data.GaugeMeasurementDepthMeters != Track->Data.GaugeMeasurementDepthMeters ||
+		Shown.Track->Data.CantReferenceWidthMeters != Track->Data.CantReferenceWidthMeters)
 	{
-		const auto* Visual = Track->Visual.LoadSynchronous();
-		// The rails follow the gauge, the cant keeps its angle: the reference width of the geometry may differ from the distance of these rails.
-		if (Visual) Compiled = CompilePreviewVisual(Visual, {Track->Data.GaugeMeters, Track->Data.GaugeMeasurementDepthMeters, Track->Data.CantReferenceWidthMeters}, Report, Assets, true);
-#if WITH_EDITOR
-		Render->WatchDefinitions(Track->Visual.Get());
-#endif
+		Looks.Reset();
+		LookAssets.Reset();
+	}
+	FRenderReport Report;
+	TArray<FRailwayTrackConstruction> Constructions;
+	TArray<FLook> NewLooks;
+	TArray<FRailwayResolvedVisualAssets> NewAssets;
+	TArray<FString> Missing;
+	for (const auto& Range : Track->Ranges)
+	{
+		auto& Part = Constructions.AddDefaulted_GetRef();
+		Part.StartMeters = Range.FromMeters;
+		Part.BlendMeters = Range.BlendMeters;
+		if (Range.Visual.IsNull()) continue;
+		const auto Same = [&Range](const FLook& Look) { return Look.Visual == Range.Visual; };
+		int32 Index = NewLooks.IndexOfByPredicate(Same);
+		if (Index == INDEX_NONE)
+		{
+			Index = NewLooks.Num();
+			auto& Look = NewLooks.AddDefaulted_GetRef();
+			auto& Assets = NewAssets.AddDefaulted_GetRef();
+			if (const int32 Old = Looks.IndexOfByPredicate(Same); Old != INDEX_NONE && Looks[Old].Compiled)
+			{
+				Look = Looks[Old];
+				Assets = LookAssets[Old];
+			}
+			else
+			{
+				Look.Visual = Range.Visual;
+				// The rails follow the gauge, the cant keeps its angle: the reference width of the geometry may differ from the distance of these rails.
+				if (const auto* Visual = Range.Visual.LoadSynchronous()) Look.Compiled = CompilePreviewVisual(Visual, Gauge, Look.Report, Assets, true);
+			}
+			if (Look.Compiled && !FitsTrackLength(*Track->Alignment, *Look.Compiled, Look.Report)) Look.Compiled = nullptr;
+			Report.Issues.insert(Report.Issues.end(), Look.Report.Issues.begin(), Look.Report.Issues.end());
+		}
 		// The geometry is still there, so it stays visible with simple rails.
-		if (!Compiled) Problem = FString::Printf(TEXT("The construction %s is missing or does not fit; simple rails are shown."), *Track->Visual.GetAssetName());
+		if (!NewLooks[Index].Compiled)
+		{
+			Missing.AddUnique(Range.Visual.GetAssetName());
+			continue;
+		}
+		Part.Name = Range.Visual.GetAssetName();
+		Part.Visual = NewLooks[Index].Compiled;
+		Part.Assets = NewAssets[Index];
 	}
 #if WITH_EDITOR
-	else Render->WatchDefinitions(nullptr);
+	Render->WatchDefinitions(Around.Definitions());
 #endif
-	if (!bSame)
-	{
-		FString Error;
-		const auto Alignment = URailwayTrackGeometryDefinition::BuildTrack(Track->Data, Error);
-		if (!Alignment) return Fail(Error);
-		Built = Track->Data;
-		Render->SetAlignment(Alignment, &Built);
-	}
-	BuiltVisual = Track->Visual;
+	Looks = MoveTemp(NewLooks);
+	LookAssets = MoveTemp(NewAssets);
+	if (Shown.Track != Track || !Render->GetAlignment()) Render->SetAlignment(Track->Alignment, &Track->Data);
+	Shown = {Track, Around.Tracks, MoveTemp(Fit)};
 	Render->StreamingViewLocation = ViewLocation();
 	LastView = FVector(UE_MAX_FLT);
-	Render->RequestRebuild(ERailwayRebuildMode::Immediate, Compiled.get(), &Report, &Assets);
-	if (Render->GetState() == ERailwayRenderState::Error) Problem = Render->GetLastError();
+	Render->RequestRebuild(MoveTemp(Constructions), Around.Values, &Report);
+	for (const auto& Name : Render->GetRejected()) Missing.AddUnique(Name);
+	TArray<FString> Texts;
+	for (const auto& Name : Missing) Texts.Add(FString::Printf(TEXT("The construction %s is missing or does not fit; simple rails are shown."), *Name));
+	if (!Track->RangeProblem.IsEmpty()) Texts.Add(Track->RangeProblem);
+	Problem = FString::Join(Texts, TEXT(" "));
+	if (Render->GetState() == ERailwayRenderState::Error && (Problem.IsEmpty() || Render->GetChunks().IsEmpty())) Problem = Render->GetLastError();
 }
 
 FVector ARailwayTrackActor::ViewLocation() const
@@ -192,8 +246,7 @@ void ARailwayTrackActor::Advance()
 	if (GIsTransacting || GUndo) return;
 	if (Render->ConsumeDefinitionChange())
 	{
-		BuiltVisual = nullptr;
-		Built = {};
+		Forget();
 		BuiltRevision = 0;
 	}
 #endif
@@ -210,8 +263,7 @@ void ARailwayTrackActor::PostEditUndo()
 {
 	Super::PostEditUndo();
 	// A deleted actor comes back without its meshes, which are not part of the undo history.
-	Built = {};
-	BuiltVisual = nullptr;
+	Forget();
 	Invalidate();
 }
 #endif
