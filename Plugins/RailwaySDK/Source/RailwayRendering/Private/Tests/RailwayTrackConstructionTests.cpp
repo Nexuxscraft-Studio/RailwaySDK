@@ -381,4 +381,81 @@ bool FRailwayConstructionPreviewTest::RunTest(const FString&)
 	TestTrue(TEXT("The track is back: ") + Render.GetLastError(), Finish() && Render.GetChunks().Num() == Count);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionHighlightTest, "Railway.Rendering.Constructions.Highlight", TestFlags)
+bool FRailwayConstructionHighlightTest::RunTest(const FString&)
+{
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	auto Gravel = Ballast(1.5), Solid = Slab();
+	auto* Asset = NewObject<URailwayTrackGeometryDefinition>();
+	AddChange(AddTrack(*Asset, TEXT("A"), 0, 900, Gravel.Visual), 300, Solid.Visual);
+	Asset->MarkChanged();
+	auto* Actor = Show(*World, *Asset, TEXT("A"));
+	const auto Before = Chunks(*Actor);
+	const auto Marked = [&]
+	{
+		TArray<double> Result;
+		for (const auto& Pair : Chunks(*Actor))
+			if (Pair.Value->GetOverlayMaterial()) Result.Add(Pair.Key);
+		Result.Sort();
+		return Result;
+	};
+	const FRailwayStationRange Range[] = {{290, 310}};
+	Actor->Render->SetHighlightRanges(Range);
+	const auto Now = Marked();
+	TestTrue(TEXT("The chunks on both sides of a change are marked"), Now.Num() == 2 && Now[1] == 300);
+	TestEqual(TEXT("Marking builds nothing"), Kept(Before, Chunks(*Actor)), Before.Num());
+	Asset->FindTrack(TEXT("A"))->VisualChanges[0].StationMeters = 305;
+	Asset->MarkChanged();
+	Actor->Update();
+	TestTrue(TEXT("The new chunks are marked"), Marked().Num() == 2 && Marked()[1] == 305);
+	Actor->Render->SetHighlightRanges({});
+	TestEqual(TEXT("No mark is left"), Marked().Num(), 0);
+	return true;
+}
+
+/** A ring of two half circles: every end has a neighbour, and following them comes back to the start. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionRingTest, "Railway.Rendering.Constructions.Ring", TestFlags)
+bool FRailwayConstructionRingTest::RunTest(const FString&)
+{
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	auto Gravel = Ballast(1.5);
+	constexpr double Radius = 60;
+	auto* Asset = NewObject<URailwayTrackGeometryDefinition>();
+	const FName Names[] = {TEXT("A"), TEXT("B")};
+	for (int32 I = 0; I < 2; ++I)
+	{
+		auto& Data = AddTrack(*Asset, Names[I], 0, UE_DOUBLE_PI * Radius, Gravel.Visual).Data;
+		Data.StartPositionMeters = {0, I ? 2 * Radius : 0};
+		Data.StartHeadingRadians = I ? UE_DOUBLE_PI : 0;
+		Data.HorizontalElements[0].StartCurvaturePerMeter = Data.HorizontalElements[0].EndCurvaturePerMeter = 1 / Radius;
+	}
+	Connect(*Asset, Names[0], EEnd::End, Names[1], EEnd::Start);
+	Connect(*Asset, Names[1], EEnd::End, Names[0], EEnd::Start);
+	TArray<double> Angles;
+	for (const FName Name : Names)
+	{
+		auto* Actor = Show(*World, *Asset, Name);
+		TestTrue(TEXT("Shown: ") + Actor->GetProblem(), Actor->GetProblem().IsEmpty());
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Actor);
+		for (auto* Part : Parts)
+			for (int32 I = 0; I < (Part->ComponentHasTag(TEXT("RailwaySleeper")) ? Part->GetInstanceCount() : 0); ++I)
+			{
+				FTransform At;
+				Part->GetInstanceTransform(I, At);
+				const FVector P = (At * Part->GetRelativeTransform()).GetLocation() / 100;
+				Angles.Add(FMath::Atan2(P.Y - Radius, P.X) + UE_DOUBLE_PI);
+			}
+	}
+	Angles.Sort();
+	double Least = UE_MAX_FLT, Most = 0;
+	for (int32 I = 0; I < Angles.Num(); ++I)
+	{
+		const double Next = I + 1 < Angles.Num() ? Angles[I + 1] : Angles[0] + 2 * UE_DOUBLE_PI;
+		Least = FMath::Min(Least, (Next - Angles[I]) * Radius);
+		Most = FMath::Max(Most, (Next - Angles[I]) * Radius);
+	}
+	TestTrue(FString::Printf(TEXT("%d sleepers, distance %.3f to %.3f m"), Angles.Num(), Least, Most), Angles.Num() > 400 && Least >= .324 && Most <= .976);
+	return true;
+}
 #endif
