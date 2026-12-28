@@ -538,6 +538,7 @@ bool FRailwayTracksVisualRangesTest::RunTest(const FString&)
 	TestEqual(TEXT("Room for a transition"), Editing().LargestVisualBlend(Id, 1, Why), 79.998, 1e-9);
 	Refused(TEXT("Transition to simple rails"), [&] { return Editing().SetVisualBlend(Id, 0, 5, Error); }, TEXT("simple rails has no trackbed"));
 	Refused(TEXT("Too long"), [&] { return Editing().SetVisualBlend(Id, 1, 80, Error); }, *InWords(79.998, 3));
+	Refused(TEXT("Too short to be seen"), [&] { return Editing().SetVisualBlend(Id, 1, .05, Error); }, TEXT("Enter 0"));
 	Refused(TEXT("Negative"), [&] { return Editing().SetVisualBlend(Id, 1, -1, Error); }, TEXT("Enter"));
 	Refused(TEXT("Change that does not exist"), [&] { return Editing().SetVisualBlend(Id, 7, 1, Error); }, TEXT("does not exist"));
 	Step(TEXT("Largest transition"), [&] { return Editing().SetVisualBlend(Id, 1, 79.998, Error); });
@@ -712,7 +713,18 @@ bool FRailwayTracksVisualFilesTest::RunTest(const FString&)
 	// Saved and loaded again: every value, also a transition.
 	TestTrue(TEXT("Second range"), Editing().SetVisualRange(Track, 1. / 3, 20. / 3, {}, Error));
 	Old->FindTrack(Track)->VisualChanges[1].BlendMeters = 1.1;
+	auto& Named = Old->FindTrack(Track)->Sections.AddDefaulted_GetRef();
+	Named.SectionId = FGuid::NewGuid();
+	Named.DisplayName = INVTEXT("Section");
+	Named.FirstElement = Named.LastElement = Old->FindTrack(Track)->Data.HorizontalElements[0].ElementId;
 	const auto Tracks = Old->Tracks;
+	const auto Connections = Old->Connections;
+	TestFalse(TEXT("The file has a connection"), Connections.IsEmpty());
+	const auto Same = [this](const TCHAR* What, const auto& A, const auto& B)
+	{
+		TestEqual(What, B.Num(), A.Num());
+		for (int32 I = 0; I < FMath::Min(A.Num(), B.Num()); ++I) TestTrue(What, std::decay_t<decltype(A[I])>::StaticStruct()->CompareScriptStruct(&A[I], &B[I], 0));
+	};
 	const auto Save = [&]
 	{
 		FSavePackageArgs Args;
@@ -729,10 +741,12 @@ bool FRailwayTracksVisualFilesTest::RunTest(const FString&)
 	{
 		const auto &A = Tracks[I], &B = New->Tracks[I];
 		TestTrue(TEXT("Saved and loaded: geometry"), FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&A.Data, &B.Data, 0));
+		Same(TEXT("Saved and loaded: sections"), A.Sections, B.Sections);
 		TestTrue(TEXT("Saved and loaded: constructions"), A.Visual == B.Visual && A.VisualChanges.Num() == B.VisualChanges.Num());
 		for (int32 J = 0; J < FMath::Min(A.VisualChanges.Num(), B.VisualChanges.Num()); ++J)
 			TestTrue(TEXT("Saved and loaded: change bit by bit"), FRailwayVisualChange::StaticStruct()->CompareScriptStruct(&A.VisualChanges[J], &B.VisualChanges[J], 0));
 	}
+	Same(TEXT("Saved and loaded: connections"), Connections, New->Connections);
 	// Without changes the file still states its schema, so that older builds report it.
 	for (auto& T : Old->Tracks) T.VisualChanges.Reset();
 	if (!Save()) return false;

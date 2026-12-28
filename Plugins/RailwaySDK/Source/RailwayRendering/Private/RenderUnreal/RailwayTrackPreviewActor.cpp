@@ -260,7 +260,7 @@ void ARailwayTrackPreviewActor::BuildPreview()
 		Compiled = CompilePreviewVisual(Definition,
 			{D.GaugeMeters, D.GaugeMeasurementDepthMeters, D.CantReferenceWidthMeters}, Diagnostics, Assets, bDeriveCantWidth);
 #if WITH_EDITOR
-		Render->WatchDefinitions({Selected.Get()});
+		Render->WatchDefinitions(Selected.Get());
 #endif
 		if (!Compiled)
 		{
@@ -293,7 +293,7 @@ void ARailwayTrackPreviewActor::BuildPreview()
 		Render->SetAlignment(Track, &LastInputs);
 	}
 #if WITH_EDITOR
-	if (Selected.IsNull()) Render->WatchDefinitions({});
+	if (Selected.IsNull()) Render->WatchDefinitions(nullptr);
 #endif
 #if !UE_BUILD_SHIPPING
 	Render->bCollectSamplerCuts = bDrawRailMeshCutPlanes;

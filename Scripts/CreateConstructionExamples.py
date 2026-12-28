@@ -107,6 +107,8 @@ def load(path):
 def main():
     unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([ROOT.rstrip("/")], True)
     name = "SM_SYNTH_SteelSleeper"
+    if unreal.EditorAssetLibrary.does_directory_exist("/Game/ConstructionImport"):
+        raise RuntimeError("/Game/ConstructionImport exists. It is used for the import and deleted afterwards; move its content first.")
     work = Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())) / "ConstructionExamples"
     work.mkdir(parents=True, exist_ok=True)
     write_gltf(work / (name + ".gltf"), name)

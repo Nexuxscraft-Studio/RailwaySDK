@@ -5,6 +5,8 @@
 // Several constructions along one continuous track. The geometry of the track is never divided.
 namespace Railway::Rendering
 {
+// m; a shorter transition is a step for the eye and would only give extreme slopes, so it is drawn as a change in one place
+inline constexpr double K_MinBlend = .1;
 // From Station to the next one or to the end of the track.
 struct FVisualSpan
 {

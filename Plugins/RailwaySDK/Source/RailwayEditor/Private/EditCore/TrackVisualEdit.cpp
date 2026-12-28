@@ -56,12 +56,14 @@ FLooks Tidied(std::vector<FItem> Items, double Length)
 		else Out.push_back(I);
 	}
 	double Used = 0;
+	double Free = 0; // from here a transition can begin. Same rule as in front of a change, so that turned track stays valid.
 	for (std::size_t I = 1; I < Out.size(); ++I)
 	{
 		const double S = Out[I].L.From, Half = Out[I].L.Blend / 2;
 		const double Behind = I + 1 < Out.size() ? Out[I + 1].L.From - K_LookGap : Length;
-		if (Half > S - Used + K_Slack || S - Used < K_LookGap - K_Slack || S + Half > Behind + K_Slack) Lose(Out[I]);
+		if ((Half > 0 && S - Half < Free - K_Slack) || S - Used < K_LookGap - K_Slack || S + Half > Behind + K_Slack) Lose(Out[I]);
 		Used = S + Out[I].L.Blend / 2;
+		Free = (std::max)(Used, S + K_LookGap);
 	}
 	for (const auto& I : Out) R.Looks.push_back(I.L);
 	if (R.Looks.empty()) R.Looks.push_back({});
@@ -127,9 +129,16 @@ FLooks CarryLooks(std::span<const FLookSource> Sources, double Length)
 		for (const auto& M : Source.Map)
 		{
 			const bool bTurned = M.To1 < M.To0;
+			// A border of a piece that is only a rounding error away from a change is that change.
+			double From0 = M.From0, From1 = M.From1;
+			for (const auto& L : Looks)
+			{
+				if (std::abs(L.From - M.From0) <= K_Slack) From0 = L.From;
+				if (std::abs(L.From - M.From1) <= K_Slack) From1 = L.From;
+			}
 			for (std::size_t I = 0; I < Looks.size(); ++I)
 			{
-				const double A = (std::max)(Looks[I].From, M.From0), B = I + 1 < Looks.size() ? (std::min)(Looks[I + 1].From, M.From1) : M.From1;
+				const double A = (std::max)(Looks[I].From, From0), B = I + 1 < Looks.size() ? (std::min)(Looks[I + 1].From, From1) : From1;
 				if (!(B > A)) continue;
 				// The change at the start of this range: of turned track it is the one at its old end.
 				const std::size_t Change = bTurned ? I + 1 : I;
@@ -186,7 +195,7 @@ double LargestBlend(std::span<const FLook> Looks, std::size_t Index, double Leng
 {
 	if (Index == 0 || Index >= Looks.size()) return 0;
 	const double S = Looks[Index].From;
-	const double Before = S - (Index > 1 ? Looks[Index - 1].From + Looks[Index - 1].Blend / 2 : 0);
+	const double Before = S - (Index > 1 ? Looks[Index - 1].From + (std::max)(Looks[Index - 1].Blend / 2, K_LookGap) : 0);
 	const double Behind = Index + 1 < Looks.size() ? Looks[Index + 1].From - (std::max)(Looks[Index + 1].Blend / 2, K_LookGap) - S : Length - S;
 	return (std::max)(0., 2 * (std::min)(Before, Behind));
 }

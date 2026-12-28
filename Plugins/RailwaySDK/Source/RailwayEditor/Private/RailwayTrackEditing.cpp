@@ -16,6 +16,7 @@
 #include "LandscapeProxy.h"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
+#include "RenderGeometry/Constructions.h"
 #include "RailwayEditorLog.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayVisualCompiler.h"
@@ -1112,6 +1113,7 @@ bool URailwayTrackEditing::SetVisualRange(FName TrackId, double From, double To,
 	if (Table.Read(New) == Old)
 	{
 		Notes = MoveTemp(Warnings);
+		for (const auto& Note : Notes) RailwayTrackSelection::Tell(Note, false);
 		return true; // it looks like that already, and an empty undo step would only be in the way
 	}
 	FEdit Edit(*this, LOCTEXT("VisualRangeUndo", "Change Construction of a Range"));
@@ -1162,7 +1164,11 @@ bool URailwayTrackEditing::SetVisualBlend(FName TrackId, int32 Change, double Me
 			return false;
 		}
 		Meters = FMath::Min(Meters, Largest);
-		if (Meters < FRailwayStoredTrack::MinVisualDistance) Meters = 0;
+		if (Meters < Railway::Rendering::K_MinBlend)
+		{
+			Error = FText::Format(LOCTEXT("BlendShort", "A transition shorter than {0} m cannot be shown. Enter 0 for a change in one place."), Metres(Railway::Rendering::K_MinBlend, 1));
+			return false;
+		}
 	}
 	if (Old->VisualChanges[Change].BlendMeters == Meters) return true;
 	auto* Asset = View->Asset.Get();
@@ -1241,7 +1247,13 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		for (const auto& C : Asset->Connections)
 		{
 			const auto *A = Find(C.TrackA), *B = Find(C.TrackB);
-			if (A && B && A->Track && B->Track && Compare(A->Leaving(C.EndA), B->Leaving(C.EndB)).IsContinuous() && FMath::Abs(A->Data.GaugeMeters - B->Data.GaugeMeters) <= 1e-6) continue;
+			if (A && B && A->Track && B->Track && Compare(A->Leaving(C.EndA), B->Leaving(C.EndB)).IsContinuous() && FMath::Abs(A->Data.GaugeMeters - B->Data.GaugeMeters) <= 1e-6)
+			{
+				if (A->Asset != B->Asset)
+					Report(Info, TEXT("Track.ConnectionAssets"), FText::Format(LOCTEXT("ConnectionAssetsWhat", "'{0}' and '{1}' are connected but belong to different geometry assets, so their sleepers and trackbeds are not fitted to each other at the joint."), A->Stored()->DisplayName, B->Stored()->DisplayName),
+						LOCTEXT("ConnectionAssetsFix", "The geometry is correct. If the joint looks wrong, lay both tracks in the same geometry asset."), Asset.Get(), A, C.EndA == ERailwayTrackEnd::End ? A->Track->GetHorizontalLength() : 0);
+				continue;
+			}
 			Report(Error, TEXT("Track.Connection"), LOCTEXT("ConnectionBroken", "A connection joins track ends that do not exist or do not fit any more."),
 				LOCTEXT("ConnectionBrokenFix", "Select the track, use Disconnect, and connect the ends again."), Asset.Get(), A ? A : B);
 		}

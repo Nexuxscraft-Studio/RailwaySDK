@@ -1,6 +1,15 @@
 # Build 006.9 — track visuals
 
-Status: **proposal, nothing implemented.** Basis: [inventory](INVENTORY.md). Extends the existing definitions; no second system.
+Status: **built as part A.** This document is the approved proposal; the list below names what differs. Basis: [inventory](INVENTORY.md). Extends the existing definitions; no second system. How to use it: [quickstart](../TRACK_VISUALS_QUICKSTART.md) (German). Data: [schema and downgrade](SCHEMA_AND_DOWNGRADE.md). Evidence: [validation](../BUILD006_09_A_VALIDATION.md).
+
+**As built**
+
+| Topic | Built |
+|---|---|
+| simple trackbed | two forms: *Ballast* (top left/right, height, crown, slopes, depth) and *Slab* (the same top with a thickness, sides, underside and ends). Shoulder is part of the top width |
+| skirt below the edge, formation depth, formation function | not built; they belong to terrain fitting (part B) |
+| transition | 0.1 m or longer; it keeps 1 mm from the next real change on both sides, so Reverse never drops it. If an edit shrinks one below 0.1 m, it is drawn as a real change |
+| joints between different geometry assets | as before; Check Route reports them as `Track.ConnectionAssets` |
 
 ## 1. Rules
 

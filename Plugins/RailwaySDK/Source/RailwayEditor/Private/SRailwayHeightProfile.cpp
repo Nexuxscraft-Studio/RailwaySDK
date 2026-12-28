@@ -1,8 +1,11 @@
 #include "SRailwayHeightProfile.h"
+#include "Algo/MinElement.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "RailwayEditorSubsystem.h"
 #include "RailwayTrackPanels.h"
 #include "RailwayTrackProperties.h"
+#include "RailwayTrackRange.h"
 #include "RailwayTrackSettings.h"
 #include "RailwayTrackText.h"
 #include "RailwayWidgets.h"
@@ -29,7 +32,7 @@ namespace
 namespace ProfileInk // used only inside functions: these names are common in a unity build
 {
 const FLinearColor Paper(.012f, .014f, .018f), Grid(1, 1, 1, .07f), Ink(.75f, .78f, .82f), Faint(.45f, .48f, .52f), RailLine(.95f, .95f, 1), ChangedLine(.2f, 1, .3f), WrongLine(1, .25f, .2f),
-	GroundLine(.55f, .8f, .35f), SideLine(.35f, .5f, .28f), Fill(.95f, .65f, .25f, .55f), Cut(.35f, .65f, 1, .55f), Chosen(.1f, .6f, 1), Mark(.3f, .8f, 1), Cursor(1, .75f, .1f);
+	GroundLine(.55f, .8f, .35f), SideLine(.35f, .5f, .28f), Fill(.95f, .65f, .25f, .55f), Cut(.35f, .65f, 1, .55f), Chosen(.1f, .6f, 1), Mark(.3f, .8f, 1), Cursor(1, .75f, .1f), RangeFill(0, .9f, 1, .25f), RangeEdge(0, .9f, 1);
 }
 
 /** Next larger one of 1, 2, 5, 10, ... */
@@ -76,6 +79,39 @@ void SRailwayHeightProfile::Construct(const FArguments&, const TSharedRef<FRailw
 {
 	Profile = InProfile;
 	SetClipping(EWidgetClipping::ClipToBounds);
+	SetToolTipText(TAttribute<FText>::CreateSPLambda(this, [this]
+	{
+		return bOverStations && !Ranging ? LOCTEXT("ProfileRangeTip", "Drag here to set the range for Track Construction. It catches on the borders of segments and constructions. White marks: the construction changes. (Esc while dragging: keep the old range)") : FText();
+	}));
+}
+
+bool SRailwayHeightProfile::IsInStations(const FVector2D& At) const
+{
+	const auto Band = Profile->StationBand();
+	return Profile->Alignment() && At.X >= Profile->Left() && At.X <= Profile->Right() && At.Y >= Band.Top && At.Y < Band.Bottom && !Profile->Pick(At);
+}
+
+double SRailwayHeightProfile::RangeStation(double PixelX) const
+{
+	const double S = Profile->StationAt(PixelX), Near = 6 / Profile->PixelsPerMeter(), Steps = Profile->PixelsPerMeter() > 2 ? 10 : 1;
+	TArray<double> Borders{0, Profile->Length()};
+	for (const double B : Profile->Borders()) Borders.Add(B);
+	const auto* View = URailwayTrackEditing::Get()->Find(Profile->Track());
+	if (const auto* Stored = View ? View->Stored() : nullptr)
+		for (const auto& Change : Stored->VisualChanges) Borders.Add(FRailwayTrackDraft::Get().ToShown(Profile->Track(), Change.StationMeters));
+	const double Closest = *Algo::MinElementBy(Borders, [S](double B) { return FMath::Abs(B - S); });
+	return FMath::Abs(Closest - S) <= Near ? Closest : FMath::Clamp(RoundLikeTyped(S, Steps), 0., Profile->Length());
+}
+
+void SRailwayHeightProfile::SetRange()
+{
+	const FName Track = Profile->Track();
+	auto& Range = FRailwayTrackRange::Get();
+	const auto& Draft = FRailwayTrackDraft::Get();
+	// A range belongs to the one selected track, and the profile may show another one of several.
+	if (Range.SelectedTrack() != Track) URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Track.ToString()}});
+	FText Error;
+	if (!Range.Set(Track, Draft.ToSaved(Track, Ranging->X), Draft.ToSaved(Track, Ranging->Y), Error)) RailwayTrackSelection::Tell(Error);
 }
 
 void SRailwayHeightProfile::Tick(const FGeometry& G, const double, const float)
@@ -291,6 +327,20 @@ int32 SRailwayHeightProfile::OnPaint(const FPaintArgs&, const FGeometry& G, cons
 			}
 		(void)CantPerPixel;
 
+		// Range and changes of the construction, in the row of stations
+		if (const auto* View = URailwayTrackEditing::Get()->Find(P.Track()); const auto* Stored = View ? View->Stored() : nullptr)
+			for (const auto& Change : Stored->VisualChanges)
+				if (const double X = P.X(Draft.ToShown(P.Track(), Change.StationMeters)); X >= Left && X <= Right) Pen.Box(X - 1, Stations.Top, 3, Stations.Bottom - Stations.Top, RailLine, 3);
+		TOptional<FVector2D> Marked = Ranging;
+		if (const auto Range = FRailwayTrackRange::Get().Now(); !Marked && Range && Range->Track == P.Track()) Marked.Emplace(Draft.ToShown(P.Track(), Range->From), Draft.ToShown(P.Track(), Range->To));
+		if (Marked)
+		{
+			const double A = P.X(FMath::Min(Marked->X, Marked->Y)), B = P.X(FMath::Max(Marked->X, Marked->Y)), VisibleA = FMath::Clamp(A, Left, Right), VisibleB = FMath::Clamp(B, Left, Right);
+			if (VisibleB > VisibleA) Pen.Box(VisibleA, Stations.Top, VisibleB - VisibleA, Stations.Bottom - Stations.Top, RangeFill, 2);
+			for (const double X : {A, B}) if (X >= Left && X <= Right) Pen.Line(X, 0, X, Stations.Bottom, RangeEdge, 1.5f, 7);
+			Pen.Between(FText::Format(LOCTEXT("RangeShown", "range {0} to {1} m"), Number(FMath::Min(Marked->X, Marked->Y), 2), Number(FMath::Max(Marked->X, Marked->Y), 2)).ToString(), VisibleA, VisibleB, Stations.Top - 16, RangeEdge, 7);
+		}
+
 		// Places shared with the viewport
 		const auto Place = [&](const TOptional<FRailwayTrackPlace>& At, const FLinearColor& C)
 		{
@@ -315,6 +365,8 @@ FReply SRailwayHeightProfile::OnMouseButtonDown(const FGeometry& G, const FPoint
 		// First, because a number field that loses the focus writes its value to the points that are selected now.
 		FSlateApplication::Get().SetUserFocus(Event.GetUserIndex(), Mine, EFocusCause::Mouse);
 		Pressed = Profile->Pick(At);
+		Ranging.Reset();
+		if (IsInStations(At)) Ranging.Emplace(RangeStation(At.X), RangeStation(At.X));
 		// With a modifier the click is only counted on release, and dragging does nothing.
 		if (Pressed && (Event.IsControlDown() || Event.IsShiftDown()))
 		{
@@ -343,6 +395,13 @@ FReply SRailwayHeightProfile::OnMouseMove(const FGeometry& G, const FPointerEven
 	}
 	const double S = Profile->StationAt(At.X);
 	Draft.SetHover(Profile->Alignment() && At.X >= Profile->Left() && S >= 0 && S <= Profile->Length() ? FRailwayTrackPlace{Profile->Track(), S} : TOptional<FRailwayTrackPlace>());
+	bOverStations = IsInStations(At);
+	if (HasMouseCapture() && Ranging)
+	{
+		bMoved |= FVector2D::Distance(From, At) > 3;
+		if (bMoved) Ranging->Y = RangeStation(FMath::Clamp(At.X, Profile->Left(), Profile->Right()));
+		return FReply::Handled();
+	}
 	if (!HasMouseCapture() || !Pressed) return FReply::Handled();
 	if (!bMoved && FVector2D::Distance(From, At) <= 3) return FReply::Handled();
 	if (!bMoved && !Profile->BeginDrag(*Pressed, From)) return FReply::Handled();
@@ -361,7 +420,8 @@ FReply SRailwayHeightProfile::OnMouseButtonUp(const FGeometry& G, const FPointer
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 	if (Event.GetEffectingButton() != EKeys::LeftMouseButton || !HasMouseCapture()) return FReply::Handled();
-	if (bMoved) Profile->EndDrag(true);
+	if (bMoved && Ranging) SetRange();
+	else if (bMoved) Profile->EndDrag(true);
 	else
 	{
 		Profile->Click(Pressed, false, false);
@@ -369,6 +429,7 @@ FReply SRailwayHeightProfile::OnMouseButtonUp(const FGeometry& G, const FPointer
 		if (Profile->Alignment() && S >= 0 && S <= Profile->Length()) FRailwayTrackDraft::Get().SetMarked(FRailwayTrackPlace{Profile->Track(), Profile->SelectedStation().Get(S)});
 	}
 	Pressed.Reset();
+	Ranging.Reset();
 	bMoved = false;
 	return FReply::Handled().ReleaseMouseCapture();
 }
@@ -400,10 +461,11 @@ FReply SRailwayHeightProfile::OnKeyDown(const FGeometry&, const FKeyEvent& Event
 	const FKey Key = Event.GetKey();
 	if (Key == EKeys::Escape)
 	{
-		if (Profile->IsDragging())
+		if (Profile->IsDragging() || (Ranging && bMoved))
 		{
 			Profile->EndDrag(false);
 			Pressed.Reset();
+			Ranging.Reset();
 			bMoved = false;
 			return FReply::Handled().ReleaseMouseCapture();
 		}
@@ -432,6 +494,7 @@ FReply SRailwayHeightProfile::OnKeyDown(const FGeometry&, const FKeyEvent& Event
 void SRailwayHeightProfile::OnMouseLeave(const FPointerEvent& Event)
 {
 	SLeafWidget::OnMouseLeave(Event);
+	bOverStations = false;
 	if (!HasMouseCapture()) FRailwayTrackDraft::Get().SetHover({});
 }
 
@@ -440,12 +503,14 @@ void SRailwayHeightProfile::OnMouseCaptureLost(const FCaptureLostEvent& Event)
 	SLeafWidget::OnMouseCaptureLost(Event);
 	Profile->EndDrag(false);
 	Pressed.Reset();
+	Ranging.Reset();
 	bMoved = bPanning = false;
 }
 
 FCursorReply SRailwayHeightProfile::OnCursorQuery(const FGeometry& G, const FPointerEvent& Event) const
 {
 	if (bPanning) return FCursorReply::Cursor(EMouseCursor::GrabHandClosed);
+	if ((Ranging && bMoved) || (!Profile->IsDragging() && IsInStations(FVector2D(G.AbsoluteToLocal(Event.GetScreenSpacePosition()))))) return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
 	return FCursorReply::Cursor(Profile->IsDragging() || Profile->Pick(FVector2D(G.AbsoluteToLocal(Event.GetScreenSpacePosition()))) ? EMouseCursor::CardinalCross : EMouseCursor::Crosshairs);
 }
 
@@ -477,7 +542,7 @@ FText Reading(const FRailwayHeightProfile& P)
 {
 	const auto& Draft = FRailwayTrackDraft::Get();
 	const auto& Place = Draft.Hover() && Draft.Hover()->Track == P.Track() ? Draft.Hover() : Draft.Marked();
-	if (!P.Alignment() || !Place || Place->Track != P.Track()) return LOCTEXT("ProfileHelp", "Click: select   Drag: move   Double-click: new point   Wheel: zoom   Right mouse: pan   F: whole track");
+	if (!P.Alignment() || !Place || Place->Track != P.Track()) return LOCTEXT("ProfileHelp", "Click: select   Drag: move   Double-click: new point   Drag in the row of stations: range   Wheel: zoom   Right mouse: pan   F: whole track");
 	const double S = FMath::Clamp(Place->Station, 0., P.Length());
 	const auto F = P.Alignment()->EvaluateTrackFrame(FStation(S)).Value;
 	const auto Vertical = std::find_if(P.Infos().begin(), P.Infos().end(), [S](const auto& I) { return I.Radius > 0 && S >= I.Begin && S <= I.End; });

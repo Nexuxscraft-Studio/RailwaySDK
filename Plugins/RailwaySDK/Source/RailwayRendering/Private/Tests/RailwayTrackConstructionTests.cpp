@@ -239,6 +239,104 @@ bool FRailwayConstructionFallbackTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionExtremeTest, "Railway.Rendering.Constructions.ExtremeGeometry", TestFlags)
+bool FRailwayConstructionExtremeTest::RunTest(const FString&)
+{
+	// No limit for radius or gradient: a result, or a report that names the reason, but the track never disappears.
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	AddExpectedMessagePlain(TEXT("simple rails are shown"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	auto Narrow = Ballast(.9), Wide = Ballast(1.5), Solid = Slab();
+	for (const double Radius : {1., 5., 100.})
+		for (const double Gradient : {0., .05, .49})
+			for (const double Cant : {-.15, .15})
+			{
+				const FString Name = FString::Printf(TEXT("Radius %g m, gradient %g, cant %g m"), Radius, Gradient, Cant);
+				auto* Asset = NewObject<URailwayTrackGeometryDefinition>();
+				auto& Track = AddTrack(*Asset, TEXT("A"), 0, 10, Narrow.Visual);
+				const double Turn = FMath::Min(Radius * UE_DOUBLE_PI, 30.), Length = 20 + Turn;
+				auto& D = Track.Data;
+				for (int32 I = 0; I < 2; ++I)
+				{
+					auto& E = D.HorizontalElements.AddDefaulted_GetRef();
+					E.ElementId = FGuid::NewGuid();
+					E.LengthMeters = I ? 10 : Turn;
+					if (I) continue;
+					E.Type = ERailwayHorizontalElementType::Arc;
+					E.StartCurvaturePerMeter = E.EndCurvaturePerMeter = 1 / Radius;
+				}
+				D.ProfilePoints[1].StationMeters = Length;
+				D.ProfilePoints[1].ElevationMeters = Length * Gradient;
+				D.CantPoints[0].CantMeters = D.CantPoints[1].CantMeters = Cant;
+				D.CantPoints[1].StationMeters = Length;
+				AddChange(Track, 5, Wide.Visual, 3);
+				AddChange(Track, 10 + Turn / 2, Solid.Visual);
+				AddChange(Track, 15 + Turn, Narrow.Visual);
+				Asset->MarkChanged();
+				const auto Before = Asset->Tracks[0].Data;
+				auto* Actor = Show(*World, *Asset, TEXT("A"));
+				TestTrue(Name + TEXT(": shown"), Actor->Render->GetState() == ERailwayRenderState::Ready && Actor->Render->GetActiveChunkCount() > 0);
+				if (!Actor->GetProblem().IsEmpty()) AddInfo(Name + TEXT(": ") + Actor->GetProblem());
+				if (Radius == 100) TestTrue(Name + TEXT(": complete"), Actor->GetProblem().IsEmpty());
+				TestTrue(Name + TEXT(": geometry"), FRailwayAlignmentData::StaticStruct()->CompareScriptStruct(&Before, &Asset->Tracks[0].Data, 0));
+				Actor->Destroy();
+			}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionRestoredTest, "Railway.Rendering.Constructions.Restored", TestFlags)
+bool FRailwayConstructionRestoredTest::RunTest(const FString&)
+{
+	// The construction of the neighbour is missing at first. When it comes back, both sides of the joint must notice.
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	AddExpectedMessagePlain(TEXT("simple rails are shown"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	AddExpectedMessagePlain(TEXT("SYNTH_Later"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	auto Gravel = Ballast(1.5), Later = Ballast(1.5);
+	const FString Path = TEXT("/Temp/SYNTH_Later_") + FGuid::NewGuid().ToString();
+	auto* Asset = NewObject<URailwayTrackGeometryDefinition>();
+	AddTrack(*Asset, TEXT("A"), 0, 100, Gravel.Visual);
+	AddTrack(*Asset, TEXT("B"), 200, 100, nullptr).Visual = TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(Path + TEXT(".SYNTH_Later")));
+	Connect(*Asset, TEXT("A"), EEnd::End, TEXT("B"), EEnd::End);
+	auto *A = Show(*World, *Asset, TEXT("A")), *B = Show(*World, *Asset, TEXT("B"));
+	TestTrue(TEXT("Missing: closed on this side and reported on the other"), EndFace(*A, 100) > 1 && B->GetProblem().Contains(TEXT("SYNTH_Later")));
+	Later.Visual->Rename(TEXT("SYNTH_Later"), CreatePackage(*Path));
+	Asset->MarkChanged();
+	A->Update();
+	B->Update();
+	TestTrue(TEXT("Restored: ") + B->GetProblem(), B->GetProblem().IsEmpty());
+	TestTrue(TEXT("The joint of equal beds is open on both sides"), EndFace(*A, 100) == 0 && EndFace(*B, 100) == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionUndoDeleteTest, "Railway.Rendering.Constructions.UndoDelete", TestFlags)
+bool FRailwayConstructionUndoDeleteTest::RunTest(const FString&)
+{
+	// A deleted actor comes back as the same object. What it had drawn must not be taken for the present state.
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	auto Gravel = Ballast(1.5), Solid = Slab();
+	const TStrongObjectPtr<URailwayTrackGeometryDefinition> Asset(NewObject<URailwayTrackGeometryDefinition>());
+	auto& Track = AddTrack(*Asset, TEXT("A"), 0, 500, Gravel.Visual);
+	AddChange(Track, 250, Solid.Visual);
+	Asset->MarkChanged();
+	auto* Actor = Show(*World, *Asset, TEXT("A"));
+	Actor->SetFlags(RF_Transactional);
+	const auto Before = Sleepers(*Actor);
+	const int32 Count = Actor->Render->GetActiveChunkCount();
+	TestTrue(TEXT("Shown"), Before.Num() > 100 && Count > 1);
+	for (int32 Round = 0; Round < 2; ++Round)
+	{
+		GEditor->BeginTransaction(INVTEXT("Delete"));
+		World->EditorDestroyActor(Actor, true);
+		GEditor->EndTransaction();
+		TestTrue(TEXT("Deleted"), !IsValid(Actor));
+		if (!TestTrue(TEXT("Undo"), GEditor->UndoTransaction() && IsValid(Actor))) return false;
+		Refresh(*Actor);
+		TestTrue(TEXT("Shown again: ") + Actor->GetProblem(), Actor->GetProblem().IsEmpty() && Actor->Render->GetActiveChunkCount() == Count);
+		TestTrue(TEXT("The same sleepers, none twice"), Sleepers(*Actor) == Before);
+	}
+	GEditor->ResetTransaction(INVTEXT("Test"));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionNeighbourTest, "Railway.Rendering.Constructions.Neighbours", TestFlags)
 bool FRailwayConstructionNeighbourTest::RunTest(const FString&)
 {

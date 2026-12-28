@@ -149,6 +149,12 @@ Tests, results, screenshots and what was not run: [BUILD006_07_VALIDATION](BUILD
 
 Tests, results, screenshots and what was not run: [BUILD006_08_VALIDATION](BUILD006_08_VALIDATION.md). The owner's check in 16 steps: [quickstart](TRACK_GEOMETRY_EDITING_QUICKSTART.md).
 
+## 2g. Build 006.9 part A
+
+Tests, results, pictures and what was not run: [BUILD006_09_A_VALIDATION](BUILD006_09_A_VALIDATION.md). The owner's check: [quickstart](TRACK_VISUALS_QUICKSTART.md#handprüfung-für-die-abnahme).
+
+New messages of Check Route: `Track.ConstructionTransition` (a stored transition cannot be drawn), `Track.ConstructionGauge` (stated gauge does not match), `Track.ConnectionAssets` (note: connected tracks in different assets).
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |

@@ -306,6 +306,20 @@ void TestBallastBlend()
 		}
 	}
 	REQUIRE(Edge[0] && Edge[1]);
+	// A transition that ends exactly where a third construction ends does not touch that one.
+	const auto Third = BallastBed(1.1, .5, 1.5);
+	for (const auto &First : {Solid, Construction(&Third)})
+	{
+		const auto Touching = PlanOf(*Straight, {{0, 0, First}, {100, 0, P}, {120, 40, Q}});
+		const auto Alone = PlanOf(*Straight, {{0, 0, First}, {100, 0, P}, {120, 0, Q}});
+		REQUIRE(Touching.Blends.size() == 1 && Touching.Chunks.size() == Alone.Chunks.size() && Touching.MeshHashes[0] == Alone.MeshHashes[0]);
+		REQUIRE(BuildPlanned(*Straight, Touching, 0).Positions == BuildPlanned(*Straight, Alone, 0).Positions);
+		for (size_t I = 1; I < Touching.Chunks.size(); ++I) REQUIRE(BuildPlanned(*Straight, Touching, I).VertexCount() > 0);
+		// The same from the other side.
+		const auto Behind = PlanOf(*Straight, {{0, 0, P}, {100, 40, Q}, {120, 0, First}});
+		const auto Plain = PlanOf(*Straight, {{0, 0, P}, {100, 0, Q}, {120, 0, First}});
+		REQUIRE(Behind.Blends.size() == 1 && BuildPlanned(*Straight, Behind, Behind.Chunks.size() - 1).Positions == BuildPlanned(*Straight, Plain, Plain.Chunks.size() - 1).Positions);
+	}
 	// No room, too short or not two ballast beds: a real change.
 	REQUIRE(PlanOf(*Straight, {{0, 0, P}, {10, 40, Q}}).Blends.empty());
 	REQUIRE(PlanOf(*Straight, {{0, 0, P}, {100, .05, Q}}).Blends.empty());

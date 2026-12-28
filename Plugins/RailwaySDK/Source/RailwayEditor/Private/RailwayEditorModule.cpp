@@ -6,6 +6,7 @@
 #include "PropertyEditorModule.h"
 #include "RailwayDefinitions.h"
 #include "RailwayRouteDetails.h"
+#include "RailwayTrackDetails.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayTrackTools.h"
 #include "RailwayWorkspace.h"
@@ -20,7 +21,7 @@
 namespace
 {
 const FName BuiltInOwner = TEXT("RailwayEditor");
-const FName RouteClass = TEXT("RailwayRouteDefinition"); // a name, because classes may be gone at shutdown
+const FName TrackClass = TEXT("RailwayTrackProperties"), RouteClass = TEXT("RailwayRouteDefinition"); // a name, because classes may be gone at shutdown
 
 FSlateIcon Icon(FName Name) { return FSlateIcon(FAppStyle::GetAppStyleSetName(), Name); }
 
@@ -128,6 +129,7 @@ class FRailwayEditorModule final : public IModuleInterface
 		if (IsRunningCommandlet()) return;
 		RailwayWorkspace::RegisterTabs();
 		FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").RegisterCustomClassLayout(RouteClass, FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FRailwayRouteDetails>(); }));
+		FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").RegisterCustomClassLayout(TrackClass, FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FRailwayTrackDetails>(); }));
 		LayoutHandle = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").OnRegisterLayoutExtensions().AddStatic(&RailwayWorkspace::ExtendLayout);
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([this]
 		{
@@ -155,7 +157,8 @@ class FRailwayEditorModule final : public IModuleInterface
 	{
 		IRailwayEditorExtensions::Get().UnregisterOwner(BuiltInOwner);
 		if (!LayoutHandle.IsValid()) return;
-		if (auto* Properties = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor")) Properties->UnregisterCustomClassLayout(RouteClass);
+		if (auto* Properties = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+			for (const FName Class : {RouteClass, TrackClass}) Properties->UnregisterCustomClassLayout(Class);
 		if (auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor")) LevelEditor->OnRegisterLayoutExtensions().Remove(LayoutHandle);
 		SRailwayRouteWizard::CloseNow();
 		SRailwayGeodataWindow::CloseNow();

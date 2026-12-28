@@ -2,7 +2,7 @@
 
 Stand 2026-12-28, Branch `feature/build006-09-track-visuals-terrain-integration`, Basis `8921f6f`.
 
-**Architektur freigegeben am 2026-12-28 (E1–E5, E5 mit Bedingungen).** Teil A (Track Visuals) wird umgesetzt. Teil B (Gelände) beginnt erst nach einer weiteren Freigabe. Die übrigen Dokumente beschreiben den Stand der Planung; was wirklich gebaut und geprüft ist, steht im Validierungsbericht von Teil A.
+**Architektur freigegeben am 2026-12-28 (E1–E5, E5 mit Bedingungen).** Teil A (Track Visuals) ist umgesetzt: [Kurzanleitung](../TRACK_VISUALS_QUICKSTART.md), [Prüfbericht](../BUILD006_09_A_VALIDATION.md), [gespeicherte Daten und ältere SDK-Stände](SCHEMA_AND_DOWNGRADE.md). Teil B (Gelände) beginnt erst nach einer weiteren Freigabe. Die übrigen Dokumente beschreiben den Stand der Planung.
 
 | Kennzeichnung | Bedeutung |
 |---|---|

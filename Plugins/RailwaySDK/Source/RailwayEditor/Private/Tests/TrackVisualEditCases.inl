@@ -78,8 +78,8 @@ inline void LooksCarried(const FCheck& C)
 	C.Near("Transition in a deleted part is not named", double(Carried(Three, 100, {{60, 100, 0, 40}}, 40).Lost.size()), 0, 0);
 
 	// Damaged lists come out in order.
-	const double Bad = std::numeric_limits<double>::quiet_NaN();
-	Expect(C, "Damaged list", Carried({{0, 1}, {70, 3, Bad}, {40, 2, -5}, {Bad, 4}, {300, 5}}, 100, Same, 100).Looks, {{0, 1}, {40, 2}, {70, 3}});
+	const double NotANumber = std::numeric_limits<double>::quiet_NaN();
+	Expect(C, "Damaged list", Carried({{0, 1}, {70, 3, NotANumber}, {40, 2, -5}, {NotANumber, 4}, {300, 5}}, 100, Same, 100).Looks, {{0, 1}, {40, 2}, {70, 3}});
 	Expect(C, "Equal and nearly equal places", Carried({{0, 1}, {.0005, 2}, {30, 2}, {50, 3}, {50.0004, 4}, {99.9995, 1}}, 100, Same, 100).Looks, {{0, 2}, {50, 4}});
 	Expect(C, "Transitions that overlap", Carried({{0, 1}, {40, 2, 20}, {55, 3, 20}}, 100, Same, 100).Looks, {{0, 1}, {40, 2, 20}, {55, 3}});
 }
@@ -111,6 +111,17 @@ inline void LooksPainted(const FCheck& C)
 	C.Near("Room up to the end", LargestBlend(FLookList{{0, 1}, {95, 2}}, 1, 100), 10, 1e-12);
 	C.Near("Room up to a change", LargestBlend(FLookList{{0, 1}, {40, 2}, {50, 3}}, 1, 100), 19.998, 1e-12);
 	C.Near("Room up to a transition", LargestBlend(FLookList{{0, 1}, {40, 2, 10}, {50, 3}}, 2, 100), 10, 1e-12);
+	C.Near("Room behind a change", LargestBlend(FLookList{{0, 1}, {40, 2}, {50, 3}}, 2, 100), 19.998, 1e-12);
+	{
+		const FLookList Full{{0, 1}, {40, 2}, {50, 3, LargestBlend(FLookList{{0, 1}, {40, 2}, {50, 3}}, 2, 100)}};
+		const FStationPiece Turn[]{{0, 100, 100, 0}};
+		const FLookSource Once[]{{Full, 100, Turn}};
+		const auto There = CarryLooks(Once, 100);
+		const FLookSource Twice[]{{There.Looks, 100, Turn}};
+		const auto Back = CarryLooks(Twice, 100);
+		Expect(C, "The largest transition survives turning twice", Back.Looks, Full);
+		C.Near("Nothing lost", double(There.Lost.size() + Back.Lost.size()), 0, 0);
+	}
 	C.Near("No room", LargestBlend(FLookList{{0, 1}, {40, 2, 20}, {50, 3}}, 2, 100), 0, 0);
 	C.Near("No change", LargestBlend(FLookList{{0, 1}}, 0, 100), 0, 0);
 }

@@ -5,7 +5,6 @@
 
 class FPrimitiveDrawInterface;
 class FRailwayTrackLaying;
-class URailwayTrackVisualDefinition;
 enum class ERailwaySelectUnit : uint8;
 
 UENUM()
@@ -54,11 +53,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Selection")
 	FText Track;
 
-	/** Applies to the whole track, also if only a segment is selected. */
-	UPROPERTY(EditAnywhere, Category = "Construction", meta = (DisplayName = "Track Construction (whole track)"))
-	TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
-
-	UPROPERTY(VisibleAnywhere, Category = "Construction", meta = (DisplayName = "Gauge (mm)"))
+	/** Belongs to the geometry of the track. A construction never changes it. FRailwayTrackDetails adds the other rows of this category. */
+	UPROPERTY(VisibleAnywhere, Category = "Construction", meta = (DisplayName = "Gauge of Track (mm)"))
 	double GaugeMillimeters = 0;
 
 	/** Which end stays is chosen above. The length of a whole track or section follows from its segments. */

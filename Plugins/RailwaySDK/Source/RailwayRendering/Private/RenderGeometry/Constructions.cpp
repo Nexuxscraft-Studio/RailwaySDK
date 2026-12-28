@@ -8,8 +8,6 @@ namespace Railway::Rendering
 {
 namespace
 {
-constexpr double K_MinBlend = .1; // m; shorter is a step for the eye and would only give extreme slopes
-
 // Stations of all borders, both ends of the track included.
 bool FindBorders(const Track::FTrackAlignment &A, std::span<const FVisualSpan> In, std::vector<FConstructionRange> &Out)
 {
@@ -115,7 +113,7 @@ ERenderStatus PlanConstructions(const Track::FTrackAlignment &A, std::span<const
 		if (CloseBed[I] && 2 * Half >= K_MinBlend && S - Half >= Used - 1e-3 && S + Half <= Limit + 1e-3 && CanBlend(*Ranges[I - 1].Visual, *Ranges[I].Visual))
 		{
 			const double Length = 2 * std::min({Half, S - Used, Limit - S});
-			Out.Blends.push_back({S, Length, &*Ranges[I - 1].Visual->Trackbed, &*Ranges[I].Visual->Trackbed});
+			Out.Blends.push_back({S, Length, &*Ranges[I - 1].Visual->Trackbed, &*Ranges[I].Visual->Trackbed, I});
 			CloseBed[I] = false;
 			Used = S + Length / 2;
 		}

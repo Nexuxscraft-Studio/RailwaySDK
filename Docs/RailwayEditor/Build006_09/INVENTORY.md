@@ -1,6 +1,6 @@
 # Build 006.9 — inventory and gaps
 
-Read from the code of `master` at `8921f6f` on 2026-12-28. No editor, build or test was run for this document.
+Read from the code of `master` at `8921f6f` on 2026-12-28. No editor, build or test was run for this document. **It describes the state before part A**; what changed since is in the [validation](../BUILD006_09_A_VALIDATION.md).
 
 **Exists** = found in the code. **Partly** = usable with the stated limit. **Missing** = not in the code. **Documented** = taken from an earlier validation document, not repeated.
 

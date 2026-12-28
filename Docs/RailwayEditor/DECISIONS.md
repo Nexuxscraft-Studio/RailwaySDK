@@ -111,3 +111,15 @@ Within the brief; the owner can change them.
 | Heights from Terrain | limits are always entered by the user, no preset; gaps are never bridged | [mathematics §11](TRACK_EDITING_MATHEMATICS.md) |
 | parallel offset after Reverse | stays, counted in the direction in which the group was laid | asset header |
 | data of later builds | open questions, nothing built | [requirements](FUTURE_TRACK_REFERENCES.md) |
+
+## 7. Decisions made while building 006.9 part A
+
+Within the approval of 2026-12-28 (E1 to E3, E6 to E8); the owner can change them.
+
+| Topic | Decision | Document |
+|---|---|---|
+| custom version of the geometry asset | a new one beside the old one, so that 006.8 still opens the file | [schema](Build006_09/SCHEMA_AND_DOWNGRADE.md) |
+| Join of different constructions | allowed, the change stays at the joint | [track visuals](Build006_09/TRACK_VISUALS.md) |
+| construction that does not fit in one part | simple rails in this part with a message; the rest of the track stays | [validation](BUILD006_09_A_VALIDATION.md) |
+| own copies | saved at once in the folder of the route; Undo takes back the use, not the file | [quickstart](TRACK_VISUALS_QUICKSTART.md) |
+| tolerance of a stated gauge | value of the definition, 20 mm at first | asset tooltip |

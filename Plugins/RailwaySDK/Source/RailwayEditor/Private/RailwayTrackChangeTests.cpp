@@ -391,29 +391,14 @@ bool FRailwayChangeReviewTest::RunTest(const FString&)
 	TestTrue(TEXT("The panel names the changed track"), RailwayTrackCommands::DescribeDraft().ToString().Contains(Editing().Find(Id)->Stored()->DisplayName.ToString()));
 	Draft().Cancel();
 
-	// Mixed constructions of several tracks, one value for all. The panel follows every change of the tracks, also in the middle of this one.
+	// Mixed constructions of several tracks, one value for all.
 	{
 		const TSoftObjectPtr<URailwayTrackVisualDefinition> Was = Editing().Find(Id)->Stored()->Visual, Ballast(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast_Wood.DA_SYNTH_TrackVisual_1000_Ballast_Wood")));
-		TArray<TStrongObjectPtr<URailwayTrackProperties>> Shown;
-		TArray<const UObject*> Objects;
-		for (const FName Track : {Id, Other})
-		{
-			Shown.Emplace(NewObject<URailwayTrackProperties>());
-			Shown.Last()->Read(Whole(Track));
-			Objects.Add(Shown.Last().Get());
-		}
-		const auto Again = Draft().OnChanged.AddLambda([&Shown] { if (!URailwayTrackProperties::IsInUse()) for (const auto& One : Shown) One->Read(FRailwaySelectionItem(One->Item)); });
-		auto* Property = URailwayTrackProperties::StaticClass()->FindPropertyByName(TEXT("Visual"));
 		const auto Set = [&](const TArray<int32>& Which, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Value)
 		{
-			TArray<const UObject*> Edited;
-			for (const int32 I : Which) Edited.Add(Objects[I]);
-			for (const int32 I : Which) { Shown[I]->PreEditChange(Property); Shown[I]->Visual = Value; }
-			for (const int32 I : Which)
-			{
-				FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet, Edited);
-				Shown[I]->PostEditChangeProperty(Event);
-			}
+			TArray<FRailwaySelectionItem> Items;
+			for (const int32 I : Which) Items.Add(Whole(I ? Other : Id));
+			ChooseConstruction(Items, Value);
 			Editing().Tracks();
 		};
 		const auto Of = [](FName Track) { return Editing().Find(Track)->Stored()->Visual; };
@@ -433,7 +418,6 @@ bool FRailwayChangeReviewTest::RunTest(const FString&)
 		}
 		else AddInfo(TEXT("NOT RUN: construction asset not found or already used"));
 		TestTrue(TEXT("Constructions as before"), Of(Id) == Was);
-		Draft().OnChanged.Remove(Again);
 	}
 
 	// Buttons act on the mark only if its track is selected.
