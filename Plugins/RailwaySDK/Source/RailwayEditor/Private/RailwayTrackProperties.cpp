@@ -291,7 +291,6 @@ bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
 	Item = InItem;
 	Id = InItem.Id;
 	Track = Stored->DisplayName;
-	Visual = Stored->Visual;
 	// A change that is not applied yet is shown as well.
 	const auto* Changed = FRailwayTrackDraft::Get().Find(View->Id);
 	const FRailwayAlignmentData& Data = Changed ? Changed->Data : Stored->Data;
@@ -452,17 +451,6 @@ void URailwayTrackProperties::PostEditChangeProperty(FPropertyChangedEvent& Even
 		return All;
 	};
 	if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Name)) Editing.SetName(Item, Name, Error);
-	else if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual))
-	{
-		const auto All = Edited(Event);
-		if (All.Last() != this) return;
-		TArray<FName> Ids;
-		for (const auto* Other : All)
-			if (const auto* Of = Editing.FindOwner(Other->Item, First, Last); Of && Of->Stored()->Visual != Visual) Ids.AddUnique(Of->Id);
-		if (!Ids.IsEmpty() && !Editing.SetVisual(Ids, Visual, Error)) RailwayTrackSelection::Tell(Error);
-		for (auto* Other : All) Other->Read(FRailwaySelectionItem(Other->Item));
-		return;
-	}
 	else if (FName Of; ChangeFor(Member, Of))
 	{
 		const auto All = Edited(Event);

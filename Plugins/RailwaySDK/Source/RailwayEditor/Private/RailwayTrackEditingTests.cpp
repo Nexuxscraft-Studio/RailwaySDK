@@ -972,20 +972,9 @@ bool FRailwayTracksReviewTest::RunTest(const FString&)
 		Asset->Tracks[1].Data.CantReferenceWidthMeters = 2.065;
 		Asset->MarkChanged();
 		const FString Before = Dump();
-		TArray<TStrongObjectPtr<URailwayTrackProperties>> Both;
-		TArray<const UObject*> Objects;
-		for (int32 I = 0; I < 2; ++I)
-		{
-			Both.Emplace(NewObject<URailwayTrackProperties>());
-			Both[I]->Read({RailwaySelection::Track, Asset->Tracks[I].Data.SegmentId.ToString()});
-			Both[I]->Visual = FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast"));
-			Objects.Add(Both[I].Get());
-		}
-		for (int32 I = 0; I < 2; ++I)
-		{
-			FPropertyChangedEvent Event(URailwayTrackProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual)), EPropertyChangeType::ValueSet, Objects);
-			Both[I]->PostEditChangeProperty(Event);
-		}
+		TArray<FRailwaySelectionItem> Items;
+		for (int32 I = 0; I < 2; ++I) Items.Add({RailwaySelection::Track, Asset->Tracks[I].Data.SegmentId.ToString()});
+		const auto Both = ChooseConstruction(Items, TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast"))));
 		TestEqual(TEXT("None of them was changed"), Dump(), Before);
 		TestTrue(TEXT("The refused value is gone"), Both[0]->Visual.IsNull() && Both[1]->Visual.IsNull());
 		Asset->Tracks = Saved;
