@@ -49,7 +49,9 @@ void CheckProductionMesh(const FTrackAlignment& A, bool Parallel)
 			const auto Right=Normalize(Cross({0,0,1},F.Basis.T));
 			const auto Up=Cross(F.Basis.T,Right);
 			REQUIRE(Length(Level.R-Right)<1e-15 && Length(Level.U-Up)<1e-15);
-			const size_t Start=S==Chunk.S0?0:M.VertexCount()-BedRing.size();
+			// The end faces of the free ends follow behind the surface, four points for each strip.
+			const size_t Faces=(size_t(Chunk.bFirst)+size_t(Chunk.bLast))*4*WithBed.Trackbed->Strips.size();
+			const size_t Start=S==Chunk.S0?0:M.VertexCount()-Faces-BedRing.size();
 			for (size_t J=0;J<BedRing.size();++J)
 			{
 				const auto& Q=BedRing[J];
@@ -308,7 +310,8 @@ void TestProductionRails()
 				const bool Flat=Q.Anchor==EAnchor::Level;
 				const auto& Basis=Flat ? Level : Frame.Basis;
 				const auto Local=((Flat ? Frame.ReferencePoint : Frame.Origin)-Mesh.Origin)+Basis.R*Q.W+Basis.U*Q.Z;
-				const size_t K=3*(Mesh.VertexCount()-Ring.size()+J);
+				const size_t Faces=(size_t(Range.bFirst)+size_t(Range.bLast))*4*LongVisual.Trackbed->Strips.size();
+				const size_t K=3*(Mesh.VertexCount()-Faces-Ring.size()+J);
 				const FTrackVec3 Actual{Mesh.Positions[K],Mesh.Positions[K+1],Mesh.Positions[K+2]};
 				const auto Error=Actual-Local;
 				REQUIRE(std::max({std::abs(Error.X),std::abs(Error.Y),std::abs(Error.Z)})<=1.5e-5);

@@ -379,8 +379,8 @@ ERenderStatus DeformRailMeshChunk(const FTrackAlignment &A, const FCompiledTrack
 						const auto &P = Polygon[J], &Q = Polygon[(J + 1) % Polygon.size()];
 						if (P.P.X != Q.P.X)
 							continue;
-						const int Cap = P.P.X == Lower && Lo - Chunk.D0.Value <= 1e-7 * Plan.Lambda && Chunk.bFirst ? 0 :
-										P.P.X == Upper && Chunk.D1.Value - Hi <= 1e-7 * Plan.Lambda && Chunk.bLast ? 1 : -1;
+						const int Cap = P.P.X == Lower && Lo - Chunk.D0.Value <= 1e-7 * Plan.Lambda && Chunk.Start.bCloseRails ? 0 :
+										P.P.X == Upper && Chunk.D1.Value - Hi <= 1e-7 * Plan.Lambda && Chunk.End.bCloseRails ? 1 : -1;
 						if (Cap >= 0)
 						{
 							Point A0{P.P.Y, P.P.Z}, A1{Q.P.Y, Q.P.Z};
