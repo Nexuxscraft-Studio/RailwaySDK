@@ -307,6 +307,36 @@ bool FRailwayConstructionRestoredTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionUndoDeleteTest, "Railway.Rendering.Constructions.UndoDelete", TestFlags)
+bool FRailwayConstructionUndoDeleteTest::RunTest(const FString&)
+{
+	// A deleted actor comes back as the same object. What it had drawn must not be taken for the present state.
+	auto* World = FAutomationEditorCommonUtils::CreateNewMap();
+	auto Gravel = Ballast(1.5), Solid = Slab();
+	const TStrongObjectPtr<URailwayTrackGeometryDefinition> Asset(NewObject<URailwayTrackGeometryDefinition>());
+	auto& Track = AddTrack(*Asset, TEXT("A"), 0, 500, Gravel.Visual);
+	AddChange(Track, 250, Solid.Visual);
+	Asset->MarkChanged();
+	auto* Actor = Show(*World, *Asset, TEXT("A"));
+	Actor->SetFlags(RF_Transactional);
+	const auto Before = Sleepers(*Actor);
+	const int32 Count = Actor->Render->GetActiveChunkCount();
+	TestTrue(TEXT("Shown"), Before.Num() > 100 && Count > 1);
+	for (int32 Round = 0; Round < 2; ++Round)
+	{
+		GEditor->BeginTransaction(INVTEXT("Delete"));
+		World->EditorDestroyActor(Actor, true);
+		GEditor->EndTransaction();
+		TestTrue(TEXT("Deleted"), !IsValid(Actor));
+		if (!TestTrue(TEXT("Undo"), GEditor->UndoTransaction() && IsValid(Actor))) return false;
+		Refresh(*Actor);
+		TestTrue(TEXT("Shown again: ") + Actor->GetProblem(), Actor->GetProblem().IsEmpty() && Actor->Render->GetActiveChunkCount() == Count);
+		TestTrue(TEXT("The same sleepers, none twice"), Sleepers(*Actor) == Before);
+	}
+	GEditor->ResetTransaction(INVTEXT("Test"));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayConstructionNeighbourTest, "Railway.Rendering.Constructions.Neighbours", TestFlags)
 bool FRailwayConstructionNeighbourTest::RunTest(const FString&)
 {

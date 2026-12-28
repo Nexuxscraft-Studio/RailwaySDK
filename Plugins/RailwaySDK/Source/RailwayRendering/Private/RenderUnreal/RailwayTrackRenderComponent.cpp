@@ -269,7 +269,11 @@ void URailwayTrackRenderComponent::RequestRebuild(TArray<FRailwayTrackConstructi
 {
 	check(IsInGameThread());
 	if (IsRunningCommandlet() || IsTemplate() || (Stream && Stream->Rebuilding)) return;
-	if (!Stream) Stream = std::make_shared<FRailwayStreamState>();
+	if (!Stream)
+	{
+		Reconcile(true); // undo can bring back a deleted component that still lists its old parts
+		Stream = std::make_shared<FRailwayStreamState>();
+	}
 	GivenAssets.Reset();
 	for (auto& Part : Constructions) GivenAssets.Add(MoveTemp(Part.Assets)); // where the garbage collector sees them
 	Stream->Constructions = MoveTemp(Constructions);

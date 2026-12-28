@@ -552,6 +552,16 @@ bool FRailwayTracksConstructionPanelTest::RunTest(const FString&)
 	Paint();
 	const RailwayWizardTest::FUser User{*this, [Panel]() -> TSharedPtr<SWidget> { return Panel; }};
 	TestTrue(TEXT("Range for one track"), RailwayWizardTest::Find(Panel, TEXT("Range.Selected"))->IsEnabled());
+	// By keyboard: this window is painted by hand, so with a renderer the mouse does not find its parts. Change.Tour uses the mouse.
+	const auto Press = [&](const TCHAR* Tag)
+	{
+		const auto Button = User.Get(Tag);
+		if (!Button || !TestTrue(FString(TEXT("Enabled: ")) + Tag, Button->IsEnabled())) return;
+		const FKeyEvent Space(EKeys::SpaceBar, FModifierKeysState(), 0, false, 0, 0);
+		FSlateApplication::Get().SetKeyboardFocus(Button, EFocusCause::Navigation);
+		FSlateApplication::Get().ProcessKeyDownEvent(Space);
+		FSlateApplication::Get().ProcessKeyUpEvent(Space);
+	};
 	const auto Type = [&](const TCHAR* Tag, const TCHAR* Text)
 	{
 		User.Type(Tag, Text);
@@ -564,7 +574,7 @@ bool FRailwayTracksConstructionPanelTest::RunTest(const FString&)
 	Type(TEXT("Range.To"), TEXT("60"));
 	TestTrue(TEXT("Typed range"), Range().Now() == FRailwayTrackPart{A, 30, 60});
 	const int32 Steps = UndoSteps();
-	User.Click(TEXT("Construction.Copy"));
+	Press(TEXT("Construction.Copy"));
 	Paint();
 	TestTrue(TEXT("Own copy by the button, one step"), UndoSteps() == Steps + 1 && Target().Visuals.Num() == 1 && Target().Only() != Steel() && RailwayTrackConstruction::WhyNotEditable(Target().Only()).IsEmpty());
 	Range().Set(A, 25, 30, Error);
@@ -615,7 +625,7 @@ bool FRailwayTracksConstructionPanelTest::RunTest(const FString&)
 		else GConfig->RemoveKey(Section, Key, GEditorPerProjectIni);
 		Paint();
 	}
-	User.Click(TEXT("Range.Whole"));
+	Press(TEXT("Range.Whole"));
 	TestFalse(TEXT("Whole Track"), Range().Now().IsSet());
 
 	// A low panel with a preview: everything can be reached by scrolling, and the range does not push Apply and Cancel down.
