@@ -110,6 +110,11 @@ bool FRailwayConstructionSchemaTest::RunTest(const FString&)
 	const auto* Visual = LoadObject<URailwayTrackVisualDefinition>(nullptr, TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1435_Slab.DA_SYNTH_TrackVisual_1435_Slab"));
 	const auto* Bed = LoadObject<URailwayTrackbedDefinition>(nullptr, TEXT("/RailwaySDK/Examples/Track/Trackbeds/DA_SYNTH_Ballast.DA_SYNTH_Ballast"));
 	if (!TestNotNull(TEXT("Old construction"), Visual) || !TestNotNull(TEXT("Old trackbed"), Bed)) return false;
+	// Fails after someone saves these assets again: then keep an old copy for this test.
+	const FGuid Version(0x31c7be04, 0x9a524d18, 0xa6f3075e, 0xd2089b6c);
+	TestTrue(TEXT("The files are old"), Visual->GetLinkerCustomVersion(Version) < 2 && Bed->GetLinkerCustomVersion(Version) < 2);
+	const auto* New = LoadObject<URailwayTrackVisualDefinition>(nullptr, TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1435_Steel.DA_SYNTH_TrackVisual_1435_Steel"));
+	TestTrue(TEXT("A new file states its version and gauge"), New && New->GetLinkerCustomVersion(Version) == 2 && New->SchemaVersion == 2 && New->NominalGaugeMeters == 1.435);
 	TArray<FText> Errors;
 	TestTrue(TEXT("Old construction is valid"), Visual->Validate(Errors) && Visual->SchemaVersion == 2);
 	TestTrue(TEXT("Old trackbed is valid"), Bed->Validate(Errors) && Bed->SchemaVersion == 2);

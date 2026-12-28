@@ -45,7 +45,7 @@ struct FLookCache
 	{
 		const FSoftObjectPath Path = Visual.ToSoftObjectPath();
 		const FVector3d Key(Gauge.Gauge, Gauge.MeasurementDepth, Gauge.CantReferenceWidth);
-		Looks.RemoveAll([](const FLook& Look) { return !Look.Definition.IsValid(); });
+		if (Looks.RemoveAll([](const FLook& Look) { return !Look.Definition.IsValid(); })) ++Epoch; // for example reloaded
 		if (const auto* Known = Looks.FindByPredicate([&](const FLook& Look) { return Look.Path == Path && Look.Gauge == Key; })) return Known->Visual;
 		const auto* Definition = Visual.LoadSynchronous();
 		if (!Definition) return nullptr; // it may come later
@@ -158,8 +158,8 @@ std::shared_ptr<const Railway::Rendering::FJoinedTrack> FRailwayAssetTracks::Des
 	using namespace RailwayAssetTracks;
 	auto& Cache = FLookCache::Get();
 	if (Entry.Joined && Entry.Epoch == Cache.Epoch) return Entry.Joined;
-	Entry.Epoch = Cache.Epoch;
 	const auto& Track = *Entry.Track;
+	bool bMissing = false;
 	const FGaugeParams Gauge{Track.Data.GaugeMeters, Track.Data.GaugeMeasurementDepthMeters, Track.Data.CantReferenceWidthMeters};
 	auto Simple = std::make_shared<FCompiledTrackVisual>();
 	Simple->Gauge = Gauge;
@@ -167,10 +167,12 @@ std::shared_ptr<const Railway::Rendering::FJoinedTrack> FRailwayAssetTracks::Des
 	for (const auto& Range : Track.Ranges)
 	{
 		FCompiledTrackVisualPtr Visual = Range.Visual.IsNull() ? nullptr : Cache.Find(Range.Visual, Gauge);
+		bMissing |= !Range.Visual.IsNull() && !Range.Visual.Get();
 		FRenderReport Report;
 		if (!Visual || !FitsTrackLength(*Track.Alignment, *Visual, Report)) Visual = Simple;
 		Spans.push_back({Range.FromMeters, 0, Visual});
 	}
+	Entry.Epoch = bMissing ? 0 : Cache.Epoch; // a missing definition can be restored without an event
 	auto Joined = std::make_shared<const FJoinedTrack>(DescribeTrack(*Track.Alignment, Spans, KeyOf(Id)));
 	// Keep the object if a change of a definition had no influence.
 	if (!Entry.Joined || !(*Entry.Joined == *Joined)) Entry.Joined = MoveTemp(Joined);

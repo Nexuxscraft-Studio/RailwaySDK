@@ -338,15 +338,15 @@ void URailwayTrackRenderComponent::Rebuild(const Railway::Rendering::FRenderRepo
 	while (PlanConstructions(*Input, Spans, State.Around, *Plan, Report) != ERenderStatus::Ok)
 	{
 		const int32 Bad = Plan->Rejected;
-		if (Bad < 0 || State.Constructions[Bad].Name.IsEmpty() || !State.Constructions[Bad].Visual || Rejected.Contains(State.Constructions[Bad].Name))
+		if (Bad < 0 || State.Constructions[Bad].Name.IsEmpty() || !State.Constructions[Bad].Visual || Spans[Bad].Visual == Find(nullptr))
 		{
 			Fail(TEXT("Cannot partition alignment into rail chunks."));
 			return;
 		}
 		// Only its own part of the track changes to simple rails.
-		Rejected.Add(State.Constructions[Bad].Name);
+		Rejected.AddUnique(State.Constructions[Bad].Name);
 		for (int32 I = 0; I < NewAssets.Num(); ++I)
-			if (State.Constructions[I].Name == Rejected.Last())
+			if (State.Constructions[I].Visual == State.Constructions[Bad].Visual)
 			{
 				Spans[I].Visual = Find(nullptr);
 				NewAssets[I] = {};

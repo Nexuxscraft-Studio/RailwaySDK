@@ -1112,6 +1112,7 @@ bool URailwayTrackEditing::SetVisualRange(FName TrackId, double From, double To,
 	if (Table.Read(New) == Old)
 	{
 		Notes = MoveTemp(Warnings);
+		for (const auto& Note : Notes) RailwayTrackSelection::Tell(Note, false);
 		return true; // it looks like that already, and an empty undo step would only be in the way
 	}
 	FEdit Edit(*this, LOCTEXT("VisualRangeUndo", "Change Construction of a Range"));
@@ -1241,7 +1242,13 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		for (const auto& C : Asset->Connections)
 		{
 			const auto *A = Find(C.TrackA), *B = Find(C.TrackB);
-			if (A && B && A->Track && B->Track && Compare(A->Leaving(C.EndA), B->Leaving(C.EndB)).IsContinuous() && FMath::Abs(A->Data.GaugeMeters - B->Data.GaugeMeters) <= 1e-6) continue;
+			if (A && B && A->Track && B->Track && Compare(A->Leaving(C.EndA), B->Leaving(C.EndB)).IsContinuous() && FMath::Abs(A->Data.GaugeMeters - B->Data.GaugeMeters) <= 1e-6)
+			{
+				if (A->Asset != B->Asset)
+					Report(Info, TEXT("Track.ConnectionAssets"), FText::Format(LOCTEXT("ConnectionAssetsWhat", "'{0}' and '{1}' are connected but belong to different geometry assets, so their sleepers and trackbeds are not fitted to each other at the joint."), A->Stored()->DisplayName, B->Stored()->DisplayName),
+						LOCTEXT("ConnectionAssetsFix", "The geometry is correct. If the joint looks wrong, lay both tracks in the same geometry asset."), Asset.Get(), A, C.EndA == ERailwayTrackEnd::End ? A->Track->GetHorizontalLength() : 0);
+				continue;
+			}
 			Report(Error, TEXT("Track.Connection"), LOCTEXT("ConnectionBroken", "A connection joins track ends that do not exist or do not fit any more."),
 				LOCTEXT("ConnectionBrokenFix", "Select the track, use Disconnect, and connect the ends again."), Asset.Get(), A ? A : B);
 		}

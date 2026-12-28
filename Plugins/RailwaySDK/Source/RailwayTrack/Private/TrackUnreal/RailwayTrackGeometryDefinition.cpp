@@ -8,9 +8,17 @@ namespace
 struct FRailwayTrackGeometryVersion
 {
 	static inline const FGuid Guid{0x8c41f2a7, 0x1d5e4f60, 0xb37a90e2, 0x4417c9d3};
-	static constexpr int32 VisualChanges = 2;
+	static constexpr int32 First = 1;
 };
-FCustomVersionRegistration RegisterTrackGeometryVersion(FRailwayTrackGeometryVersion::Guid, FRailwayTrackGeometryVersion::VisualChanges, TEXT("RailwayTrackGeometryDefinition"));
+// Own GUID: the engine refuses a file with a higher version of a GUID it knows, so older builds of the SDK would lose sight of the tracks.
+// An unknown GUID is only a warning. They open the file, see SchemaVersion and refuse to change it.
+struct FRailwayTrackConstructionsVersion
+{
+	static inline const FGuid Guid{0x6e2f94b1, 0x47c08d3a, 0x91be56f7, 0x2ad3c805};
+	static constexpr int32 VisualChanges = 1;
+};
+FCustomVersionRegistration RegisterTrackGeometryVersion(FRailwayTrackGeometryVersion::Guid, FRailwayTrackGeometryVersion::First, TEXT("RailwayTrackGeometryDefinition"));
+FCustomVersionRegistration RegisterTrackConstructionsVersion(FRailwayTrackConstructionsVersion::Guid, FRailwayTrackConstructionsVersion::VisualChanges, TEXT("RailwayTrackGeometryConstructions"));
 }
 
 TArray<FRailwayVisualRange> FRailwayStoredTrack::GetVisualRanges(double LengthMeters) const
@@ -78,6 +86,7 @@ std::shared_ptr<const Railway::Track::FTrackAlignment> URailwayTrackGeometryDefi
 void URailwayTrackGeometryDefinition::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FRailwayTrackGeometryVersion::Guid);
+	Ar.UsingCustomVersion(FRailwayTrackConstructionsVersion::Guid);
 #if WITH_EDITOR
 	// SchemaVersion must be on disk although it equals the default, see URailwayRouteDefinition.
 	if (Ar.IsSaving() && Ar.IsPersistent() && !Ar.IsCooking() && !Ar.IsTransacting() && Ar.DoDelta())
@@ -95,7 +104,7 @@ void URailwayTrackGeometryDefinition::PostLoad()
 {
 	Super::PostLoad();
 	// Schema 1 knows one construction for each track. The list stays empty, which means the same; the file changes only when the user saves.
-	if (GetLinkerCustomVersion(FRailwayTrackGeometryVersion::Guid) < FRailwayTrackGeometryVersion::VisualChanges) SchemaVersion = 2;
+	if (GetLinkerCustomVersion(FRailwayTrackConstructionsVersion::Guid) < FRailwayTrackConstructionsVersion::VisualChanges) SchemaVersion = 2;
 	MarkChanged();
 }
 

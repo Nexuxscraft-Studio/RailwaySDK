@@ -125,6 +125,7 @@ public:
 
 #if WITH_EDITOR
 	void WatchDefinitions(TConstArrayView<class URailwayTrackVisualDefinition*> Definitions);
+	void WatchDefinitions(class URailwayTrackVisualDefinition* Definition) { WatchDefinitions(MakeConstArrayView(&Definition, Definition ? 1 : 0)); }
 	bool ConsumeDefinitionChange() { return std::exchange(bDefinitionChanged, false); }
 #endif
 private:
