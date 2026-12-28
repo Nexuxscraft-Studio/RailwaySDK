@@ -163,6 +163,8 @@ Tests, results, screenshots and what was not run: [BUILD006_08_VALIDATION](BUILD
 
 ## 4. Acceptance of Build 006 (006.10)
 
+The user interface is accepted against its [binding requirements](BUILD006_10_UI_REQUIREMENTS.md).
+
 1. A person without knowledge of the internals creates a route with DGM1 terrain in the wizard: at most 20 inputs, no typed key, path or EPSG code.
 2. The same person lays 2 km of track with three curves, sets heights, chooses a visual and fits the terrain.
 3. Save, restart, reload: data equal, terrain hashes equal.

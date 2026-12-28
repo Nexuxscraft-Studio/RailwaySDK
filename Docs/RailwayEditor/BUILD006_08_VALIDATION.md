@@ -122,20 +122,7 @@ Synthetic, 1000 mm. The tour also ran on official DGM1 near Gernrode in a separa
 
 ## Left for Build 006.10
 
-Not critical, found in the last review:
-
-- Track Placement and Track Snapping can still become too low for their settings when messages are long or the help is open (since 006.7).
-- After scrolling down in low Route Properties, the preview with Apply, Cancel and the reason of a refusal is above the visible part.
-- The mouse wheel zooms the Height Profile; in a low window only the scroll bar reaches the cant band.
-- An elevation tile that is not in the cache stops the editor for up to 0.75 s.
-
-From the owner's check by hand (2026-12-28, still going on): the controls of the Height Profile are hard to understand. A height was typed into *Heights x*, which only stretches the drawing, because *Height (m)* is hidden until a point is selected. Proposed, the mathematics stays as it is:
-
-- Three separate groups: *Selected Point* (height, gradient, vertical curve; always visible, with a hint when nothing is selected), *Heights from Terrain* (limits and *Suggest*), *View* (exaggeration, terrain, *Whole Track*; collapsed).
-- Rename *Heights x*, for example to *Vertical Exaggeration*.
-- Limit zooming out to about twice the length of the track, also for *Whole Track* with a large exaggeration.
-- Messages of a refusal also say what to do, for example to lower the end point.
-- Show controls and messages once that now stand in both the Height Profile and Route Properties (*Keep Heights*, *Split Track Here*, the preview).
+Not critical. The small findings of the last review and those of the owner's check by hand (2026-12-28, still going on) are now part of the [binding requirements for the user interface](BUILD006_10_UI_REQUIREMENTS.md). The main one: a height was typed into *Heights x*, which only stretches the drawing, because *Height (m)* is hidden until a point is selected.
 
 ## Deviations from the brief and limits
 

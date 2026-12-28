@@ -15,7 +15,7 @@ Status: order approved in principle (ED-O15, 2026-12-24). Each sub-build: own br
 | 006.7 | geometry asset, track actor, place, extend, parallels, connect, select, sections, undo. **Merged (PR 48).** Split, join and reverse as own commands move to 006.8 | 006.2 | ED-O02, O03, O04 | laid track is saved |
 | 006.8 | numeric editing of all values, handles, height profile, vertical curves, cant, suggestion from the terrain, split, join, reverse. **Implemented, not merged; the owner's check is open** ([validation](BUILD006_08_VALIDATION.md)) | 006.7 | — | complete geometry |
 | 006.9 | visual selection, terrain fitting with cut and fill | 006.5, 006.8 | ED-O13, O14, O17 | finished section |
-| 006.10 | full run, performance, long corridor, documentation | all | — | acceptance |
+| 006.10 | [user interface of all Railway windows](BUILD006_10_UI_REQUIREMENTS.md) (binding), full run, performance, long corridor, documentation | all | — | acceptance |
 
 ## 2. Dependencies
 
