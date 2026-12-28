@@ -1,6 +1,6 @@
 # RailwayEditor — track editing
 
-Status: specification. Built in 006.7: place, extend, straight, arc, transition, connect, delete ([as built](INTERACTIVE_TRACK_PLACEMENT.md), [snapping](SNAPPING.md), [connections](TRACK_CONNECTIONS.md)). Open for 006.8: editing of values, insert point, split and join as own commands, reverse, list of proposals. Where they differ, the documents of 006.7 are valid. Math: [TRACK_EDITING_MATHEMATICS](TRACK_EDITING_MATHEMATICS.md).
+Status: specification. Built in 006.7: place, extend, straight, arc, transition, connect, delete ([as built](INTERACTIVE_TRACK_PLACEMENT.md), [snapping](SNAPPING.md), [connections](TRACK_CONNECTIONS.md)). Built in 006.8: editing of values and with handles, heights, vertical curves, cant, split, join, reverse ([quickstart](TRACK_GEOMETRY_EDITING_QUICKSTART.md), [validation](BUILD006_08_VALIDATION.md)). Still open: list of proposals for connecting two ends (§5), inserting an element border without splitting the track, rule limits (they come with TrackRules), units typed into the field. Where they differ, the documents of 006.7 are valid. Math: [TRACK_EDITING_MATHEMATICS](TRACK_EDITING_MATHEMATICS.md).
 
 ## 1. Principle
 

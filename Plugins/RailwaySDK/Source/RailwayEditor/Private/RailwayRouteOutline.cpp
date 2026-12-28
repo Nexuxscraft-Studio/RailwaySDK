@@ -11,6 +11,7 @@
 #include "RailwayDefinitions.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayTrackEditing.h"
+#include "RailwayTrackText.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
 
@@ -51,14 +52,14 @@ URailwayGeoSourceDefinition* FindSource(FName DefinitionId)
 
 namespace
 {
-FText MetresText(double Value) { return FText::FromString(FString::Printf(TEXT("%.2f m"), Value)); }
+FText MetresText(double Value) { return FText::Format(INVTEXT("{0} m"), RailwayTrackText::Number(Value, 2)); }
 
 FText SegmentName(const FRailwayHorizontalElementData& E, int32 Index)
 {
 	const double K = FMath::Max(FMath::Abs(E.StartCurvaturePerMeter), FMath::Abs(E.EndCurvaturePerMeter));
 	const double Side = FMath::Abs(E.StartCurvaturePerMeter) > FMath::Abs(E.EndCurvaturePerMeter) ? E.StartCurvaturePerMeter : E.EndCurvaturePerMeter;
 	const FText Word = Side < 0 ? LOCTEXT("LeftWord", "left") : LOCTEXT("RightWord", "right");
-	const FText Radius = FText::FromString(K > 0 ? FString::Printf(TEXT("%.1f m"), 1 / K) : FString());
+	const FText Radius = K > 0 ? FText::Format(INVTEXT("{0} m"), RailwayTrackText::Number(1 / K, 1)) : FText();
 	const FText Number = FText::AsNumber(Index + 1, &FNumberFormattingOptions::DefaultNoGrouping());
 	return E.Type == ERailwayHorizontalElementType::Straight ? FText::Format(LOCTEXT("StraightRow", "{0} Straight"), Number)
 		: E.Type == ERailwayHorizontalElementType::Arc ? FText::Format(LOCTEXT("CurveRow", "{0} Curve R {1} {2}"), Number, Radius, Word)

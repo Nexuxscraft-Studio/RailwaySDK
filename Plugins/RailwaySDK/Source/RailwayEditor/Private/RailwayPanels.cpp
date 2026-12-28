@@ -7,6 +7,7 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayTrackPanels.h"
+#include "RailwayWidgets.h"
 #include "RailwayTrackProperties.h"
 #include "RailwayWorkspace.h"
 #include "Styling/AppStyle.h"
@@ -226,20 +227,33 @@ public:
 		Args.bAllowMultipleTopLevelObjects = false;
 		Details = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(Args);
 		Details->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateLambda([] { return !GEditor->PlayWorld; }));
-		ChildSlot
-		[
-			WithRoute(SNew(SVerticalBox)
+		const TSharedRef<SWidget> Head = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(4)[SNew(STextBlock).Tag(TEXT("Properties.Title")).Text(this, &SRouteProperties::Title).AutoWrapText(true)]
 			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeCommands()]
-			+ SVerticalBox::Slot().FillHeight(1)[Details.ToSharedRef()])
+			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeChange()];
+		// The buttons need several rows in a narrow panel: the values below them keep a usable height.
+		ChildSlot
+		[
+			RailwayUi::KeepDelete(WithRoute(RailwayUi::AtLeast(TEXT("Properties.Scroll"), SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Head]
+			+ SVerticalBox::Slot().FillHeight(1)[SNew(SBox).Tag(TEXT("Properties.Values"))[Details.ToSharedRef()]],
+			[Weak = TWeakPtr<SWidget>(Head)] { const auto Above = Weak.Pin(); return 300.f + (Above ? float(Above->GetDesiredSize().Y) : 0.f); })))
 		];
 		Editor().OnChanged.AddSP(this, &SRouteProperties::Update);
 		Editor().OnSelectionChanged.AddSP(this, &SRouteProperties::Update);
+		FRailwayTrackDraft::Get().OnChanged.AddSP(this, &SRouteProperties::ReadAgain);
 		Update();
 	}
 
 private:
 	FText Title() const { return Heading; }
+
+	/** The same items with the values of the preview. Also called in every step of a drag. */
+	void ReadAgain()
+	{
+		if (URailwayTrackProperties::IsInUse()) return;
+		for (const auto& One : Items) One->Read(FRailwaySelectionItem(One->Item));
+	}
 
 	void Update()
 	{
@@ -379,12 +393,13 @@ TSharedRef<SWidget> RailwayWorkspace::MakeValidation() { return SNew(SRouteValid
 
 TSharedRef<SWidget> RailwayWorkspace::MakeHeightProfile()
 {
-	return WithRoute(Hint(TAttribute<FText>::CreateLambda([]
-	{
-		auto* Editing = URailwayTrackEditing::Get();
-		return Editing && !Editing->Tracks().IsEmpty() ? LOCTEXT("ProfileLater", "The height profile is planned for Build 006.8. Until then, Route Properties shows the heights and gradients of the selected track.")
-			: LOCTEXT("ProfileEmpty", "This route has no track yet. Use Lay Track in the toolbar.");
-	})));
+	return WithRoute(SNew(SWidgetSwitcher).WidgetIndex_Lambda([]
+		{
+			auto* Editing = URailwayTrackEditing::Get();
+			return HasRoute() && Editing && !Editing->Tracks().IsEmpty() ? 1 : 0;
+		})
+		+ SWidgetSwitcher::Slot()[Hint(LOCTEXT("ProfileEmpty", "This route has no track yet. Use Lay Track in the toolbar."))]
+		+ SWidgetSwitcher::Slot()[RailwayTrackPanels::MakeHeightProfile()]);
 }
 
 #undef LOCTEXT_NAMESPACE

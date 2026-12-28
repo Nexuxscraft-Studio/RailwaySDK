@@ -5,6 +5,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Views/SListView.h"
 
@@ -44,6 +45,53 @@ TSharedRef<SButton> Button(FName Id, const FText& Text, TFunction<void()> Run, b
 TAttribute<EVisibility> When(TFunction<bool()> Condition)
 {
 	return TAttribute<EVisibility>::CreateLambda([Condition = MoveTemp(Condition)] { return Condition() ? EVisibility::Visible : EVisibility::Collapsed; });
+}
+
+namespace
+{
+class SKeepDelete final : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SKeepDelete) {}
+		SLATE_DEFAULT_SLOT(FArguments, Content)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& Args) { ChildSlot[Args._Content.Widget]; }
+	// A click beside the controls gives the focus to the panel and not to the dock around it.
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent&) override { return FReply::Handled().SetUserFocus(AsShared(), EFocusCause::Mouse); }
+	virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override
+	{
+		if (Event.GetKey() != EKeys::Delete) return FReply::Unhandled();
+		if (Run) Run();
+		return FReply::Handled();
+	}
+	TFunction<void()> Run;
+};
+}
+
+TSharedRef<SWidget> KeepDelete(const TSharedRef<SWidget>& Content, TFunction<void()> Run)
+{
+	const auto Panel = SNew(SKeepDelete)[Content];
+	Panel->Run = MoveTemp(Run);
+	return Panel;
+}
+
+TSharedRef<SWidget> AtLeast(FName Id, const TSharedRef<SWidget>& Content, TFunction<float()> Least)
+{
+	const auto& Style = FAppStyle::Get().GetWidgetStyle<FScrollBoxStyle>("ScrollBox");
+	const float Edge = Style.VerticalScrolledContentPadding.GetTotalSpaceAlong<Orient_Vertical>(); // else one pixel would be left to scroll
+	const auto Scroll = SNew(SScrollBox).Tag(Id).Style(&Style);
+	Scroll->AddSlot()
+	[
+		SNew(SBox).HeightOverride_Lambda([Weak = TWeakPtr<SScrollBox>(Scroll), Least = MoveTemp(Least), Edge]
+		{
+			const auto Around = Weak.Pin();
+			return FOptionalSize(FMath::Max(Least(), Around ? float(FMath::FloorToDouble(Around->GetTickSpaceGeometry().GetLocalSize().Y)) - Edge : 0.f));
+		})
+		[Content]
+	];
+	return Scroll;
 }
 
 namespace

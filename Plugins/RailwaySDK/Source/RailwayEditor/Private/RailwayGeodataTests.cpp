@@ -6,7 +6,7 @@
 
 using namespace RailwayGeodataTest;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataRootsTest, "Railway.Editor.Geodata.Paths", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataRootsTest, "Railway.Editor.Geodata.Paths", RailwayWizardTest::WizardTestFlags)
 bool FRailwayGeodataRootsTest::RunTest(const FString&)
 {
 	FData Data;
@@ -64,7 +64,7 @@ bool FRailwayGeodataRootsTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataFilesTest, "Railway.Editor.Geodata.Files", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataFilesTest, "Railway.Editor.Geodata.Files", RailwayWizardTest::WizardTestFlags)
 bool FRailwayGeodataFilesTest::RunTest(const FString&)
 {
 	using enum ERailwayGeoFileState;
@@ -145,7 +145,7 @@ bool FRailwayGeodataFilesTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataLinesTest, "Railway.Editor.Geodata.Lines", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataLinesTest, "Railway.Editor.Geodata.Lines", RailwayWizardTest::WizardTestFlags)
 bool FRailwayGeodataLinesTest::RunTest(const FString&)
 {
 	FData Data;
@@ -210,7 +210,7 @@ bool FRailwayGeodataLinesTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataCoverageTest, "Railway.Editor.Geodata.Coverage", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataCoverageTest, "Railway.Editor.Geodata.Coverage", RailwayWizardTest::WizardTestFlags)
 bool FRailwayGeodataCoverageTest::RunTest(const FString&)
 {
 	FData Data;
@@ -268,7 +268,7 @@ bool FRailwayGeodataCoverageTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataCreateTest, "Railway.Editor.Geodata.Create", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataCreateTest, "Railway.Editor.Geodata.Create", RailwayWizardTest::WizardTestFlags)
 bool FRailwayGeodataCreateTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -408,7 +408,7 @@ bool FRailwayGeodataCreateTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataLaterTest, "Railway.Editor.Geodata.LaterImport", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataLaterTest, "Railway.Editor.Geodata.LaterImport", RailwayWizardTest::WizardTestFlags)
 bool FRailwayGeodataLaterTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -741,7 +741,7 @@ bool Tour(FAutomationTestBase& Test, const TSharedRef<FTour>& Run)
 }
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataWindowTest, "Railway.Editor.Geodata.Window", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataWindowTest, "Railway.Editor.Geodata.Window", RailwayWizardTest::WizardTestFlags)
 bool FRailwayGeodataWindowTest::RunTest(const FString&)
 {
 	const auto Run = MakeShared<FTour>();
@@ -754,7 +754,7 @@ bool FRailwayGeodataWindowTest::RunTest(const FString&)
 }
 
 /** Needs the files of the user: -RealRouteData=<folder>. They are only read. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataRealTest, "Railway.Editor.Geodata.RealRoute", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayGeodataRealTest, "Railway.Editor.Geodata.RealRoute", RailwayWizardTest::WizardTestFlags)
 bool FRailwayGeodataRealTest::RunTest(const FString&)
 {
 	const auto Run = MakeShared<FTour>();

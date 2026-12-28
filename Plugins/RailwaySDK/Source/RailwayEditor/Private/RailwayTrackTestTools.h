@@ -2,14 +2,19 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Editor/TransBuffer.h"
+#include "EngineUtils.h"
+#include "RailwayEditorTestTools.h"
 #include "RailwayTrackLaying.h"
 #include "RailwayTrackProperties.h"
 #include "RailwayTrackSettings.h"
 #include "Serialization/ObjectReader.h"
+#include "RenderUnreal/RailwayTrackActor.h"
 #include "Serialization/ObjectWriter.h"
 
 namespace RailwayTrackTest
 {
+constexpr auto TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+
 /** Known values for a test; the values of the user come back afterwards. */
 struct FSettings
 {
@@ -41,6 +46,12 @@ struct FSettings
 		S.GridMeters = S.RadiusStep = 5;
 		S.GradientStep = 1;
 		S.ElevationStep = 0.1;
+		S.Hold = ERailwayHold::Start;
+		S.ChangeHeights = ERailwayChangeHeights::KeepHeights;
+		S.bTransitionsFollow = S.bProfileTerrain = true;
+		S.NewVerticalCurveMeters = 30;
+		S.VerticalExaggeration = 10;
+		S.ProfileSideMeters = 5;
 	}
 	~FSettings()
 	{
@@ -72,6 +83,11 @@ inline FString Dump()
 	for (const auto& Asset : Editing().Assets())
 		for (const FName Name : {FName("Tracks"), FName("Connections")})
 			if (const auto* P = Asset->GetClass()->FindPropertyByName(Name)) P->ExportText_InContainer(0, Text, Asset.Get(), Asset.Get(), Asset.Get(), PPF_None);
+	// The text export of Unreal has only six decimals.
+	for (const auto& Asset : Editing().Assets())
+		for (const auto& Track : Asset->Tracks)
+			for (TPropertyValueIterator<const FDoubleProperty> It(FRailwayStoredTrack::StaticStruct(), &Track); It; ++It)
+				Text += FString::Printf(TEXT(" %.17g"), *static_cast<const double*>(It.Value()));
 	return Text;
 }
 
@@ -94,5 +110,35 @@ struct FHand
 		return Lay.Preview().Messages.ContainsByPredicate([&](const auto& M) { return M.Severity == Severity && M.Text.ToString().Contains(Part); });
 	}
 };
+
+/** Route in memory, 1000 mm, origin at 200 m. */
+struct FBench
+{
+	RailwayEditorTest::FTestRoute Test;
+	FSettings Settings;
+	URailwayTrackSettings& S = Settings.S;
+	explicit FBench(FAutomationTestBase& T)
+	{
+		Test.Route->DefaultGaugeMeters = 1;
+		Test.Place();
+		FText Error;
+		T.TestTrue(TEXT("Route opens"), URailwayEditorSubsystem::Get()->OpenRoute(Test.Route.Get(), Error));
+		T.AddInfo(Error.ToString());
+	}
+	int32 Actors() const
+	{
+		int32 Count = 0;
+		for (TActorIterator<ARailwayTrackActor> It(Test.World); It; ++It) ++Count;
+		return Count;
+	}
+};
+inline bool Undo() { return GEditor->UndoTransaction(); }
+inline bool Redo() { return GEditor->RedoTransaction(); }
+inline bool HasTrackIssue(FName Code)
+{
+	TArray<FRailwayEditorIssue> Issues;
+	Editing().Validate(Issues);
+	return Issues.ContainsByPredicate([Code](const auto& I) { return I.Code == Code; });
+}
 }
 #endif

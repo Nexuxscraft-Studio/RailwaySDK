@@ -11,44 +11,14 @@
 
 namespace RailwayTrackTest
 {
-constexpr auto TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 constexpr auto Bad = ERailwayIssueSeverity::Error, Warned = ERailwayIssueSeverity::Warning, Noted = ERailwayIssueSeverity::Info;
 
-/** Route in memory, 1000 mm, origin at 200 m. */
-struct FBench
-{
-	RailwayEditorTest::FTestRoute Test;
-	FSettings Settings;
-	URailwayTrackSettings& S = Settings.S;
-	explicit FBench(FAutomationTestBase& T)
-	{
-		Test.Route->DefaultGaugeMeters = 1;
-		Test.Place();
-		FText Error;
-		T.TestTrue(TEXT("Route opens"), URailwayEditorSubsystem::Get()->OpenRoute(Test.Route.Get(), Error));
-		T.AddInfo(Error.ToString());
-	}
-	int32 Actors() const
-	{
-		int32 Count = 0;
-		for (TActorIterator<ARailwayTrackActor> It(Test.World); It; ++It) ++Count;
-		return Count;
-	}
-};
 const FRailwayTrackView& Only() { return Editing().Tracks()[0]; }
 double LengthOf(int32 I) { return Editing().Tracks()[I].Track->GetHorizontalLength(); }
 void CheckPlace(FAutomationTestBase& T, const TCHAR* What, const Railway::Edit::FEnd& E, double X, double Y, double Tolerance = 1e-6)
 {
 	T.TestEqual(FString(What) + TEXT(" X"), E.Position.X, X, Tolerance);
 	T.TestEqual(FString(What) + TEXT(" Y"), E.Position.Y, Y, Tolerance);
-}
-bool Undo() { return GEditor->UndoTransaction(); }
-bool Redo() { return GEditor->RedoTransaction(); }
-bool HasTrackIssue(FName Code)
-{
-	TArray<FRailwayEditorIssue> Issues;
-	Editing().Validate(Issues);
-	return Issues.ContainsByPredicate([Code](const auto& I) { return I.Code == Code; });
 }
 }
 using namespace RailwayTrackTest;

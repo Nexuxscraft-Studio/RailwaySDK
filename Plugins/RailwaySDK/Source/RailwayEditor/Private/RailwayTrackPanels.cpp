@@ -5,16 +5,23 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayTrackProperties.h"
 #include "RailwayTrackSettings.h"
+#include "RailwayTrackText.h"
 #include "RailwayTrackTools.h"
 #include "RailwayWidgets.h"
 #include "RailwayWorkspace.h"
 #include "Styling/AppStyle.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
+
+using Railway::Track::FTrackAlignment;
+using Railway::Track::FTrackAlignmentDesc;
 
 namespace
 {
@@ -126,6 +133,16 @@ TSharedRef<SWidget> Panel(const TArray<FName>& Categories, bool bKeys)
 }
 }
 
+namespace
+{
+bool IsReady(FText& Error)
+{
+	if (!FRailwayTrackDraft::Get().IsActive()) return true;
+	Error = LOCTEXT("DraftFirst", "Apply or cancel the preview first.");
+	return false;
+}
+}
+
 TSharedRef<SWidget> RailwayWorkspace::MakePlacement()
 {
 	return Panel({TEXT("Geometry"), TEXT("Height"), TEXT("Construction"), TEXT("Parallel Tracks"), TEXT("Mouse Wheel")}, true);
@@ -175,7 +192,219 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeCommands()
 			[&Editing, Items](FText& Error) { return Editing.Disconnect(RailwayTrackSelection::Tracks(Items()), Error); }, Always)]
 		+ SWrapBox::Slot()[Button(TEXT("Track.Delete"), LOCTEXT("DeleteSelected", "Delete Track"), LOCTEXT("DeleteSelectedTip", "Delete the selected tracks and segments, and the segments of selected sections. Undo brings them back."),
 			[&Editing, Items](FText& Error) { return Editing.Delete(Items(), Error); }, Always)]
-	];
+			+ SWrapBox::Slot()[Button(TEXT("Track.Reverse"), LOCTEXT("ReverseSelected", "Reverse Track"), LOCTEXT("ReverseSelectedTip", "Change the direction of travel of the selected tracks. The track stays in its place; stations count from the other end."),
+				[](FText& Error) { return RailwayTrackCommands::Reverse(Error); }, Always)]
+			+ SWrapBox::Slot()[Button(TEXT("Track.Join"), LOCTEXT("JoinSelected", "Join Tracks"), LOCTEXT("JoinSelectedTip", "Make one track of the two selected ones. The first selected track keeps its name and ID."),
+				[](FText& Error) { return RailwayTrackCommands::Join(Error); }, [] { return RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()).Num() == 2; })]
+		];
+}
+
+TOptional<FRailwayTrackPlace> RailwayTrackCommands::MarkedPlace()
+{
+	const auto& Mark = FRailwayTrackDraft::Get().Marked();
+	return Mark && RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()).Contains(Mark->Track) ? Mark : TOptional<FRailwayTrackPlace>();
+}
+
+bool RailwayTrackCommands::Split(TOptional<FRailwayTrackPlace> Place, FText& Error)
+{
+	auto& Draft = FRailwayTrackDraft::Get();
+	if (!IsReady(Error)) return false;
+	if (!Place)
+	{
+		Error = LOCTEXT("SplitNoPlace", "Click on the track where it shall be split, or enter the station.");
+		return false;
+	}
+	FName Second;
+	if (!URailwayTrackEditing::Get()->Split(Place->Track, Place->Station, Error, &Second)) return false;
+	URailwayEditorSubsystem::Get()->Refresh();
+	URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Place->Track.ToString()}, {RailwaySelection::Track, Second.ToString()}});
+	Draft.SetMarked({});
+	return true;
+}
+
+bool RailwayTrackCommands::Join(FText& Error)
+{
+	const auto Ids = RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection());
+	if (!IsReady(Error)) return false;
+	if (Ids.Num() != 2)
+	{
+		Error = LOCTEXT("JoinSelect", "Select exactly two tracks.");
+		return false;
+	}
+	if (!URailwayTrackEditing::Get()->Join(Ids[0], Ids[1], Error)) return false;
+	URailwayEditorSubsystem::Get()->Refresh();
+	URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Ids[0].ToString()}});
+	return true;
+}
+
+bool RailwayTrackCommands::Reverse(FText& Error)
+{
+	return IsReady(Error) && URailwayTrackEditing::Get()->Reverse(RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()), Error);
+}
+
+FText RailwayTrackCommands::DescribeJoin()
+{
+	// Asked in every frame, calculated after a change.
+	static uint32 Version = 0;
+	static FText Text;
+	auto& Editing = *URailwayTrackEditing::Get();
+	if (Editing.GetVersion() == Version) return Text;
+	Version = Editing.GetVersion();
+	Text = {};
+	const auto Ids = RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection());
+	if (Ids.Num() != 2) return Text;
+	const auto Plan = Editing.PlanJoin(Ids[0], Ids[1]);
+	if (!Plan.Problems.IsEmpty()) return Text = FText::Format(LOCTEXT("JoinNo", "Join is not possible: {0}"), FText::Join(INVTEXT(" "), Plan.Problems));
+	TArray<FText> Lines{FText::Format(LOCTEXT("JoinYes", "The tracks can be joined. The second one moves by at most {0} mm."), RailwayTrackText::Number(Plan.Join.Shift * 1000, 6))};
+	if (Plan.bReverse) Lines.Add(LOCTEXT("JoinTurns", "Its direction of travel is reversed."));
+	Lines.Append(Plan.Notes);
+	return Text = FText::Join(INVTEXT(" "), Lines);
+}
+
+FText RailwayTrackCommands::DescribeDraft()
+{
+	const auto& D = FRailwayTrackDraft::Get();
+	FText Why;
+	if (!D.IsActive()) return LOCTEXT("ChangeRefused", "Not changed");
+	// The draft stays when something else is selected, so it always says which track it is about.
+	const auto* View = URailwayTrackEditing::Get()->Find(D.Changed()[0].Id);
+	const FText Of = D.Changed().Num() > 1 ? FText::Format(LOCTEXT("ChangeSeveral", "{0} tracks"), D.Changed().Num()) : View && View->Stored() ? View->Stored()->DisplayName : FText();
+	return FText::Format(D.CanApply(Why) || D.IsDragging() ? LOCTEXT("ChangePending", "Preview of {0}, not applied yet") : LOCTEXT("ChangeImpossible", "Preview of {0} that cannot be applied"), Of);
+}
+
+TSharedRef<SWidget> RailwayTrackPanels::MakeDraft()
+{
+	const auto Lines = [](ERailwayIssueSeverity Severity)
+	{
+		TArray<FText> Text;
+		for (const auto& M : FRailwayTrackDraft::Get().Messages())
+			if (M.Severity == Severity) Text.Add(M.Text);
+		return FText::Join(INVTEXT("\n"), Text);
+	};
+	const auto Row = [Lines](ERailwayIssueSeverity Severity, FName Tag)
+	{
+		return SNew(SHorizontalBox).Visibility_Lambda([=] { return Lines(Severity).IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 0, 6, 0)[SNew(SImage).Image(RailwayUi::SeverityIcon(Severity))]
+			+ SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Tag(Tag).Text_Lambda([=] { return Lines(Severity); }).AutoWrapText(true)];
+	};
+	return SNew(SBorder).BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder")).Padding(8)
+		.Visibility(RailwayUi::When([] { const auto& D = FRailwayTrackDraft::Get(); return D.IsActive() || !D.Messages().IsEmpty(); }))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Tag(TEXT("Change.State")).Font(FAppStyle::GetFontStyle("BoldFont")).AutoWrapText(true).Text_Static(&RailwayTrackCommands::DescribeDraft)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0)
+				[
+					RailwayUi::Button(TEXT("Change.Apply"), LOCTEXT("ChangeApply", "Apply"), []
+					{
+						FText Error;
+						if (!FRailwayTrackDraft::Get().Apply(Error)) RailwayTrackSelection::Tell(Error);
+					}, true, LOCTEXT("ChangeApplyTip", "Write exactly the geometry that is shown, in one undo step. (Enter in the viewport or in the height profile)"),
+						TAttribute<bool>::CreateLambda([] { FText Why; return FRailwayTrackDraft::Get().CanApply(Why); }))
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[RailwayUi::Button(TEXT("Change.Cancel"), LOCTEXT("ChangeCancel", "Cancel"), [] { FRailwayTrackDraft::Get().Cancel(); }, false, LOCTEXT("ChangeCancelTip", "Drop the preview. The track stays as it is saved. (Esc in the viewport or in the height profile)"))]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+			[
+				SNew(STextBlock).Tag(TEXT("Change.Effects")).AutoWrapText(true).Text_Lambda([]
+				{
+					TArray<FText> Text;
+					for (const auto& Effect : FRailwayTrackDraft::Get().Effects()) Text.Add(FText::Format(LOCTEXT("ChangeEffect", "{0}: {1}"), Effect.Key, Effect.Value));
+					return FText::Join(INVTEXT("\n"), Text);
+				})
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Row(ERailwayIssueSeverity::Error, TEXT("Change.Errors"))]
+			+ SVerticalBox::Slot().AutoHeight()[Row(ERailwayIssueSeverity::Warning, TEXT("Change.Warnings"))]
+			+ SVerticalBox::Slot().AutoHeight()[Row(ERailwayIssueSeverity::Info, TEXT("Change.Notes"))]
+		];
+}
+
+TSharedRef<SWidget> RailwayTrackPanels::MakeHeightsRule()
+{
+	return SNew(SSegmentedControl<ERailwayChangeHeights>).Tag(TEXT("Change.Heights")).ToolTipText(LOCTEXT("HeightsTip", "Keep Heights: heights stay and gradients are calculated again.\nKeep Gradients: gradients stay and all later heights change."))
+		.Value_Lambda([] { return URailwayTrackSettings::Get().ChangeHeights; }).OnValueChanged_Lambda([](ERailwayChangeHeights Value)
+		{
+			auto& S = URailwayTrackSettings::Get();
+			S.ChangeHeights = Value;
+			S.SaveConfig();
+			S.Changed();
+		})
+		+ SSegmentedControl<ERailwayChangeHeights>::Slot(ERailwayChangeHeights::KeepHeights).Text(LOCTEXT("KeepHeights", "Keep Heights"))
+		+ SSegmentedControl<ERailwayChangeHeights>::Slot(ERailwayChangeHeights::KeepGradients).Text(LOCTEXT("KeepGradients", "Keep Gradients"));
+}
+
+TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
+{
+	const auto Save = [] { URailwayTrackSettings::Get().SaveConfig(); URailwayTrackSettings::Get().Changed(); };
+	const auto Place = [] { return RailwayTrackCommands::MarkedPlace(); };
+	return SNew(SVerticalBox).Visibility(RailwayUi::When([] { return URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem); }))
+		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)
+		[
+			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 4))
+			+ SWrapBox::Slot().VAlign(VAlign_Center)
+			[
+				SNew(SSegmentedControl<ERailwayHold>).Tag(TEXT("Change.Hold")).ToolTipText(LOCTEXT("HoldTip", "What stays in its place when the length or radius of a segment changes. With both ends fixed, the straights beside the curve take up the change, and height and gradient at the ends stay as well."))
+				.Value_Lambda([] { return URailwayTrackSettings::Get().Hold; }).OnValueChanged_Lambda([Save](ERailwayHold Value) { URailwayTrackSettings::Get().Hold = Value; Save(); })
+				+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::Start).Text(LOCTEXT("HoldStart", "Start Stays"))
+				+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::End).Text(LOCTEXT("HoldEnd", "End Stays"))
+				+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::Both).Text(LOCTEXT("HoldBoth", "Both Ends Stay"))
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center)
+			[
+				MakeHeightsRule()
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox).Tag(TEXT("Change.Transitions")).ToolTipText(LOCTEXT("FollowTip", "Transitions beside a curve take over its new curvature. Otherwise the curvature gets a step."))
+				.IsChecked_Lambda([] { return URailwayTrackSettings::Get().bTransitionsFollow ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([Save](ECheckBoxState State) { URailwayTrackSettings::Get().bTransitionsFollow = State == ECheckBoxState::Checked; Save(); })
+				[SNew(STextBlock).Text(LOCTEXT("Follow", "Transitions follow"))]
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[SNew(STextBlock).Text(LOCTEXT("PlaceLabel", "Marked Place (m)"))]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			[
+				SNew(SNumericEntryBox<double>).Tag(TEXT("Change.Place")).MinDesiredValueWidth(90).UndeterminedString(LOCTEXT("NoPlace", "click on the track"))
+				.ToolTipText(LOCTEXT("PlaceTip", "Station from the start of the track. A click on the track sets it, too."))
+				.Value_Lambda([Place] { const auto P = Place(); return P ? TOptional<double>(FMath::GridSnap(P->Station, 1e-4)) : TOptional<double>(); })
+				.OnValueCommitted_Lambda([Place](double Value, ETextCommit::Type How)
+				{
+					if (How == ETextCommit::OnCleared) return;
+					const auto P = Place();
+					const auto Tracks = RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection());
+					const FName Track = P ? P->Track : Tracks.IsEmpty() ? NAME_None : Tracks[0];
+					if (Track.IsNone() || (P && FMath::Abs(Value - FMath::GridSnap(P->Station, 1e-4)) < 1e-6)) return; // only left the field
+					FTrackAlignmentDesc Desc;
+					std::shared_ptr<const FTrackAlignment> Geometry;
+					if (!FRailwayTrackDraft::Get().Read(Track, Desc, Geometry)) return;
+					if (Value >= 0 && Value <= Geometry->GetHorizontalLength()) FRailwayTrackDraft::Get().SetMarked(FRailwayTrackPlace{Track, Value});
+					else RailwayTrackSelection::Tell(FText::Format(LOCTEXT("PlaceOutside", "The track goes from 0 to {0} m."), RailwayTrackText::Number(Geometry->GetHorizontalLength(), 2)));
+				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				RailwayUi::Button(TEXT("Track.Split"), LOCTEXT("SplitButton", "Split Track Here"), [Place]
+				{
+					FText Error;
+					if (!RailwayTrackCommands::Split(Place(), Error)) RailwayTrackSelection::Tell(Error);
+				}, false, LOCTEXT("SplitTip", "Make two connected tracks at the marked place. The geometry stays. (S in the tool Edit Track)"), TAttribute<bool>::CreateLambda([Place] { FText Why; return Place().IsSet() && URailwayTrackEditing::Get()->CanEdit(Why); }))
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)
+		[
+			SNew(STextBlock).Tag(TEXT("Track.JoinState")).AutoWrapText(true).Text_Static(&RailwayTrackCommands::DescribeJoin)
+			.Visibility_Lambda([] { return RailwayTrackCommands::DescribeJoin().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)[MakeDraft()];
 }
 
 #undef LOCTEXT_NAMESPACE

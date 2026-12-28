@@ -145,6 +145,10 @@ Also NOT RUN for the level of a route: the native save window with unsaved chang
 
 Tests, results, screenshots and what was not run: [BUILD006_07_VALIDATION](BUILD006_07_VALIDATION.md).
 
+## 2f. Build 006.8
+
+Tests, results, screenshots and what was not run: [BUILD006_08_VALIDATION](BUILD006_08_VALIDATION.md). The owner's check in 16 steps: [quickstart](TRACK_GEOMETRY_EDITING_QUICKSTART.md).
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |
@@ -158,6 +162,8 @@ Tests, results, screenshots and what was not run: [BUILD006_07_VALIDATION](BUILD
 | the owner's manual import | passed on 2026-12-24 after the import fix, see [GEODATA_WORKFLOW](GEODATA_WORKFLOW.md) |
 
 ## 4. Acceptance of Build 006 (006.10)
+
+The user interface is accepted against its [binding requirements](BUILD006_10_UI_REQUIREMENTS.md).
 
 1. A person without knowledge of the internals creates a route with DGM1 terrain in the wizard: at most 20 inputs, no typed key, path or EPSG code.
 2. The same person lays 2 km of track with three curves, sets heights, chooses a visual and fits the terrain.

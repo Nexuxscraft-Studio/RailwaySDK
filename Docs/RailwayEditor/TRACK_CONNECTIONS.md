@@ -1,6 +1,6 @@
 # RailwayEditor — connections of track ends
 
-Status: implemented in Build 006.7. A connection is a **geometric** fact: two ends meet and fit. Nodes, paths, turnouts and rules belong to Builds 008 and 009.
+Status: implemented in Build 006.7. A connection is a **geometric** fact: two ends meet and fit. Turnouts belong to Build 007, nodes, paths and rules to 008.
 
 | Mode | Behaviour |
 |---|---|

@@ -2,6 +2,7 @@
 #include "Editor.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayTrackSettings.h"
+#include "RailwayTrackText.h"
 #include "RailwayVisualDefinitions.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
@@ -9,11 +10,11 @@
 using namespace Railway::Track;
 using namespace Railway::Edit;
 using enum ERailwayIssueSeverity;
+using RailwayTrackText::Number;
 
 namespace
 {
 const URailwayTrackSettings& Set() { return URailwayTrackSettings::Get(); }
-FText Number(double Value, int32 Digits) { return FText::FromString(FString::Printf(TEXT("%.*f"), Digits, Value)); }
 FVector ToVector(const FEnd& E) { return FVector(E.Position.X, E.Position.Y, E.Elevation); }
 FText SideWord(double Curvature) { return Curvature < 0 ? LOCTEXT("LeftWord", "left") : LOCTEXT("RightWord", "right"); }
 constexpr double GaugeDepth = 0.014; // m below the top of rail, where the gauge is measured
@@ -226,7 +227,7 @@ bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLin
 		const auto* Stored = View->Stored();
 		if (Editing.ConnectionAt(*Held) && Set().Connect != ERailwayConnectMode::None)
 		{
-			Out.Say(Error, FText::Format(LOCTEXT("StartUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 009."), Stored->DisplayName));
+			Out.Say(Error, FText::Format(LOCTEXT("StartUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 007."), Stored->DisplayName));
 			End = View->Leaving(Held->End);
 			return false;
 		}
@@ -334,7 +335,7 @@ void FRailwayTrackLaying::PreviewSegment()
 		Now.Snap = Held;
 		Now.Snaps.Add(FText::Format(LOCTEXT("SnapEnd", "Endpoint of '{0}'"), Name));
 		if (Editing.ConnectionAt(*Held) && S.Connect != ERailwayConnectMode::None)
-			Now.Say(Error, FText::Format(LOCTEXT("JoinUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 009."), Name));
+			Now.Say(Error, FText::Format(LOCTEXT("JoinUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 007."), Name));
 		if (FMath::Abs(View->Data.GaugeMeters - Gauge.Gauge) > 1e-6)
 			Now.Say(S.Connect == ERailwayConnectMode::None ? Warning : Error, FText::Format(LOCTEXT("JoinGauge", "'{0}' has a gauge of {1} mm, the new track has {2} mm."), Name, Number(View->Data.GaugeMeters * 1000, 0), Number(Gauge.Gauge * 1000, 0)));
 		if (S.bSnapDirection)

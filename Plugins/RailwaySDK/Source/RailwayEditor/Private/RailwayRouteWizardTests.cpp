@@ -3,7 +3,7 @@
 
 using namespace RailwayWizardTest;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardCrsTest, "Railway.Editor.Wizard.CoordinateSystems", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardCrsTest, "Railway.Editor.Wizard.CoordinateSystems", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardCrsTest::RunTest(const FString&)
 {
 	using namespace Railway::Geo;
@@ -34,7 +34,7 @@ bool FRailwayWizardCrsTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardRulesTest, "Railway.Editor.Wizard.Rules", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardRulesTest, "Railway.Editor.Wizard.Rules", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardRulesTest::RunTest(const FString&)
 {
 	using namespace RailwayWizard;
@@ -175,7 +175,7 @@ bool FRailwayWizardRulesTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardDraftTest, "Railway.Editor.Wizard.Draft", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardDraftTest, "Railway.Editor.Wizard.Draft", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardDraftTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -227,7 +227,7 @@ bool FRailwayWizardDraftTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardCreateTest, "Railway.Editor.Wizard.Create", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardCreateTest, "Railway.Editor.Wizard.Create", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardCreateTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -273,7 +273,7 @@ bool FRailwayWizardCreateTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardFaultTest, "Railway.Editor.Wizard.Faults", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardFaultTest, "Railway.Editor.Wizard.Faults", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardFaultTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -306,7 +306,7 @@ bool FRailwayWizardFaultTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardExistingLevelTest, "Railway.Editor.Wizard.ExistingLevel", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardExistingLevelTest, "Railway.Editor.Wizard.ExistingLevel", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardExistingLevelTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -356,7 +356,7 @@ bool FRailwayWizardExistingLevelTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardProtectionTest, "Railway.Editor.Wizard.Protection", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardProtectionTest, "Railway.Editor.Wizard.Protection", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardProtectionTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -420,7 +420,7 @@ bool FRailwayWizardProtectionTest::RunTest(const FString&)
 }
 
 /** The user works on between a stop and its continuation. Nothing of that may be taken over or deleted. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardInterruptionTest, "Railway.Editor.Wizard.Interruption", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardInterruptionTest, "Railway.Editor.Wizard.Interruption", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardInterruptionTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -576,7 +576,7 @@ bool FRailwayWizardInterruptionTest::RunTest(const FString&)
 
 // ---------------------------------------------------------------- window
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardWindowTest, "Railway.Editor.Wizard.Window", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayWizardWindowTest, "Railway.Editor.Wizard.Window", RailwayWizardTest::WizardTestFlags)
 bool FRailwayWizardWindowTest::RunTest(const FString&)
 {
 	const auto Run = MakeShared<FWindowRun>();

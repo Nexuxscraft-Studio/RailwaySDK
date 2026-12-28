@@ -1,6 +1,6 @@
 #pragma once
 
-#include "EditCore/TrackPlacement.h"
+#include "EditCore/TrackGeometryEdit.h"
 #include "Containers/Ticker.h"
 #include "EditorSubsystem.h"
 #include "RailwayEditorTypes.h"
@@ -67,6 +67,38 @@ struct FRailwayTrackCommit
 	bool bConnect = true; // ends that fit
 };
 
+/** New geometry of an existing track, made from Base. Nothing is written if the track is no longer Base. */
+struct FRailwayTrackChange
+{
+	FName Track;
+	FRailwayAlignmentData Base;
+	Railway::Track::FTrackAlignmentDesc Desc;
+	std::vector<Railway::Edit::FStationPiece> Map;
+};
+
+/**
+ * Where the stations of a track went. For data that name a place in a track. Pieces that are not listed are gone; To is None if the
+ * whole track is gone. Sent inside the undo step, after the tracks have changed. Undo and redo do not send it, because they bring back such data themselves if they are part of the undo step.
+ */
+struct FRailwayStationChange
+{
+	FName From, To;
+	TArray<Railway::Edit::FStationPiece> Pieces;
+};
+DECLARE_MULTICAST_DELEGATE_OneParam(FRailwayStationsChanged, const TArray<FRailwayStationChange>&);
+
+/** What joining two tracks would do. */
+struct FRailwayJoinPlan
+{
+	FName Kept, Added; // the joined track has the ID, name and construction of Kept
+	bool bReverse = false; // Added is turned around first
+	bool bAddedFirst = false; // Added lies before the start of Kept
+	Railway::Edit::FJoin Join;
+	std::vector<Railway::Edit::FStationPiece> KeptMap, AddedMap;
+	TArray<FText> Problems; // empty: possible
+	TArray<FText> Notes;
+};
+
 /**
  * Tracks of the open route: reading, searching and changing them. The geometry assets hold the truth; this only edits them.
  * Every change is one undo step and is refused completely if the result is not valid.
@@ -110,6 +142,10 @@ public:
 	const FRailwayTrackConnection* ConnectionAt(const FRailwayTrackEnd& End);
 	/** Why two ends cannot be connected; empty if they fit. Warning: they fit, but the curvature changes in one place. */
 	FText WhyNotConnected(const FRailwayTrackEnd& A, const FRailwayTrackEnd& B, FText* Warning = nullptr);
+	/** The same for any two ends, both seen in the direction that leaves their track. */
+	static FText WhyNotFitting(const Railway::Edit::FEnd& A, const Railway::Edit::FEnd& B, double GaugeA, double GaugeB);
+	/** Connections that would not fit any more with this geometry. A connected track is never moved. Warnings: they fit, but the curvature would now change there. */
+	TArray<FText> BrokenBy(const TMap<FName, const Railway::Track::FTrackAlignment*>& Changed, TArray<FText>* Warnings = nullptr);
 	/** Pairs of ends that lie in the same place, fit and are not connected. Empty Only: all tracks. */
 	TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>> OpenPairs(const TSet<FName>& Only = {});
 
@@ -123,6 +159,15 @@ public:
 	bool Disconnect(const TArray<FName>& Tracks, FText& Error);
 	/** Removes whole tracks and the segments of sections and segments. A track that is cut becomes several tracks. */
 	bool Delete(const TArray<FRailwaySelectionItem>& Items, FText& Error);
+	/** Writes changed geometry, all of it or nothing. IDs, sections, connections and construction stay. */
+	bool Apply(const TArray<FRailwayTrackChange>& Changes, const FText& Text, FText& Error);
+	/** Two connected tracks in the same place. The first keeps the ID; a section across the cut continues in both. */
+	bool Split(FName Track, double Station, FText& Error, FName* OutSecond = nullptr);
+	/** Kept is the first of the two. */
+	FRailwayJoinPlan PlanJoin(FName Kept, FName Added);
+	bool Join(FName Kept, FName Added, FText& Error);
+	/** Changes the direction of travel. The track stays in its place. */
+	bool Reverse(const TArray<FName>& Tracks, FText& Error);
 	/** From neighbouring segments of one track. */
 	bool CreateSection(const TArray<FRailwaySelectionItem>& Items, const FText& Name, FText& Error, FGuid* OutId = nullptr);
 	/** Only the grouping; the track stays. */
@@ -143,18 +188,23 @@ public:
 	void Validate(TArray<FRailwayEditorIssue>& Issues);
 	/** Changes with the tracks and with the selection. */
 	uint32 GetVersion() const { return Version; }
+	/** An undo step is being made. OnStationsChanged follows if stations changed. */
+	bool IsChanging() const { return Changing > 0; }
 
 	/** Tracks were changed, also by undo. */
 	FSimpleMulticastDelegate OnTracksChanged;
+	FRailwayStationsChanged OnStationsChanged;
 
 private:
 	struct FEdit;
+	int32 Changing = 0;
 	bool CanChange(FText& WhyNot);
 	bool ShowTracks(float);
 	void Update();
 	void Evaluate(FRailwayTrackView& View, const FRailwayStoredTrack& Stored);
 	URailwayTrackGeometryDefinition* TargetAsset(FText& Error);
-	bool PlaceActors(FText& Error);
+	/** OutStarted: the level may have been changed, also if it fails. */
+	bool PlaceActors(FText& Error, bool* OutStarted = nullptr);
 	bool ConnectEnds(const TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>& Pairs);
 	FText NewName() const;
 	const URailwayRouteDefinition* Route() const;

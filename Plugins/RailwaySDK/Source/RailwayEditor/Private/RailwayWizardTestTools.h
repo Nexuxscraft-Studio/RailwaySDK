@@ -50,7 +50,7 @@
 
 namespace RailwayWizardTest
 {
-constexpr auto Flags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+constexpr auto WizardTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 using enum ERailwayWizardPage;
 
 /** Provisional test data near Gernrode (SELKETALBAHN_REFERENCE): not surveyed, height system unknown. */
@@ -150,6 +150,9 @@ inline void Purge(const TMap<FString, FString>& Clean, const FRailwayRouteDraft&
 			if (!IFileManager::Get().DeleteDirectory(*Path, false, false)) break; // only while empty
 	}
 	IAssetRegistry::GetChecked().ScanModifiedAssetFiles(Files);
+	// Assets that are still in memory must not be written again when a later test saves everything.
+	for (TObjectIterator<UPackage> It; It; ++It)
+		if (It->GetName().Contains(Draft.RouteId)) It->SetDirtyFlag(false);
 }
 
 inline void CheckRoute(FAutomationTestBase& Test, const FRailwayRouteDraft& Draft)

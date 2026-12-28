@@ -85,7 +85,7 @@ bool RouteHas(FName Code) { return URailwayEditorSubsystem::Get()->Issues().Cont
 
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainRulesTest, "Railway.Editor.Terrain.Rules", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainRulesTest, "Railway.Editor.Terrain.Rules", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTerrainRulesTest::RunTest(const FString&)
 {
 	using namespace RailwayTerrainTest;
@@ -154,7 +154,7 @@ bool FRailwayTerrainRulesTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainCreateTest, "Railway.Editor.Terrain.Create", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainCreateTest, "Railway.Editor.Terrain.Create", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTerrainCreateTest::RunTest(const FString&)
 {
 	using namespace RailwayTerrainTest;
@@ -228,7 +228,7 @@ bool FRailwayTerrainCreateTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainInterruptionTest, "Railway.Editor.Terrain.Interruption", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainInterruptionTest, "Railway.Editor.Terrain.Interruption", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTerrainInterruptionTest::RunTest(const FString&)
 {
 	using namespace RailwayTerrainTest;
@@ -386,7 +386,7 @@ bool FRailwayTerrainInterruptionTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainLaterTest, "Railway.Editor.Terrain.Later", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainLaterTest, "Railway.Editor.Terrain.Later", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTerrainLaterTest::RunTest(const FString&)
 {
 	using namespace RailwayTerrainTest;
@@ -582,7 +582,7 @@ bool FRailwayTerrainLaterTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEnvironmentTest, "Railway.Editor.Terrain.Environment", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayEnvironmentTest, "Railway.Editor.Terrain.Environment", RailwayWizardTest::WizardTestFlags)
 bool FRailwayEnvironmentTest::RunTest(const FString&)
 {
 	using namespace RailwayTerrainTest;
@@ -897,7 +897,7 @@ bool TerrainTour(FAutomationTestBase& Test, const TSharedRef<FTerrainTour>& Run)
 }
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainWindowTest, "Railway.Editor.Terrain.Window", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainWindowTest, "Railway.Editor.Terrain.Window", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTerrainWindowTest::RunTest(const FString&)
 {
 	using namespace RailwayTerrainTest;
@@ -911,7 +911,7 @@ bool FRailwayTerrainWindowTest::RunTest(const FString&)
 }
 
 /** Needs the files of the user: -RealRouteData=<folder>, optional -RealRouteWidth=<m>. They are only read. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainRealTest, "Railway.Editor.Terrain.RealRoute", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTerrainRealTest, "Railway.Editor.Terrain.RealRoute", RailwayWizardTest::WizardTestFlags)
 bool FRailwayTerrainRealTest::RunTest(const FString&)
 {
 	using namespace RailwayTerrainTest;

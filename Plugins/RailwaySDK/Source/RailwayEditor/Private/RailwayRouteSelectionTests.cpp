@@ -105,7 +105,7 @@ bool HasRouteIssue(FName Code) { return URailwayEditorSubsystem::Get()->Issues()
 bool RouteIsSelected() { const auto& Items = URailwayEditorSubsystem::Get()->Selection(); return Items.Num() == 1 && Items[0].Kind == RailwaySelection::Route; }
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayRouteLevelTest, "Railway.Editor.RouteLevel", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayRouteLevelTest, "Railway.Editor.RouteLevel", RailwayWizardTest::WizardTestFlags)
 bool FRailwayRouteLevelTest::RunTest(const FString&)
 {
 	FMadeRoute Made(*this);
@@ -241,7 +241,7 @@ bool FRailwayRouteLevelTest::RunTest(const FString&)
 }
 
 /** MQA-002: Open Route from the level of another route, with unsaved changes there. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayOpenRouteTest, "Railway.Editor.OpenRoute", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayOpenRouteTest, "Railway.Editor.OpenRoute", RailwayWizardTest::WizardTestFlags)
 bool FRailwayOpenRouteTest::RunTest(const FString&)
 {
 	const auto First = MakeShared<FMadeRoute>(*this), Second = MakeShared<FMadeRoute>(*this, TEXT("11.300000"));
@@ -301,7 +301,7 @@ bool FRailwayOpenRouteTest::RunTest(const FString&)
 }
 
 /** The route refers to its level since schema 3. Undo and an interrupted creation must respect that. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayRouteLevelUndoTest, "Railway.Editor.RouteLevelUndo", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayRouteLevelUndoTest, "Railway.Editor.RouteLevelUndo", RailwayWizardTest::WizardTestFlags)
 bool FRailwayRouteLevelUndoTest::RunTest(const FString&)
 {
 	FScope Scope;
@@ -360,7 +360,7 @@ bool FRailwayRouteLevelUndoTest::RunTest(const FString&)
 }
 
 /** Every row of the outliner, without the mouse, so that it also runs without rendering. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwaySelectionRowsTest, "Railway.Editor.Selection.Rows", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwaySelectionRowsTest, "Railway.Editor.Selection.Rows", RailwayWizardTest::WizardTestFlags)
 bool FRailwaySelectionRowsTest::RunTest(const FString&)
 {
 	const auto Made = MakeShared<FMadeRoute>(*this);
@@ -408,7 +408,7 @@ bool FRailwaySelectionRowsTest::RunTest(const FString&)
 }
 
 /** Rows are clicked with press and release in different frames, as a hand does it. -RailwaySelectionLevel=<level> uses an existing route instead of a new one. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwaySelectionMouseTest, "Railway.Editor.Selection.Mouse", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwaySelectionMouseTest, "Railway.Editor.Selection.Mouse", RailwayWizardTest::WizardTestFlags)
 bool FRailwaySelectionMouseTest::RunTest(const FString&)
 {
 	if (GUsingNullRHI) { AddInfo(TEXT("NOT RUN: rows have no place on the screen without rendering. Run with -RenderOffscreen.")); return true; }
@@ -494,7 +494,7 @@ bool FRailwaySelectionMouseTest::RunTest(const FString&)
 }
 
 /** The editor was started with the level of a route: -RailwayRestartLevel=<level>. Nothing is opened by the test. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwaySelectionRestartTest, "Railway.Editor.Selection.Restart", RailwayWizardTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwaySelectionRestartTest, "Railway.Editor.Selection.Restart", RailwayWizardTest::WizardTestFlags)
 bool FRailwaySelectionRestartTest::RunTest(const FString&)
 {
 	FString Level;

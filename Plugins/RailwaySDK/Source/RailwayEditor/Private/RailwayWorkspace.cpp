@@ -93,10 +93,16 @@ void RailwayWorkspace::ExtendLayout(FLayoutExtender& Extender)
 			if (Contains(Splitter, OutlinerTab)) return;
 			Splitter->InsertBefore(Viewport, FTabManager::NewStack()->SetSizeCoefficient(Viewport->GetSizeCoefficient() * .28f)->AddTab(OutlinerTab, ETabState::ClosedTab));
 		});
+	// The height profile needs the width of the viewport and room of its own below it.
+	Extender.ExtendSplitter(LevelEditorTabIds::LevelEditorViewport, ESplitterExtensionOrientation::ParentVerticalSplitter,
+		[](TSharedRef<FTabManager::FSplitter> Splitter, TSharedRef<FTabManager::FLayoutNode> Viewport)
+		{
+			if (Contains(Splitter, HeightProfileTab)) return;
+			Splitter->InsertAfter(Viewport, FTabManager::NewStack()->SetSizeCoefficient(Viewport->GetSizeCoefficient() * .7f)->AddTab(HeightProfileTab, ETabState::ClosedTab));
+		});
 	Add(LevelEditorTabIds::LevelEditorSelectionDetails, PropertiesTab);
 	Add(LevelEditorTabIds::LevelEditorSelectionDetails, PlacementTab);
 	Add(LevelEditorTabIds::LevelEditorSelectionDetails, SnappingTab);
-	Add(LevelEditorTabIds::Sequencer, HeightProfileTab);
 	Add(LevelEditorTabIds::Sequencer, ValidationTab);
 }
 

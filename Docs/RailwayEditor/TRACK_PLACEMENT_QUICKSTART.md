@@ -40,7 +40,7 @@ KML-Linien sind nur zum Ansehen da. Gleise rasten nicht an ihnen ein.
 
 ## Verbinden
 
-Nahe an einem Gleisende rastet die Maus ein. Passen Lage, Richtung, Höhe, Neigung, Überhöhung und Spurweite, wird verbunden (*Auto Connect*). Bei *Manual Connect* bestätigt **Connect Ends** oder die Taste C. Weichen folgen in Build 009.
+Nahe an einem Gleisende rastet die Maus ein. Passen Lage, Richtung, Höhe, Neigung, Überhöhung und Spurweite, wird verbunden (*Auto Connect*). Bei *Manual Connect* bestätigt **Connect Ends** oder die Taste C. Weichen folgen in Build 007.
 
 ## Auswählen und Ändern
 

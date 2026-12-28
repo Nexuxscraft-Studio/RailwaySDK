@@ -68,6 +68,27 @@ enum class ERailwayConnectMode : uint8
 	None UMETA(DisplayName = "No Connect")
 };
 
+/** What stays in its place when the length or curvature of laid track changes. */
+UENUM()
+enum class ERailwayHold : uint8
+{
+	/** Everything behind the segment moves. */
+	Start UMETA(DisplayName = "Start Stays"),
+	/** Everything in front of the segment moves. */
+	End UMETA(DisplayName = "End Stays"),
+	/** Both ends of the track stay; the straights beside the curve take up the change. */
+	Both UMETA(DisplayName = "Both Ends Stay")
+};
+
+UENUM()
+enum class ERailwayChangeHeights : uint8
+{
+	/** Heights stay and gradients are calculated again. */
+	KeepHeights UMETA(DisplayName = "Keep Heights"),
+	/** Gradients stay and later heights change. */
+	KeepGradients UMETA(DisplayName = "Keep Gradients")
+};
+
 UENUM()
 enum class ERailwaySelectUnit : uint8 { Segment, Section, Track };
 
@@ -223,6 +244,46 @@ public:
 	/** What a click in Select Track selects. */
 	UPROPERTY(config, EditAnywhere, Category = "Selection")
 	ERailwaySelectUnit SelectUnit = ERailwaySelectUnit::Segment;
+
+	/** Which end stays when a segment gets another length or radius. */
+	UPROPERTY(config, EditAnywhere, Category = "Changing Track", meta = (DisplayName = "Fixed Ends"))
+	ERailwayHold Hold = ERailwayHold::Start;
+
+	/** Whether heights or gradients stay when lengths, heights or gradients change. */
+	UPROPERTY(config, EditAnywhere, Category = "Changing Track", meta = (DisplayName = "Heights"))
+	ERailwayChangeHeights ChangeHeights = ERailwayChangeHeights::KeepHeights;
+
+	/** Transitions beside a curve take over its new curvature. */
+	UPROPERTY(config, EditAnywhere, Category = "Changing Track", meta = (DisplayName = "Transitions Follow"))
+	bool bTransitionsFollow = true;
+
+	/** Vertical curve of new points in the height profile. It becomes shorter where there is less room. */
+	UPROPERTY(config, EditAnywhere, Category = "Changing Track", meta = (DisplayName = "New Vertical Curve (m)", ClampMin = "0.01", UIMin = "5", UIMax = "300"))
+	double NewVerticalCurveMeters = 30;
+
+	/** How much the height profile stretches heights against lengths. */
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (ClampMin = "1", ClampMax = "1000"))
+	double VerticalExaggeration = 10;
+
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile")
+	bool bProfileTerrain = true;
+
+	/** Terrain beside the track as thin lines. */
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile")
+	bool bProfileSideTerrain = false;
+
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Side Distance (m)", ClampMin = "0.5", ClampMax = "100"))
+	double ProfileSideMeters = 5;
+
+	/** Limits for heights suggested from the terrain. 0: not entered yet. There is no built-in value, because it depends on the railway. */
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Suggestion: Largest Gradient (per mille)", ClampMin = "0", ClampMax = "499"))
+	double SuggestGradePerMille = 0;
+
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Suggestion: Vertical Radius (m)", ClampMin = "0"))
+	double SuggestRadiusMeters = 0;
+
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Suggestion: Height above Terrain (m)"))
+	double SuggestAboveMeters = 0.5;
 
 	/** Route for which ElevationMeters was set. Another route starts with its own height. */
 	UPROPERTY(config)
