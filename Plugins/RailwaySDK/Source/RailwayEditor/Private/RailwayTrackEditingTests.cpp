@@ -229,7 +229,7 @@ bool FRailwayTracksUndoTest::RunTest(const FString&)
 	Hand.Lay.Finish();
 	TestTrue(TEXT("Laid with construction"), Editing().Tracks().Last().Stored()->Visual == Visual);
 	TestEqual(TEXT("Rail distance"), Editing().Tracks().Last().Data.CantReferenceWidthMeters, 1.05, 1e-6);
-	{ // Constructions do not name their gauge (ED-O17); the length of the sleeper is the only hint.
+	{ // This construction does not state its gauge, so the length of the sleeper is the only hint.
 		const TStrongObjectPtr<URailwayTrackVisualDefinition> Copy(DuplicateObject(Visual.LoadSynchronous(), GetTransientPackage()));
 		const TStrongObjectPtr<URailwaySleeperDefinition> Tie(DuplicateObject(Copy->Sleeper.LoadSynchronous(), GetTransientPackage()));
 		Copy->Sleeper = Tie.Get();

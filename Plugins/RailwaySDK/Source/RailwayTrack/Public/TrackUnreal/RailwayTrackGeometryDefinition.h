@@ -90,6 +90,8 @@ struct RAILWAYTRACK_API FRailwayStoredTrack
 	UPROPERTY(VisibleAnywhere, Category = "Track")
 	double ParallelOffsetMeters = 0;
 
+	/** Construction at one end. Track that is laid on from there continues with it. */
+	const TSoftObjectPtr<URailwayTrackVisualDefinition>& VisualAt(ERailwayTrackEnd End) const { return End == ERailwayTrackEnd::Start || VisualChanges.IsEmpty() ? Visual : VisualChanges.Last().Visual; }
 	/** All constructions of a track with this length, at least one, without gaps. */
 	TArray<FRailwayVisualRange> GetVisualRanges(double LengthMeters) const;
 	/** Empty if the changes are valid for this length, otherwise the reason. */
