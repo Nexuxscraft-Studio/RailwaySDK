@@ -35,6 +35,8 @@ Railway::Rendering::FTrackbedSectionDesc DescribeTrackbed(const URailwayTrackbed
 	Result.TileAlong = Bed.TileLengthAlongMeters;
 	Result.TileAcross = Bed.TileLengthAcrossMeters;
 	Result.RegionCount = static_cast<uint16>(Bed.MaterialRegionNames.Num());
+	Result.SideDepth = Bed.SideDepthMeters();
+	Result.bBallast = Bed.Form == ERailwayTrackbedForm::Ballast;
 	for (const auto& Point : Bed.MakeTopSurface())
 		Result.TopSurface.push_back({Point.PositionMeters.X, Point.PositionMeters.Y,
 			static_cast<Railway::Rendering::EAnchor>(Point.Anchor), static_cast<Railway::Rendering::EProfileEdge>(Point.Edge), Point.MaterialRegion});
@@ -61,7 +63,7 @@ struct FVisualHash
 
 	void Section(const Railway::Rendering::FCompiledSection& S)
 	{
-		Add(S.bClosed, S.Perimeter, S.MaxRadius, S.Area, S.Ring.size());
+		Add(S.bClosed, S.bBallast, S.EndRegion, S.Perimeter, S.MaxRadius, S.Area, S.Ring.size());
 		for (const auto& P : S.Ring)
 			Add(P.ProfileVertex, P.W, P.Z, P.NU, P.NV, P.DU, P.DV, P.Perimeter, P.Region, P.Anchor);
 		Add(S.Strips.size());
@@ -109,7 +111,7 @@ struct FVisualHash
 		}
 		if (V.Sleepers)
 		{
-			Add(V.Sleepers->Spacing, V.Sleepers->GridOffset, V.Sleepers->Height, V.Sleepers->Length, V.Sleepers->Seed, V.Sleepers->Variants.size());
+			Add(V.Sleepers->Spacing, V.Sleepers->GridOffset, V.Sleepers->Height, V.Sleepers->Length, V.Sleepers->Width, V.Sleepers->Seed, V.Sleepers->Variants.size());
 			for (const auto& I : V.Sleepers->Variants) Instance(I);
 		}
 		Add(V.Fasteners.size());
@@ -188,6 +190,12 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 	OutReport = {};
 	FVisualResolver Resolver{OutReport, {}};
 	if (!Resolver.Validate(Visual, TEXT("Visual"))) return {};
+	if (!Visual->AcceptsGauge(Gauge.Gauge))
+	{
+		OutReport.Issues.push_back({Railway::Rendering::ERenderIssueSeverity::Error, Railway::Rendering::ERenderIssueCode::GaugeSourceMismatch,
+			0, Gauge.Gauge, Visual->NominalGaugeMeters, "Visual.NominalGaugeMeters"});
+		return {};
+	}
 	auto Result = std::make_shared<Railway::Rendering::FCompiledTrackVisual>();
 	Result->Gauge = Gauge;
 	if (Visual->RailGeometryMode == ERailwayRailGeometryMode::ProceduralProfile)
@@ -307,6 +315,7 @@ Railway::Rendering::FCompiledTrackVisualPtr CompilePreviewVisual(const URailwayT
 		if (!Resolver.Validate(Sleeper, TEXT("Sleeper"))) return {};
 		auto& Layout = Result->Sleepers.emplace();
 		Layout.Length = Sleeper->NominalLengthMeters;
+		Layout.Width = Sleeper->NominalWidthMeters;
 		Layout.Height = Sleeper->NominalHeightMeters;
 		Layout.Spacing = Visual->SleeperSpacingMeters;
 		Layout.GridOffset = Visual->SleeperGridOffsetMeters;

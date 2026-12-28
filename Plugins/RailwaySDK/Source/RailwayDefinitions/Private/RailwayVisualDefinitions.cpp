@@ -180,7 +180,7 @@ TArray<FRailwayTrackbedVertex> URailwayTrackbedDefinition::MakeTopSurface() cons
 	if (bBallast) Add(-TopWidthLeftMeters - SideSlopeLeft * DepthMeters, TopHeightMeters - DepthMeters, Side, ERailwayCrossSectionAnchor::Level);
 	Add(-TopWidthLeftMeters, TopHeightMeters, 0, ERailwayCrossSectionAnchor::Track);
 	Add(0, TopHeightMeters + CrownMeters, 0, ERailwayCrossSectionAnchor::Track);
-	Add(TopWidthRightMeters, TopHeightMeters, bBallast ? Side : 0, ERailwayCrossSectionAnchor::Track);
+	Add(TopWidthRightMeters, TopHeightMeters, Side, ERailwayCrossSectionAnchor::Track); // ballast: the slope; slab: its sides
 	if (bBallast) Add(TopWidthRightMeters + SideSlopeRight * DepthMeters, TopHeightMeters - DepthMeters, Side, ERailwayCrossSectionAnchor::Level);
 	return Result;
 }
