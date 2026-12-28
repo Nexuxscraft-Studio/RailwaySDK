@@ -428,6 +428,7 @@ bool FRailwayConstructionRingTest::RunTest(const FString&)
 		auto& Data = AddTrack(*Asset, Names[I], 0, UE_DOUBLE_PI * Radius, Gravel.Visual).Data;
 		Data.StartPositionMeters = {0, I ? 2 * Radius : 0};
 		Data.StartHeadingRadians = I ? UE_DOUBLE_PI : 0;
+		Data.HorizontalElements[0].Type = ERailwayHorizontalElementType::Arc;
 		Data.HorizontalElements[0].StartCurvaturePerMeter = Data.HorizontalElements[0].EndCurvaturePerMeter = 1 / Radius;
 	}
 	Connect(*Asset, Names[0], EEnd::End, Names[1], EEnd::Start);
