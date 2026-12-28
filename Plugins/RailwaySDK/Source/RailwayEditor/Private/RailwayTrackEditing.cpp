@@ -16,6 +16,7 @@
 #include "LandscapeProxy.h"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
+#include "RenderGeometry/Constructions.h"
 #include "RailwayEditorLog.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayVisualCompiler.h"
@@ -1163,7 +1164,11 @@ bool URailwayTrackEditing::SetVisualBlend(FName TrackId, int32 Change, double Me
 			return false;
 		}
 		Meters = FMath::Min(Meters, Largest);
-		if (Meters < FRailwayStoredTrack::MinVisualDistance) Meters = 0;
+		if (Meters < Railway::Rendering::K_MinBlend)
+		{
+			Error = FText::Format(LOCTEXT("BlendShort", "A transition shorter than {0} m cannot be shown. Enter 0 for a change in one place."), Metres(Railway::Rendering::K_MinBlend, 1));
+			return false;
+		}
 	}
 	if (Old->VisualChanges[Change].BlendMeters == Meters) return true;
 	auto* Asset = View->Asset.Get();

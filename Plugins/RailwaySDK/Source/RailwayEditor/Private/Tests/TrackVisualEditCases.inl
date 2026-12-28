@@ -111,6 +111,17 @@ inline void LooksPainted(const FCheck& C)
 	C.Near("Room up to the end", LargestBlend(FLookList{{0, 1}, {95, 2}}, 1, 100), 10, 1e-12);
 	C.Near("Room up to a change", LargestBlend(FLookList{{0, 1}, {40, 2}, {50, 3}}, 1, 100), 19.998, 1e-12);
 	C.Near("Room up to a transition", LargestBlend(FLookList{{0, 1}, {40, 2, 10}, {50, 3}}, 2, 100), 10, 1e-12);
+	C.Near("Room behind a change", LargestBlend(FLookList{{0, 1}, {40, 2}, {50, 3}}, 2, 100), 19.998, 1e-12);
+	{
+		const FLookList Full{{0, 1}, {40, 2}, {50, 3, LargestBlend(FLookList{{0, 1}, {40, 2}, {50, 3}}, 2, 100)}};
+		const FStationPiece Turn[]{{0, 100, 100, 0}};
+		const FLookSource Once[]{{Full, 100, Turn}};
+		const auto There = CarryLooks(Once, 100);
+		const FLookSource Twice[]{{There.Looks, 100, Turn}};
+		const auto Back = CarryLooks(Twice, 100);
+		Expect(C, "The largest transition survives turning twice", Back.Looks, Full);
+		C.Near("Nothing lost", double(There.Lost.size() + Back.Lost.size()), 0, 0);
+	}
 	C.Near("No room", LargestBlend(FLookList{{0, 1}, {40, 2, 20}, {50, 3}}, 2, 100), 0, 0);
 	C.Near("No change", LargestBlend(FLookList{{0, 1}}, 0, 100), 0, 0);
 }

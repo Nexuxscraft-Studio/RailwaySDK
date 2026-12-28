@@ -57,7 +57,12 @@ struct FBedBlend
 {
 	double Station = 0, Length = 0; // m
 	const FCompiledSection *Before = nullptr, *After = nullptr;
-	bool Reaches(double S0, double S1) const { return S0 <= Station + Length / 2 && S1 >= Station - Length / 2; }
+	std::int32_t Construction = 0; // the one behind the station
+	// Only the two constructions at the station take part, also if the transition ends exactly where a third one begins.
+	bool Reaches(const FChunkRange &C) const
+	{
+		return (C.Construction == Construction || C.Construction == Construction - 1) && C.S0.Value <= Station + Length / 2 && C.S1.Value >= Station - Length / 2;
+	}
 };
 RAILWAYRENDERING_API bool CanBlend(const FCompiledTrackVisual &Before, const FCompiledTrackVisual &After);
 struct FChunkMeshRequest

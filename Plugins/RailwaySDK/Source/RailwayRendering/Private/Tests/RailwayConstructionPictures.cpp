@@ -147,6 +147,9 @@ bool FRailwayConstructionPicturesTest::RunTest(const FString&)
 	Picture(TEXT("02_blend_low"), TEXT("Main"), 40, 6, 5, .7);
 	Picture(TEXT("03_ballast_slab"), TEXT("Main"), 70, 5, 5, 2.5);
 	Picture(TEXT("04_ballast_seen_from_slab"), TEXT("Main"), 70, -5, 5, 2.5);
+	Camera->ShowFlags.SetDynamicShadows(false); // a dark place that stays would be a gap
+	Picture(TEXT("04_ballast_seen_from_slab_no_shadow"), TEXT("Main"), 70, -5, 5, 2.5);
+	Camera->ShowFlags.SetDynamicShadows(true);
 	Picture(TEXT("05_slab_end"), TEXT("Main"), 100, -5, 4, 1);
 	Picture(TEXT("06_slab_below"), TEXT("Main"), 97, -4, 4, -2);
 	Picture(TEXT("07_ballast_starts_on_cant"), TEXT("Main"), 115, 6, -4, 2);

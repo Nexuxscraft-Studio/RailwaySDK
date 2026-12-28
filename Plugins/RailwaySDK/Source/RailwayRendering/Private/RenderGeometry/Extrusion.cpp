@@ -113,7 +113,7 @@ ERenderStatus BuildChunkMesh(const FTrackAlignment &A, const FCompiledTrackVisua
 			}
 		for (const auto &B : Request.Blends)
 		{
-			if (!B.Reaches(Chunk->S0.Value, Chunk->S1.Value)) continue;
+			if (!B.Reaches(*Chunk)) continue;
 			if (!B.Before || !B.After || !(B.Length > 0) || B.Before->Ring.size() != Bed->Ring.size() || B.After->Ring.size() != Bed->Ring.size())
 				return Fail(ERenderIssueCode::InvalidSettings, "Trackbed.Blend", B.Station);
 			Blends.push_back(B);

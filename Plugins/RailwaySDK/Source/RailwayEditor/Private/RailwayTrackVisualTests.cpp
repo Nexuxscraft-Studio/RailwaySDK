@@ -538,6 +538,7 @@ bool FRailwayTracksVisualRangesTest::RunTest(const FString&)
 	TestEqual(TEXT("Room for a transition"), Editing().LargestVisualBlend(Id, 1, Why), 79.998, 1e-9);
 	Refused(TEXT("Transition to simple rails"), [&] { return Editing().SetVisualBlend(Id, 0, 5, Error); }, TEXT("simple rails has no trackbed"));
 	Refused(TEXT("Too long"), [&] { return Editing().SetVisualBlend(Id, 1, 80, Error); }, *InWords(79.998, 3));
+	Refused(TEXT("Too short to be seen"), [&] { return Editing().SetVisualBlend(Id, 1, .05, Error); }, TEXT("Enter 0"));
 	Refused(TEXT("Negative"), [&] { return Editing().SetVisualBlend(Id, 1, -1, Error); }, TEXT("Enter"));
 	Refused(TEXT("Change that does not exist"), [&] { return Editing().SetVisualBlend(Id, 7, 1, Error); }, TEXT("does not exist"));
 	Step(TEXT("Largest transition"), [&] { return Editing().SetVisualBlend(Id, 1, 79.998, Error); });

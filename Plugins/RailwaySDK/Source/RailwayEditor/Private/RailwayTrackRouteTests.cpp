@@ -1601,6 +1601,65 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	Step([this] { TestTrue(TEXT("Redo split and join"), Redo() && Redo()); }, .5f);
 	Shown(TEXT("after redo"));
 
+	// Build 006.9: another construction in a range, an own copy of it, a part with simple rails, and a joint to a neighbour.
+	const FUser Values{*this, []() -> TSharedPtr<SWidget>
+	{
+		const auto Tab = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(RailwayWorkspace::PropertiesTab);
+		return Tab ? Tab->GetContent().ToSharedPtr() : nullptr;
+	}};
+	const auto Target = [] { return RailwayTrackConstruction::Find(URailwayEditorSubsystem::Get()->Selection()); };
+	const auto Bare = [] { FString Text; for (const auto& V : Editing().Tracks()) FRailwayAlignmentData::StaticStruct()->ExportText(Text, &V.Data, nullptr, nullptr, PPF_None, nullptr); return Text; };
+	const auto Geometry = MakeShared<FString>();
+	Step([this, Geometry, Bare, Id]
+	{
+		*Geometry = Bare();
+		FText Error; // its bed has the form Ballast, which a transition needs
+		TestTrue(TEXT("Timber: ") + Error.ToString(), Editing().SetVisual({Id}, TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Timber.DA_SYNTH_TrackVisual_1000_Timber"))), Error));
+		URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Id.ToString()}});
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab);
+	}, .6f);
+	Step([Values, Enter] { Values.Type(TEXT("Range.From"), TEXT("60")); Enter(); }, .4f);
+	Step([Values, Enter] { Values.Type(TEXT("Range.To"), TEXT("130")); Enter(); }, .4f);
+	Step([this, Target, Steps]
+	{
+		if (!TestTrue(TEXT("Range"), Target().Range && Target().Range->From == 60 && Target().Range->To == 130)) return;
+		*Steps = UndoSteps();
+		FText Error;
+		TestTrue(TEXT("Steel in the range: ") + Error.ToString(), RailwayTrackConstruction::Assign(Target(), TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Steel.DA_SYNTH_TrackVisual_1000_Steel"))), Error));
+		TestTrue(TEXT("One undo step"), UndoSteps() == *Steps + 1);
+	}, 1);
+	Shown(TEXT("with another construction"));
+	Shot(TEXT("31_ConstructionInRange"));
+	Step([Values] { Values.Reveal(TEXT("Construction.Copy")); }, .3f);
+	Step([Values] { Values.Click(TEXT("Construction.Copy")); }, 1);
+	Step([this, Target]
+	{
+		if (!TestTrue(TEXT("Own copy"), RailwayTrackConstruction::WhyNotEditable(Target().Only()).IsEmpty())) return;
+		FText Error;
+		TestTrue(TEXT("Another spacing: ") + Error.ToString(), RailwayTrackConstruction::Change(Target().Only(), [](auto& Visual, auto*, FText&) { Visual.SleeperSpacingMeters = .8; return true; }, INVTEXT("Spacing"), Error));
+	}, .5f);
+	Step([Values] { Values.Reveal(TEXT("Construction.Transition")); }, .3f);
+	Step([Values, Enter] { Values.Type(TEXT("Construction.Transition"), TEXT("5")); Enter(); }, .5f);
+	Step([this, Id]
+	{
+		const auto& Changes = Editing().Find(Id)->Stored()->VisualChanges;
+		TestTrue(TEXT("Transition of 5 m"), Changes.Num() == 2 && Changes[0].BlendMeters == 5);
+		FText Error;
+		TestTrue(TEXT("Simple rails in a part: ") + Error.ToString(), Editing().SetVisualRange(Id, 160, 175, {}, Error));
+	}, 1);
+	Shown(TEXT("with four parts"));
+	Shot(TEXT("32_OwnCopyAndTransition"));
+	Step([this, Id, Geometry, Bare]
+	{
+		TestEqual(TEXT("Constructions do not change the geometry"), Bare(), *Geometry);
+		FText Error;
+		TestTrue(TEXT("Split where the construction changes: ") + Error.ToString(), Editing().Split(Id, 130, Error));
+		TestTrue(TEXT("Connected neighbours"), Editing().Tracks().Num() == 2 && Editing().Assets()[0]->Connections.Num() == 1);
+	}, 1);
+	Shown(TEXT("with a joint"));
+	Step([Tour] { Tour->Look(130, 15, 40, 25); }, 1);
+	Shot(TEXT("33_JointOfConstructions"));
+
 	// Save, open again, play
 	Step([this, Tour]
 	{
@@ -1613,7 +1672,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		if (!Tour->Made.Reload(*this)) return;
 		TestTrue(TEXT("Open again"), OpenRoute(Tour->Made));
 		TestEqual(TEXT("Same tracks"), Dump(), Tour->Saved);
-		TestTrue(TEXT("Same actors"), Actors() == 1 && Editing().ActorsAreComplete());
+		TestTrue(TEXT("Same actors"), Actors() == 2 && Editing().ActorsAreComplete());
 		TArray<FRailwayEditorIssue> Issues;
 		Editing().Validate(Issues);
 		for (const auto& I : Issues) if (I.Severity == ERailwayIssueSeverity::Error) AddError(I.What.ToString());

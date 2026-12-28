@@ -156,7 +156,7 @@ std::uint64_t HashChunkMesh(const FChunkRange &C, const FCompiledTrackVisual &V,
 	if (V.RailMesh && V.RailMesh->Mesh.Repeat == ERailMeshRepeat::StretchToFit) H.Add(C.AlignmentDistance);
 	for (const auto &B : Blends)
 	{
-		if (!V.Trackbed || !B.Reaches(C.S0.Value, C.S1.Value)) continue;
+		if (!V.Trackbed || !B.Reaches(C)) continue;
 		H.Add(B.Station); H.Add(B.Length);
 		AddSection(H, *B.Before); AddSection(H, *B.After);
 	}

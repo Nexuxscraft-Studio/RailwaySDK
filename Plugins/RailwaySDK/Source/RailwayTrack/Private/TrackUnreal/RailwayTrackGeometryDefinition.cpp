@@ -37,15 +37,17 @@ FString FRailwayStoredTrack::CheckVisualChanges(double LengthMeters) const
 	// A sum of stations may be a rounding error away from the limit.
 	constexpr double Slack = 1e-9;
 	double Used = 0; // end of the transition before
+	double Free = 0; // from here a transition can begin. Same rule as in front of a change, so that turned track stays valid.
 	for (const auto& Change : VisualChanges)
 	{
 		const double S = Change.StationMeters, Half = Change.BlendMeters / 2;
 		if (!FMath::IsFinite(S) || !FMath::IsFinite(Half) || Half < 0) return TEXT("a change of the construction has no valid station or length");
-		if (S - Half < Used + (Half > 0 ? 0 : MinVisualDistance) - Slack || S < Used + MinVisualDistance - Slack)
+		if ((Half > 0 && S - Half < Free - Slack) || S < Used + MinVisualDistance - Slack)
 			return FString::Printf(TEXT("the change of the construction at %.3f m is too close to the one before or to the start"), S);
 		if (S + FMath::Max(Half, MinVisualDistance) > LengthMeters + Slack)
 			return FString::Printf(TEXT("the change of the construction at %.3f m is too close to the end"), S);
 		Used = S + Half;
+		Free = FMath::Max(Used, S + MinVisualDistance);
 	}
 	return {};
 }
