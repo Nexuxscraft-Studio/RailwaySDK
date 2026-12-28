@@ -10,6 +10,12 @@ struct FChunkSettings
 	double OriginGrid = 1;
 	std::uint32_t MaxVerticesPerChunk = 500000;
 };
+// What a chunk does at one of its two ends.
+struct FChunkEnd
+{
+	bool bBorder = false; // end of a construction or of the track, not only a cut between two chunks
+	bool bCloseRails = false, bCloseBed = false; // nothing equal continues there
+};
 struct FChunkRange
 {
 	std::int32_t Index = -1;
@@ -19,6 +25,8 @@ struct FChunkRange
 	FTrackVec3 Origin;				// route-local m, MATHEMATICS §7
 	std::uint64_t GeometryHash = 0; // §3.7
 	double AlignmentDistance = 0; // m, StretchToFit invalidation
+	std::int32_t Construction = 0; // index of the construction along the track
+	FChunkEnd Start, End;
 };
 RAILWAYRENDERING_API ERenderStatus PartitionAlignment(const Track::FTrackAlignment &, const FChunkSettings &,
 													  std::vector<FChunkRange> &Out, FRenderReport &);

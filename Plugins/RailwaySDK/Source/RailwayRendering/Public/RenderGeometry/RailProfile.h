@@ -44,6 +44,8 @@ struct FTrackbedSectionDesc
     bool bSleeperBottomDatum = false;
     double TileAlong = 1, TileAcross = 1;
     std::uint16_t RegionCount = 1;
+    double SideDepth = 0; // height of vertical sides below the outer points, with an underside; 0: open surface
+    bool bBallast = false; // simple ballast form, which can change into another one of this form
 };
 struct FRingEntry
 {
@@ -65,6 +67,8 @@ struct FCompiledSection
     bool bClosed = true;
     double TileAlong = 1, TileAcross = 1;
     double Perimeter = 0, MaxRadius = 0, Area = 0;
+    bool bBallast = false;
+    std::uint8_t EndRegion = 0; // trackbed: material region of its sides, underside and end faces
 };
 struct FCompiledRail
 {

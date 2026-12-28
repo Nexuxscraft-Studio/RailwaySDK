@@ -1,6 +1,7 @@
 #include "RenderGeometry/Chunking.h"
 #include "RenderGeometry/Extrusion.h"
 #include "RenderGeometry/RenderHash.h"
+#include "ChunkingInternal.h"
 #include "SamplingInternal.h"
 #include <algorithm>
 #include <cmath>
@@ -79,10 +80,9 @@ static void CheckSupport(const FCompiledTrackVisual &V, const Track::FTrackFrame
 }
 
 static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChunkSettings &Settings,
-									 const FCompiledTrackVisual *Visual, std::vector<FChunkRange> &Out,
-									 FRenderReport &Report)
+									 const FCompiledTrackVisual *Visual, FStation From, FStation To, std::int32_t Construction,
+									 std::vector<FChunkRange> &Out, FRenderReport &Report)
 {
-	Out.clear();
 	const double L = A.GetHorizontalLength(), Grid = Settings.OriginGrid;
 	const double Target = Settings.TargetLength, Snap = Settings.SnapDistance;
 	auto Fail = [&](ERenderStatus Status, ERenderIssueCode Code, double S, double Value, double Limit)
@@ -95,7 +95,7 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 		return Fail(ERenderStatus::InvalidInput, ERenderIssueCode::InvalidSettings, 0, Target, 1000);
 
 	std::vector<FStation> Breaks;
-	if (A.SampleStations(FStation(0), FStation(L), 1e300, 1e300, Breaks) != Track::ETrackStatus::Ok)
+	if (A.SampleStations(From, To, 1e300, 1e300, Breaks) != Track::ETrackStatus::Ok)
 		return Fail(ERenderStatus::TrackQueryFailed, ERenderIssueCode::TrackStatus, 0, L, 0);
 	if (Visual && Visual->Trackbed && Visual->Sleepers && Visual->Sleepers->Length > 0 && (Visual->Rail || Visual->RailMesh))
 	{
@@ -192,6 +192,8 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 		}
 	}
 	std::vector<FChunkRange> Built;
+	const auto FirstIndex = static_cast<std::int32_t>(Out.size());
+	const double BedEnd = Bed ? 4. * static_cast<double>(Bed->Strips.size()) : 0;
 	auto Emit = [&](auto &Self, double Lo, double Hi, int Depth) -> ERenderStatus
 	{
 		FChunkRange C;
@@ -199,6 +201,9 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 		C.S1 = FStation(Hi);
 		C.bFirst = Lo == 0;
 		C.bLast = Hi == L;
+		C.Construction = Construction;
+		C.Start.bBorder = Lo == From.Value;
+		C.End.bBorder = Hi == To.Value;
 		std::vector<FStation> Stations;
 		C.AlignmentDistance = A.GetLength3D().Value;
 		double Count = 0;
@@ -242,9 +247,10 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 				Report.Issues.insert(Report.Issues.end(), Prediction.Issues.begin(), Prediction.Issues.end());
 				return Status;
 			}
-			Count = static_cast<double>(2 * (Stations.size() * Ring + (C.bFirst + C.bLast) * Cap));
+			Count = static_cast<double>(2 * (Stations.size() * Ring + (C.Start.bBorder + C.End.bBorder) * Cap));
 		}
 		if (Bed && !Mesh) Count += static_cast<double>(Stations.size() * Bed->Ring.size());
+		Count += (C.Start.bBorder + C.End.bBorder) * BedEnd;
 		if (Count > Settings.MaxVerticesPerChunk)
 		{
 			if (Depth >= 4 || Hi - Lo <= 25)
@@ -263,7 +269,7 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 		C.GeometryHash = HashAlignmentRange(A, C.S0, C.S1);
 		if (!Frame.IsOk() || !End.IsOk() || !C.GeometryHash)
 			return Fail(ERenderStatus::TrackQueryFailed, ERenderIssueCode::TrackStatus, Lo, Hi, L);
-		C.Index = static_cast<std::int32_t>(Built.size());
+		C.Index = FirstIndex + static_cast<std::int32_t>(Built.size());
 		C.D0 = Built.empty() || Built.back().S1.Value != Lo ? Frame.Value.Distance : Built.back().D1;
 		C.D1 = End.Value;
 		auto Round = [Grid](double V) { return std::round(V / Grid) * Grid; };
@@ -272,31 +278,52 @@ static ERenderStatus PartitionRanges(const Track::FTrackAlignment &A, const FChu
 		Built.push_back(C);
 		return ERenderStatus::Ok;
 	};
-	double Start = 0;
-	for (std::int32_t I = 1; Start < L; ++I)
+	double Start = From.Value;
+	// Between constructions short remainders join the chunk beside them.
+	const double Least = Target / 8;
+	for (auto I = static_cast<std::int32_t>(Start / Target) + 1; Start < To.Value; ++I)
 	{
-		double End = I * Target >= L ? L : Boundary(I * Target);
-		if (L - End < Snap)
-			End = L;
+		double End = I * Target >= To.Value ? To.Value : Boundary(I * Target);
+		if (To.Value - End < (To.Value == L ? Snap : Least))
+			End = To.Value;
+		if (End - Start < Least && End < To.Value)
+			continue;
 		const auto Status = Emit(Emit, Start, End, 0);
 		if (Status != ERenderStatus::Ok)
 			return Status;
 		Start = End;
 	}
 	if (Built.empty()) return ERenderStatus::BudgetExceeded;
-	Out.swap(Built);
+	Out.insert(Out.end(), Built.begin(), Built.end());
 	return ERenderStatus::Ok;
+}
+
+// One construction and free ends.
+static ERenderStatus PartitionTrack(const Track::FTrackAlignment &A, const FChunkSettings &Settings, const FCompiledTrackVisual *Visual,
+	std::vector<FChunkRange> &Out, FRenderReport &Report)
+{
+	Out.clear();
+	const auto Status = PartitionRanges(A, Settings, Visual, FStation(0), FStation(A.GetHorizontalLength()), 0, Out, Report);
+	for (auto &C : Out)
+		for (auto *End : {&C.Start, &C.End}) End->bCloseRails = End->bCloseBed = End->bBorder;
+	return Status;
 }
 
 ERenderStatus PartitionAlignment(const Track::FTrackAlignment &A, const FChunkSettings &Settings,
 								 std::vector<FChunkRange> &Out, FRenderReport &Report)
 {
-	return PartitionRanges(A, Settings, nullptr, Out, Report);
+	return PartitionTrack(A, Settings, nullptr, Out, Report);
+}
+
+ERenderStatus PartitionConstruction(const Track::FTrackAlignment &A, const FCompiledTrackVisual &Visual, FStation S0, FStation S1,
+	std::int32_t Construction, std::vector<FChunkRange> &Out, FRenderReport &Report)
+{
+	return PartitionRanges(A, Visual.Settings.Chunks, &Visual, S0, S1, Construction, Out, Report);
 }
 
 ERenderStatus PartitionVisualAlignment(const Track::FTrackAlignment &A, const FCompiledTrackVisual &Visual,
 									   std::vector<FChunkRange> &Out, FRenderReport &Report)
 {
-	return PartitionRanges(A, Visual.Settings.Chunks, &Visual, Out, Report);
+	return PartitionTrack(A, Visual.Settings.Chunks, &Visual, Out, Report);
 }
 }

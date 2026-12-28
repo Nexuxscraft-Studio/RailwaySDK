@@ -52,11 +52,31 @@ public:
 private:
 	FVector ViewLocation() const;
 	bool IsLoading();
+	/** The next build compiles all constructions again. */
+	void Forget();
 	void Build(const URailwayTrackGeometryDefinition& Asset);
 
+	/** A construction of this track, compiled for its gauge. */
+	struct FLook
+	{
+		TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
+		Railway::Rendering::FCompiledTrackVisualPtr Compiled; // null: missing or not fitting
+		Railway::Rendering::FRenderReport Report;
+	};
+	/** What the meshes were built from. */
+	struct FShown
+	{
+		std::shared_ptr<const struct FRailwayAssetTrack> Track;
+		TArray<std::shared_ptr<const Railway::Rendering::FJoinedTrack>> Around;
+		Railway::Rendering::FJointFit Fit;
+	};
+
 	FString Problem;
-	FRailwayAlignmentData Built;
-	TSoftObjectPtr<URailwayTrackVisualDefinition> BuiltVisual;
+	FShown Shown;
+	TArray<FLook> Looks;
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TArray<FRailwayResolvedVisualAssets> LookAssets; // for each of Looks
+	TSharedPtr<class FRailwayAssetTracks> Tracks; // shared by all actors of the asset
 	uint32 BuiltRevision = 0;
 	uint64 LastFrame = 0;
 	FVector LastView = FVector(UE_MAX_FLT); // relative to the track

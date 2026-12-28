@@ -30,6 +30,7 @@ struct FSleeperLayoutDesc
 	std::uint64_t Seed = 0;
 	std::vector<FInstanceAssetDesc> Variants;
 	double Length = 0; // transverse extent in metres
+	double Width = 0;  // extent along the track in metres
 };
 struct FFastenerDesc
 {
@@ -51,12 +52,21 @@ struct FCompiledTrackVisual
 	double RailTileAlong = 1, RailTileAcross = 1; // metres
 };
 using FCompiledTrackVisualPtr = std::shared_ptr<const FCompiledTrackVisual>;
+// Two ballast beds change into each other over a length, half before and half behind the station.
+struct FBedBlend
+{
+	double Station = 0, Length = 0; // m
+	const FCompiledSection *Before = nullptr, *After = nullptr;
+	bool Reaches(double S0, double S1) const { return S0 <= Station + Length / 2 && S1 >= Station - Length / 2; }
+};
+RAILWAYRENDERING_API bool CanBlend(const FCompiledTrackVisual &Before, const FCompiledTrackVisual &After);
 struct FChunkMeshRequest
 {
 	const FChunkRange *Chunk;
 	std::int32_t Lod;
 	bool bRails = true, bTrackbed = true;
 	std::vector<FStation>* DebugSamplerCuts = nullptr; // caller-owned, optional, filled synchronously
+	std::span<const FBedBlend> Blends{}; // of the whole track; others than those of this chunk are ignored
 };
 RAILWAYRENDERING_API ERenderStatus BuildChunkMesh(const Track::FTrackAlignment &, const FCompiledTrackVisual &,
 												  const FChunkMeshRequest &, FRenderMeshBuffers &Out, FSamplingStats &,

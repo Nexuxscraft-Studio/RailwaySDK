@@ -325,8 +325,8 @@ public:
 	FRailwayDataProvenance Provenance;
 
 	/**
-	 * Upper surface from left to right for every form. Region 0 is the top; the slopes of the form Ballast use region 1 if
-	 * there is one. The number of points and their anchors depend only on the form, so two beds of one form can be blended.
+	 * Upper surface from left to right for every form. Region 0 is the top; the slopes of the form Ballast and the sides
+	 * of the form Slab use region 1 if there is one. The number of points and their anchors depend only on the form, so two beds of one form can be blended.
 	 */
 	TArray<FRailwayTrackbedVertex> MakeTopSurface() const;
 	/** Height of vertical sides below the outer points, closed by an underside; 0: an open surface. */
