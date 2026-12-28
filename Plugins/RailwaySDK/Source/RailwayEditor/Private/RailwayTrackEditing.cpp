@@ -39,6 +39,16 @@ constexpr double SamePlace = 1e-3; // m, ends closer than this are examined for 
 FIntPoint CellOf(double X, double Y) { return {int32(FMath::FloorToDouble(X / EndCell)), int32(FMath::FloorToDouble(Y / EndCell))}; }
 FTrackElementId NewElementId() { return Unreal::ToElementId(FGuid::NewGuid()); }
 FText Metres(double Value, int32 Digits = 2) { return RailwayTrackText::Number(Value, Digits); }
+/** Part of a construction that a message of the compiler is about, in the words of the user. The message itself names fields. */
+FText PartOf(const FString& Field)
+{
+	if (Field.StartsWith(TEXT("Sleeper"))) return LOCTEXT("PartSleeper", "its sleeper");
+	if (Field.StartsWith(TEXT("Fastener"))) return LOCTEXT("PartFastener", "one of its fasteners");
+	if (Field.StartsWith(TEXT("Trackbed")) || Field.StartsWith(TEXT("TopSurface"))) return LOCTEXT("PartTrackbed", "its trackbed");
+	if (Field.Contains(TEXT("Material"))) return LOCTEXT("PartMaterial", "one of its materials");
+	if (Field.StartsWith(TEXT("Rail")) || Field.StartsWith(TEXT("Lods")) || Field.StartsWith(TEXT("Gauge"))) return LOCTEXT("PartRail", "its rail");
+	return LOCTEXT("PartValue", "one of its parts");
+}
 }
 
 int32 FRailwayTrackView::ElementAt(double Station) const
@@ -490,6 +500,12 @@ FText URailwayTrackEditing::CheckVisual(const TSoftObjectPtr<URailwayTrackVisual
 	const auto* Definition = Visual.LoadSynchronous();
 	const FText Name = FText::FromString(Visual.GetAssetName());
 	if (!Definition) return FText::Format(LOCTEXT("VisualMissing", "The construction {0} could not be loaded. Choose another one."), Name);
+	if (!Definition->AcceptsGauge(Gauge))
+	{
+		// Whole millimetres, unless that would hide the difference.
+		const int32 Digits = FMath::Abs(Gauge - Definition->NominalGaugeMeters) < 1e-3 ? 2 : 0;
+		return FText::Format(LOCTEXT("VisualGauge", "The construction {0} is made for a gauge of {1} mm, but the track has {2} mm. Choose another one."), Name, Metres(Definition->NominalGaugeMeters * 1000, Digits), Metres(Gauge * 1000, Digits));
+	}
 	Railway::Rendering::FRenderReport Report;
 	double Centres = 0;
 	// The rails follow the gauge. A cant refers to Width and keeps its angle, also if the rails of this construction are a few centimetres nearer.
@@ -498,7 +514,8 @@ FText URailwayTrackEditing::CheckVisual(const TSoftObjectPtr<URailwayTrackVisual
 		FString Why;
 		for (const auto& Issue : Report.Issues)
 			if (Issue.Severity == Railway::Rendering::ERenderIssueSeverity::Error) { Why = UTF8_TO_TCHAR(Issue.Field.c_str()); break; }
-		return FText::Format(LOCTEXT("VisualUnfit", "The construction {0} does not fit a gauge of {1} mm: {2}. Choose another one."), Name, Metres(Gauge * 1000, 0), FText::FromString(Why));
+		UE_LOG(LogRailwayEditor, Log, TEXT("Construction %s does not fit a gauge of %g mm: %s"), *Visual.ToString(), Gauge * 1000, *Why);
+		return FText::Format(LOCTEXT("VisualUnfit", "The construction {0} cannot be used at a gauge of {1} mm: {2} is missing, has invalid values or does not fit the gauge. Correct the construction or choose another one."), Name, Metres(Gauge * 1000, 0), PartOf(Why));
 	}
 	if (Width <= 0) OutWidth = Centres;
 	double Sleeper = 0;
@@ -512,8 +529,8 @@ FText URailwayTrackEditing::CheckVisual(const TSoftObjectPtr<URailwayTrackVisual
 	{
 		if (Sleeper <= Centres)
 			return FText::Format(LOCTEXT("SleeperShort", "The sleepers of {0} are {1} m long and do not reach both rails at a gauge of {2} mm. Choose another construction."), Name, Metres(Sleeper), Metres(Gauge * 1000, 0));
-		// Constructions do not name their gauge yet (ED-O17); a very long sleeper is the only hint.
-		if (Sleeper > 2.3 * Gauge)
+		// Without a stated gauge a very long sleeper is the only hint.
+		if (Definition->NominalGaugeMeters == 0 && Sleeper > 2.3 * Gauge)
 			OutWarning = FText::Format(LOCTEXT("SleeperLong", "The sleepers of {0} are {1} m long, which is unusual for a gauge of {2} mm. The construction may be made for another gauge."), Name, Metres(Sleeper), Metres(Gauge * 1000, 0));
 	}
 	return {};
@@ -563,6 +580,7 @@ bool URailwayTrackEditing::CanEdit(FText& WhyNot)
 /** CanEdit runs in every frame and uses what was known at the last refresh; a change looks at the files again. */
 bool URailwayTrackEditing::CanChange(FText& WhyNot)
 {
+	Notes.Reset();
 	Reread();
 	return CanEdit(WhyNot);
 }
@@ -884,6 +902,7 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 			}
 			const FVector2D Kept = View->Range(Range.Key, Range.Value);
 			Moved.Add({Entry.Key, Piece.Data.SegmentId, {{Kept.X, Kept.Y, 0, Kept.Y - Kept.X}}});
+			RailwayTrackVisuals::Carry({{Old, View->Track->GetHorizontalLength(), std::span(Moved.Last().Pieces.GetData(), size_t(Moved.Last().Pieces.Num()))}}, Piece, Kept.Y - Kept.X, Edit.Notes);
 			Piece.Sections.Reset();
 			for (auto Section : Old.Sections)
 			{
@@ -1023,21 +1042,133 @@ bool URailwayTrackEditing::SetName(const FRailwaySelectionItem& Item, const FTex
 bool URailwayTrackEditing::SetVisual(const TArray<FName>& TrackIds, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, FText& Error)
 {
 	if (!CanChange(Error)) return false;
+	TArray<FText> Warnings;
 	for (const FName Id : TrackIds)
-		if (const auto* View = Find(Id))
-		{
-			double Width;
-			FText Warning;
-			Error = CheckVisual(Visual, View->Data.GaugeMeters, View->Data.GaugeMeasurementDepthMeters, View->Data.CantReferenceWidthMeters, Width, Warning);
-			if (!Error.IsEmpty()) return false;
-		}
+		if (const auto* View = Find(Id); View && !CanLook(*View, Visual, Warnings, Error)) return false;
 	FEdit Edit(*this, LOCTEXT("VisualUndo", "Change Track Construction"));
+	Edit.Notes = MoveTemp(Warnings);
 	for (const FName Id : TrackIds)
 		if (const auto* View = Find(Id))
 		{
 			Edit.Touch(View->Asset.Get());
-			View->Asset->FindTrack(Id)->Visual = Visual; // only the look: no value of the geometry changes
+			// Only the look: no value of the geometry changes.
+			auto& Stored = *View->Asset->FindTrack(Id);
+			Stored.Visual = Visual;
+			Stored.VisualChanges.Reset();
 		}
+	return Edit.Finish(Error);
+}
+
+/** Whether a track may get this construction. A warning is added once, also for several tracks. */
+bool URailwayTrackEditing::CanLook(const FRailwayTrackView& View, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, TArray<FText>& Warnings, FText& Error)
+{
+	double Width;
+	FText Warning;
+	Error = CheckVisual(Visual, View.Data.GaugeMeters, View.Data.GaugeMeasurementDepthMeters, View.Data.CantReferenceWidthMeters, Width, Warning);
+	if (!Error.IsEmpty()) return false;
+	if (!Warning.IsEmpty() && !Warnings.ContainsByPredicate([&Warning](const FText& W) { return W.EqualTo(Warning); })) Warnings.Add(Warning);
+	return true;
+}
+
+bool URailwayTrackEditing::SetVisualRange(FName TrackId, double From, double To, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, FText& Error)
+{
+	if (!CanChange(Error)) return false;
+	const auto* View = Find(TrackId);
+	if (!View || !View->Track)
+	{
+		Error = LOCTEXT("RangeInvalid", "Select a valid track first.");
+		return false;
+	}
+	if (!FMath::IsFinite(From) || !FMath::IsFinite(To))
+	{
+		Error = LOCTEXT("RangeNumber", "Enter the start and the end of the range in metres.");
+		return false;
+	}
+	TArray<FText> Warnings;
+	if (!CanLook(*View, Visual, Warnings, Error)) return false;
+	const double Length = View->Track->GetHorizontalLength();
+	auto* Asset = View->Asset.Get();
+	FRailwayStoredTrack New = *Asset->FindTrack(TrackId);
+	FRailwayLookTable Table;
+	const auto Old = Table.Read(New);
+	const auto Painted = Railway::Edit::PaintLook(Old, Length, From, To, Table.Add(Visual));
+	if (To - From < FRailwayStoredTrack::MinVisualDistance / 2)
+	{
+		Error = FText::Format(LOCTEXT("RangeShort", "The range is too short or not on the track. The track goes from 0 to {0} m."), Metres(Length));
+		return false;
+	}
+	Table.Write(Painted.Looks, New);
+	for (const auto& Lost : Painted.Lost) Warnings.Add(RailwayTrackVisuals::LostBlend(New, Lost.Station));
+	// A transition at a border of the range stays only if both sides still have loose ballast.
+	for (int32 I = 0; I < New.VisualChanges.Num(); ++I)
+	{
+		auto& Change = New.VisualChanges[I];
+		if ((Change.StationMeters != From && Change.StationMeters != To) || Change.BlendMeters == 0) continue;
+		const FText Why = RailwayTrackVisuals::WhyNoBlend(I ? New.VisualChanges[I - 1].Visual : New.Visual, Change.Visual);
+		if (Why.IsEmpty()) continue;
+		Change.BlendMeters = 0;
+		Warnings.Add(FText::Format(LOCTEXT("BlendGone", "The transition at {0} m was removed. {1}"), Metres(Change.StationMeters), Why));
+	}
+	if (Table.Read(New) == Old)
+	{
+		Notes = MoveTemp(Warnings);
+		return true; // it looks like that already, and an empty undo step would only be in the way
+	}
+	FEdit Edit(*this, LOCTEXT("VisualRangeUndo", "Change Construction of a Range"));
+	Edit.Notes = MoveTemp(Warnings);
+	Edit.Touch(Asset);
+	auto& Stored = *Asset->FindTrack(TrackId);
+	Stored.Visual = New.Visual;
+	Stored.VisualChanges = New.VisualChanges;
+	return Edit.Finish(Error);
+}
+
+double URailwayTrackEditing::LargestVisualBlend(FName TrackId, int32 Change, FText& WhyNot)
+{
+	WhyNot = {};
+	const auto* View = Find(TrackId);
+	const auto* Stored = View ? View->Stored() : nullptr;
+	if (!Stored || !View->Track || !Stored->VisualChanges.IsValidIndex(Change))
+	{
+		WhyNot = LOCTEXT("BlendNoChange", "This change of the construction does not exist any more.");
+		return 0;
+	}
+	WhyNot = RailwayTrackVisuals::WhyNoBlend(Change ? Stored->VisualChanges[Change - 1].Visual : Stored->Visual, Stored->VisualChanges[Change].Visual);
+	if (!WhyNot.IsEmpty()) return 0;
+	FRailwayLookTable Table;
+	return Railway::Edit::LargestBlend(Table.Read(*Stored), size_t(Change) + 1, View->Track->GetHorizontalLength());
+}
+
+bool URailwayTrackEditing::SetVisualBlend(FName TrackId, int32 Change, double Meters, FText& Error)
+{
+	if (!CanChange(Error)) return false;
+	const auto* View = Find(TrackId);
+	const auto* Old = View ? View->Stored() : nullptr;
+	const bool bExists = Old && Old->VisualChanges.IsValidIndex(Change);
+	if (bExists && (!FMath::IsFinite(Meters) || Meters < 0))
+	{
+		Error = LOCTEXT("BlendNumber", "Enter the length of the transition in metres. 0 is a change in one place.");
+		return false;
+	}
+	if (!bExists || Meters > 0)
+	{
+		const double Largest = LargestVisualBlend(TrackId, Change, Error);
+		if (!Error.IsEmpty()) return false;
+		// The named value is rounded down, so that it is accepted when the user types it.
+		constexpr double Slack = 1e-9;
+		if (Meters > Largest + Slack)
+		{
+			Error = FText::Format(LOCTEXT("BlendLong", "The transition is too long: half of it lies on each side of the change, and it must not reach the next change, another transition or the end of the track. The largest possible length here is {0} m."), Metres(FMath::FloorToDouble((Largest + Slack) * 1000) / 1000, 3));
+			return false;
+		}
+		Meters = FMath::Min(Meters, Largest);
+		if (Meters < FRailwayStoredTrack::MinVisualDistance) Meters = 0;
+	}
+	if (Old->VisualChanges[Change].BlendMeters == Meters) return true;
+	auto* Asset = View->Asset.Get();
+	FEdit Edit(*this, LOCTEXT("VisualBlendUndo", "Change Ballast Transition"));
+	Edit.Touch(Asset);
+	Asset->FindTrack(TrackId)->VisualChanges[Change].BlendMeters = Meters;
 	return Edit.Finish(Error);
 }
 
@@ -1045,10 +1176,14 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 {
 	using enum ERailwayIssueSeverity;
 	const auto Transform = RouteToWorld();
-	const auto Report = [&](ERailwayIssueSeverity Severity, FName Code, const FText& What, const FText& Fix, const UObject* Asset, const FRailwayTrackView* View = nullptr)
+	const auto Report = [&](ERailwayIssueSeverity Severity, FName Code, const FText& What, const FText& Fix, const UObject* Asset, const FRailwayTrackView* View = nullptr, double Station = 0)
 	{
 		TOptional<FVector> Place;
-		if (View && Transform && !View->Points.IsEmpty()) Place = Transform->TransformPosition(View->Points[0] * 100);
+		if (View && Transform && !View->Points.IsEmpty())
+		{
+			const int32 Next = FMath::Clamp(int32(Algo::LowerBound(View->Stations, Station)), 0, View->Points.Num() - 1);
+			Place = Transform->TransformPosition(View->Points[Next] * 100);
+		}
 		Issues.Add({Severity, Code, What, Fix, FSoftObjectPath(Asset), Place});
 	};
 	const FText Repair = LOCTEXT("TrackDataFix", "Undo the last change, or delete this track and lay it again. If deleting is not possible, use an earlier version of the file.");
@@ -1072,16 +1207,30 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 	{
 		const auto* Stored = View.Stored();
 		if (!Stored || !View.Track) continue;
-		double Width;
-		FText Warn;
-		if (const FText Why = CheckVisualAgain(Stored->Visual, View.Data.GaugeMeters, View.Data.GaugeMeasurementDepthMeters, 0, Width, Warn); !Why.IsEmpty())
-			Report(Error, TEXT("Track.Construction"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Stored->DisplayName, Why), LOCTEXT("ConstructionFix", "Select the track and choose another construction in Properties. The geometry is not affected."), View.Asset.Get(), &View);
-		else if (!Warn.IsEmpty())
-			Report(Warning, TEXT("Track.ConstructionGauge"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Stored->DisplayName, Warn), LOCTEXT("ConstructionGaugeFix", "Check the construction in Properties."), View.Asset.Get(), &View);
-		// Rails of another construction may be a few centimetres nearer. More than that is a wrong value, and the cant gets a wrong angle.
-		else if (FMath::Abs(View.Data.CantReferenceWidthMeters - Width) > .05 * View.Data.GaugeMeters)
-			Report(Warning, TEXT("Track.CantReference"), FText::Format(LOCTEXT("CantReference", "{0}: the cant refers to a width of {1} mm, but the rails are {2} mm apart."), Stored->DisplayName, Metres(View.Data.CantReferenceWidthMeters * 1000, 0), Metres(Width * 1000, 0)),
-				LOCTEXT("CantReferenceFix", "The angle of the cant is probably wrong. Correct the cant reference width in the geometry asset, or lay the track again."), View.Asset.Get(), &View);
+		// Every construction of the track once, at the first place where it is used.
+		TArray<TSoftObjectPtr<URailwayTrackVisualDefinition>> Checked;
+		const auto Ranges = Stored->GetVisualRanges(View.Track->GetHorizontalLength());
+		for (int32 I = 0; I < Ranges.Num(); ++I)
+		{
+			const auto& Range = Ranges[I];
+			if (Range.BlendMeters > 0)
+				if (const FText Why = RailwayTrackVisuals::WhyNoBlend(Ranges[I - 1].Visual, Range.Visual); !Why.IsEmpty())
+					Report(Warning, TEXT("Track.ConstructionTransition"), FText::Format(LOCTEXT("TransitionWhat", "{0}, transition at {1} m: {2}"), Stored->DisplayName, Metres(Range.FromMeters), Why),
+						LOCTEXT("TransitionFix", "Set the length of the transition to 0, or give both constructions a trackbed with the form Ballast."), View.Asset.Get(), &View, Range.FromMeters);
+			if (Checked.Contains(Range.Visual)) continue;
+			Checked.Add(Range.Visual);
+			const FText Name = Ranges.Num() > 1 ? FText::Format(LOCTEXT("TrackFrom", "{0}, from {1} m"), Stored->DisplayName, Metres(Range.FromMeters)) : Stored->DisplayName;
+			double Width;
+			FText Warn;
+			if (const FText Why = CheckVisualAgain(Range.Visual, View.Data.GaugeMeters, View.Data.GaugeMeasurementDepthMeters, 0, Width, Warn); !Why.IsEmpty())
+				Report(Error, TEXT("Track.Construction"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Name, Why), LOCTEXT("ConstructionFix", "Select the track and choose another construction in Properties. The geometry is not affected."), View.Asset.Get(), &View, Range.FromMeters);
+			else if (!Warn.IsEmpty())
+				Report(Warning, TEXT("Track.ConstructionGauge"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Name, Warn), LOCTEXT("ConstructionGaugeFix", "Check the construction in Properties."), View.Asset.Get(), &View, Range.FromMeters);
+			// Rails of another construction may be a few centimetres nearer. More than that is a wrong value, and the cant gets a wrong angle.
+			else if (FMath::Abs(View.Data.CantReferenceWidthMeters - Width) > .05 * View.Data.GaugeMeters)
+				Report(Warning, TEXT("Track.CantReference"), FText::Format(LOCTEXT("CantReference", "{0}: the cant refers to a width of {1} mm, but the rails are {2} mm apart."), Name, Metres(View.Data.CantReferenceWidthMeters * 1000, 0), Metres(Width * 1000, 0)),
+					LOCTEXT("CantReferenceFix", "The angle of the cant is probably wrong. Correct the cant reference width in the geometry asset, or lay the track again."), View.Asset.Get(), &View, Range.FromMeters);
+		}
 		if (!View.Track->GetCurvatureJumps().empty())
 			Report(Info, TEXT("Track.CurvatureStep"), FText::Format(LOCTEXT("CurvatureStepWhat", "{0} {0}|plural(one=place,other=places) of '{1}' {0}|plural(one=has,other=have) a sudden change of curvature."), int32(View.Track->GetCurvatureJumps().size()), Stored->DisplayName),
 				LOCTEXT("CurvatureStepFix", "This is allowed. Automatic Transition Curves avoid it for new track."), View.Asset.Get(), &View);

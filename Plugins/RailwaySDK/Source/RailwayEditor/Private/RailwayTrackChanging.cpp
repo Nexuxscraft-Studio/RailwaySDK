@@ -32,7 +32,7 @@ TArray<FStationPiece> ToArray(const std::vector<FStationPiece>& Map)
 	return Result;
 }
 
-/** Geometry, sections and direction of a turned track. Connections are not part of it. */
+/** Geometry, sections and direction of a turned track. Connections and constructions are not part of it. */
 void TurnStored(FRailwayStoredTrack& Track, const FTrackAlignmentDesc& Turned)
 {
 	Unreal::FromDesc(Turned, Track.Data);
@@ -110,7 +110,11 @@ bool URailwayTrackEditing::Apply(const TArray<FRailwayTrackChange>& Changes, con
 	{
 		auto* Asset = Find(Change.Track)->Asset.Get();
 		Edit.Touch(Asset);
-		Unreal::FromDesc(Change.Desc, Asset->FindTrack(Change.Track)->Data);
+		auto& Stored = *Asset->FindTrack(Change.Track);
+		const FRailwayStoredTrack Old = Stored;
+		const auto Before = Find(Change.Track)->Track; // null if the saved data are damaged and this change repairs them
+		RailwayTrackVisuals::Carry({{Old, Before ? Before->GetHorizontalLength() : TNumericLimits<double>::Max(), Change.Map}}, Stored, Built[Change.Track]->GetHorizontalLength(), Edit.Notes);
+		Unreal::FromDesc(Change.Desc, Stored.Data);
 		Moved.Add({Change.Track, Change.Track, ToArray(Change.Map)});
 	}
 	if (!Edit.Finish(Error)) return false;
@@ -141,6 +145,9 @@ bool URailwayTrackEditing::Split(FName TrackId, double Station, FText& Error, FN
 	FRailwayStoredTrack First = Old, Second = Old;
 	Unreal::FromDesc(Cut.First, First.Data);
 	Unreal::FromDesc(Cut.Second, Second.Data);
+	const double Length = View->Track->GetHorizontalLength();
+	RailwayTrackVisuals::Carry({{Old, Length, Cut.FirstMap}}, First, Railway::Edit::LengthOf(Cut.First), Edit.Notes);
+	RailwayTrackVisuals::Carry({{Old, Length, Cut.SecondMap}}, Second, Railway::Edit::LengthOf(Cut.Second), Edit.Notes);
 	Second.Data.SegmentId = URailwayTrackGeometryDefinition::NewTrackId();
 	for (int32 N = 2;; ++N)
 	{
@@ -223,7 +230,7 @@ FRailwayJoinPlan URailwayTrackEditing::PlanJoin(FName Kept, FName Added)
 		if (const auto* C = ConnectionAt({Track, End}); C && !C->Has(Other, OtherSide))
 			Plan.Problems.Add(FText::Format(LOCTEXT("JoinUsedEnd", "The end of '{0}' is connected with a third track."), NameOfTrack(Find(Track))));
 	const auto *StoredA = A->Stored(), *StoredB = B->Stored();
-	if (StoredA->Visual != StoredB->Visual) Plan.Problems.Add(LOCTEXT("JoinVisual", "The tracks have different constructions. Give both the same construction first."));
+	if (StoredA->VisualAt(EndA) != StoredB->VisualAt(EndB)) Plan.Notes.Add(LOCTEXT("JoinVisual", "Both parts keep their construction, so it changes at the joint."));
 	if (StoredA->Data.Rule != StoredB->Data.Rule || StoredA->Data.Track != StoredB->Data.Track) Plan.Problems.Add(LOCTEXT("JoinRules", "The tracks refer to different definitions or rules."));
 
 	std::shared_ptr<const FTrackAlignment> TrackB = B->Track;
@@ -288,6 +295,8 @@ bool URailwayTrackEditing::Join(FName Kept, FName Added, FText& Error)
 				}
 	}
 	auto& Stored = *AssetA->FindTrack(Kept);
+	const FRailwayStoredTrack OldKept = Stored;
+	RailwayTrackVisuals::Carry({{OldKept, A->Track->GetHorizontalLength(), Plan.KeptMap}, {Old, B->Track->GetHorizontalLength(), Plan.AddedMap}}, Stored, Railway::Edit::LengthOf(Plan.Join.Track), Edit.Notes);
 	Unreal::FromDesc(Plan.Join.Track, Stored.Data);
 	if (Plan.bAddedFirst) Stored.Sections.Insert(Old.Sections, 0);
 	else Stored.Sections.Append(Old.Sections);
@@ -331,7 +340,10 @@ bool URailwayTrackEditing::Reverse(const TArray<FName>& TrackIds, FText& Error)
 		const auto Turned = Railway::Edit::Reverse(Desc, *View->Track);
 		Error = RailwayTrackText::Errors(Turned.Issues);
 		if (!Turned.IsValid()) return false;
-		TurnStored(*View->Asset->FindTrack(Id), Turned.Track);
+		auto& Stored = *View->Asset->FindTrack(Id);
+		const FRailwayStoredTrack Old = Stored;
+		RailwayTrackVisuals::Carry({{Old, View->Track->GetHorizontalLength(), Turned.Map}}, Stored, Railway::Edit::LengthOf(Turned.Track), Edit.Notes);
+		TurnStored(Stored, Turned.Track);
 		for (const auto& Any : Assets())
 			if (Any.IsValid())
 				for (auto& C : Any->Connections)

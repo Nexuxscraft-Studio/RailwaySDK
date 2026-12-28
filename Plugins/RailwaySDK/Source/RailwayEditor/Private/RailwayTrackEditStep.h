@@ -2,6 +2,8 @@
 
 #include "RailwayTrackEditing.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayTrackProperties.h"
+#include "RailwayTrackVisuals.h"
 #include "ScopedTransaction.h"
 
 /** One change: collects the assets, checks the result and puts everything back if it is not valid. */
@@ -12,6 +14,7 @@ struct URailwayTrackEditing::FEdit
 	struct FBackup { URailwayTrackGeometryDefinition* Asset; TArray<FRailwayStoredTrack> Tracks; TArray<FRailwayTrackConnection> Connections; TSet<FName> Broken; bool bDirty; };
 	TArray<FBackup> Backups;
 	bool bDone = false, bPlaced = false;
+	TArray<FText> Notes; // what else happened, for the user
 
 	FEdit(URailwayTrackEditing& InOwner, const FText& Name) : Owner(InOwner), Transaction(Name) { ++Owner.Changing; }
 	void Touch(URailwayTrackGeometryDefinition* Asset)
@@ -43,6 +46,8 @@ struct URailwayTrackEditing::FEdit
 				}
 		if (!Owner.PlaceActors(Error, &bPlaced)) return false;
 		bDone = true;
+		for (const auto& Note : Notes) RailwayTrackSelection::Tell(Note, false);
+		Owner.Notes = MoveTemp(Notes);
 		URailwayEditorSubsystem::Get()->RefreshSoon();
 		return true;
 	}
