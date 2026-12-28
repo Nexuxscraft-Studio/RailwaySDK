@@ -1,6 +1,6 @@
 # Build 006.9 — data, order, tests and risks
 
-Status: **proposal, nothing implemented.**
+Status: **part A is built** ([validation](../BUILD006_09_A_VALIDATION.md), [stored data](SCHEMA_AND_DOWNGRADE.md)); part B is a proposal and waits for its own approval.
 
 ## 1. Changes of stored data
 

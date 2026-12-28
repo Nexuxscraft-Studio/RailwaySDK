@@ -1,6 +1,6 @@
 # Build 006.9 — editor workflow
 
-Status: **proposal, nothing implemented.** No new window and no new tab. The full rework of the interface stays in [006.10](../BUILD006_10_UI_REQUIREMENTS.md).
+Status: **sections 1 and 2 are built** ([quickstart](../TRACK_VISUALS_QUICKSTART.md), German); section 3 (terrain) is a proposal for part B, nothing of it is implemented. No new window and no new tab. The full rework of the interface stays in [006.10](../BUILD006_10_UI_REQUIREMENTS.md).
 
 ## 1. Range
 

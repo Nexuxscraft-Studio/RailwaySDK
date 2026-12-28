@@ -52,7 +52,7 @@ Placement in World Partition: not spatially loaded, as the preview actor today; 
 
 ## 5. Versions
 
-- `SchemaVersion` of the asset starts at 1. The version of `FRailwayAlignmentData` is separate and stays 1.
+- `SchemaVersion` of the asset started at 1 and is 2 since 006.9 ([changes and downgrade](Build006_09/SCHEMA_AND_DOWNGRADE.md)). The version of `FRailwayAlignmentData` is separate and stays 1.
 - A newer version than the code knows is shown, and the track tools refuse changes. They cannot prevent that somebody saves the asset in its own window.
 - Changes need a migration with a test file of the old version.
 
