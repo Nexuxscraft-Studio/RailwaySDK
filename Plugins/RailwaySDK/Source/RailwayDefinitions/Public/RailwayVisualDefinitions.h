@@ -14,6 +14,18 @@ enum class ERailwayCrossSectionAnchor : uint8 { Track, Level };
 UENUM(BlueprintType)
 enum class ERailwayTrackbedDatum : uint8 { RunningSurface, SleeperBottom };
 
+/** How the cross-section of a trackbed is given. */
+UENUM(BlueprintType)
+enum class ERailwayTrackbedForm : uint8
+{
+	/** Every point of the upper surface is given. */
+	Free,
+	/** Loose ballast from a few values: flat or crowned top and a slope on each side. */
+	Ballast,
+	/** A solid slab from a few values, with sides and underside. */
+	Slab
+};
+
 UENUM(BlueprintType)
 enum class ERailwaySleeperCategory : uint8 { Timber, Concrete, Steel, Other };
 
@@ -138,13 +150,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackRenderSettings")
 	double ChunkOriginGrid = 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackRenderSettings")
+	/** Not used yet: track has no collision. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "TrackRenderSettings")
 	ERailwayTrackCollisionMode CollisionMode = ERailwayTrackCollisionMode::None;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackRenderSettings")
+	/** Not used yet: all parts cast shadows. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "TrackRenderSettings")
 	bool bCastShadows = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackRenderSettings")
+	/** Not used: sleepers and fasteners are drawn as simple instances. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "TrackRenderSettings")
 	bool bUseHierarchicalInstancing = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackRenderSettings")
@@ -253,7 +268,42 @@ class RAILWAYDEFINITIONS_API URailwayTrackbedDefinition : public URailwayDefinit
 	GENERATED_BODY()
 
 public:
+	URailwayTrackbedDefinition();
+
+	/** Free: every point by hand. Ballast and Slab: from the few values below. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed")
+	ERailwayTrackbedForm Form = ERailwayTrackbedForm::Free;
+
+	/** Width of the top in metres, from the middle of the track to its left edge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed", meta=(Units="m", ClampMin="0", EditCondition="Form != ERailwayTrackbedForm::Free", EditConditionHides))
+	double TopWidthLeftMeters = 0;
+
+	/** Width of the top in metres, from the middle of the track to its right edge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed", meta=(Units="m", ClampMin="0", EditCondition="Form != ERailwayTrackbedForm::Free", EditConditionHides))
+	double TopWidthRightMeters = 0;
+
+	/** Height of the edges of the top above the datum in metres; negative: below it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed", meta=(Units="m", EditCondition="Form != ERailwayTrackbedForm::Free", EditConditionHides))
+	double TopHeightMeters = 0;
+
+	/** How much the middle of the top is higher than its edges, in metres. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed", meta=(Units="m", ClampMin="0", EditCondition="Form != ERailwayTrackbedForm::Free", EditConditionHides))
+	double CrownMeters = 0;
+
+	/** Slope of the left side: metres outwards for one metre down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed", meta=(ClampMin="0", EditCondition="Form == ERailwayTrackbedForm::Ballast", EditConditionHides))
+	double SideSlopeLeft = 0;
+
+	/** Slope of the right side: metres outwards for one metre down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed", meta=(ClampMin="0", EditCondition="Form == ERailwayTrackbedForm::Ballast", EditConditionHides))
+	double SideSlopeRight = 0;
+
+	/** Ballast: height of the slopes. Slab: its thickness. Free: height of vertical sides with an underside, 0 for none. In metres. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed", meta=(Units="m", ClampMin="0"))
+	double DepthMeters = 0;
+
+	/** Upper surface from left to right, for the form Free. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed", meta=(EditCondition="Form == ERailwayTrackbedForm::Free", EditConditionHides))
 	TArray<FRailwayTrackbedVertex> TopSurface;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed")
@@ -273,6 +323,19 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trackbed")
 	FRailwayDataProvenance Provenance;
+
+	/**
+	 * Upper surface from left to right for every form. Region 0 is the top; the slopes of the form Ballast use region 1 if
+	 * there is one. The number of points and their anchors depend only on the form, so two beds of one form can be blended.
+	 */
+	TArray<FRailwayTrackbedVertex> MakeTopSurface() const;
+	/** Height of vertical sides below the outer points, closed by an underside; 0: an open surface. */
+	double SideDepthMeters() const { return Form == ERailwayTrackbedForm::Ballast ? 0 : DepthMeters; }
+
+	/** Schema 2 added Form with its values and DepthMeters. */
+	virtual int32 GetCurrentSchemaVersion() const override { return 2; }
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
 
 protected:
 	virtual void ValidateFields(TArray<FText>& Errors) const override;
@@ -487,6 +550,24 @@ class RAILWAYDEFINITIONS_API URailwayTrackVisualDefinition : public URailwayDefi
 	GENERATED_BODY()
 
 public:
+	URailwayTrackVisualDefinition();
+
+	/** Gauge for which this construction is made, in metres. 0: not stated. It never changes a track. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AssetRegistrySearchable, Category = "TrackVisual", meta=(Units="m", ClampMin="0"))
+	double NominalGaugeMeters = 0;
+
+	/** Largest difference between the gauge above and the gauge of a track, in metres. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "TrackVisual", meta=(Units="m", ClampMin="0"))
+	double GaugeToleranceMeters = 0.02;
+
+	/** False only if a gauge is stated and does not match. */
+	bool AcceptsGauge(double GaugeMeters) const { return NominalGaugeMeters == 0 || FMath::Abs(GaugeMeters - NominalGaugeMeters) <= GaugeToleranceMeters + 1e-9; }
+
+	/** Schema 2 added the gauge. */
+	virtual int32 GetCurrentSchemaVersion() const override { return 2; }
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
+
 	UPROPERTY(EditAnywhere, Category = "TrackVisual")
 	ERailwayRailGeometryMode RailGeometryMode = ERailwayRailGeometryMode::ProceduralProfile;
 

@@ -8,9 +8,43 @@ namespace
 struct FRailwayTrackGeometryVersion
 {
 	static inline const FGuid Guid{0x8c41f2a7, 0x1d5e4f60, 0xb37a90e2, 0x4417c9d3};
-	static constexpr int32 First = 1;
+	static constexpr int32 VisualChanges = 2;
 };
-FCustomVersionRegistration RegisterTrackGeometryVersion(FRailwayTrackGeometryVersion::Guid, FRailwayTrackGeometryVersion::First, TEXT("RailwayTrackGeometryDefinition"));
+FCustomVersionRegistration RegisterTrackGeometryVersion(FRailwayTrackGeometryVersion::Guid, FRailwayTrackGeometryVersion::VisualChanges, TEXT("RailwayTrackGeometryDefinition"));
+}
+
+TArray<FRailwayVisualRange> FRailwayStoredTrack::GetVisualRanges(double LengthMeters) const
+{
+	TArray<FRailwayVisualRange> Result{{0, LengthMeters, Visual, 0}};
+	for (const auto& Change : VisualChanges)
+	{
+		Result.Last().ToMeters = Change.StationMeters;
+		Result.Add({Change.StationMeters, LengthMeters, Change.Visual, Change.BlendMeters});
+	}
+	return Result;
+}
+
+FString FRailwayStoredTrack::CheckVisualChanges(double LengthMeters) const
+{
+	// A sum of stations may be a rounding error away from the limit.
+	constexpr double Slack = 1e-9;
+	double Used = 0; // end of the transition before
+	for (const auto& Change : VisualChanges)
+	{
+		const double S = Change.StationMeters, Half = Change.BlendMeters / 2;
+		if (!FMath::IsFinite(S) || !FMath::IsFinite(Half) || Half < 0) return TEXT("a change of the construction has no valid station or length");
+		if (S - Half < Used + (Half > 0 ? 0 : MinVisualDistance) - Slack || S < Used + MinVisualDistance - Slack)
+			return FString::Printf(TEXT("the change of the construction at %.3f m is too close to the one before or to the start"), S);
+		if (S + FMath::Max(Half, MinVisualDistance) > LengthMeters + Slack)
+			return FString::Printf(TEXT("the change of the construction at %.3f m is too close to the end"), S);
+		Used = S + Half;
+	}
+	return {};
+}
+
+URailwayTrackGeometryDefinition::URailwayTrackGeometryDefinition()
+{
+	SchemaVersion = 2;
 }
 
 FName URailwayTrackGeometryDefinition::NewTrackId()
@@ -60,6 +94,8 @@ void URailwayTrackGeometryDefinition::Serialize(FArchive& Ar)
 void URailwayTrackGeometryDefinition::PostLoad()
 {
 	Super::PostLoad();
+	// Schema 1 knows one construction for each track. The list stays empty, which means the same; the file changes only when the user saves.
+	if (GetLinkerCustomVersion(FRailwayTrackGeometryVersion::Guid) < FRailwayTrackGeometryVersion::VisualChanges) SchemaVersion = 2;
 	MarkChanged();
 }
 
@@ -95,7 +131,9 @@ void URailwayTrackGeometryDefinition::ValidateFields(TArray<FText>& Errors) cons
 			if (bUsed) Fail(FString::Printf(TEXT("Track %s: a segment ID is used twice."), *Name));
 		}
 		if (!Track.Data.bDeriveStartPoses) Fail(FString::Printf(TEXT("Track %s: segments with own start poses are not supported in this asset."), *Name));
-		if (FString Error; !BuildTrack(Track.Data, Error)) Fail(FString::Printf(TEXT("Track %s: %s."), *Name, *Error));
+		FString Error;
+		if (const auto Built = BuildTrack(Track.Data, Error); !Built) Fail(FString::Printf(TEXT("Track %s: %s."), *Name, *Error));
+		else if (const FString Why = Track.CheckVisualChanges(Built->GetHorizontalLength()); !Why.IsEmpty()) Fail(FString::Printf(TEXT("Track %s: %s."), *Name, *Why));
 		TArray<TPair<int32, int32>> Ranges;
 		for (const auto& Section : Track.Sections)
 		{

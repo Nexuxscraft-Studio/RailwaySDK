@@ -57,6 +57,35 @@ struct FVisualChecks
 };
 }
 
+namespace
+{
+// Own GUID, so that rail profiles, sleepers and the other definitions keep their version.
+struct FRailwayConstructionVersion
+{
+	static inline const FGuid Guid{0x31c7be04, 0x9a524d18, 0xa6f3075e, 0xd2089b6c};
+	static constexpr int32 SchemaTwo = 2;
+};
+FCustomVersionRegistration RegisterConstructionVersion(FRailwayConstructionVersion::Guid,
+	FRailwayConstructionVersion::SchemaTwo, TEXT("RailwayTrackConstruction"));
+
+template<class Function>
+void SerializeConstruction(FArchive& Ar, Function&& Super)
+{
+	Ar.UsingCustomVersion(FRailwayConstructionVersion::Guid);
+#if WITH_EDITOR
+	// SchemaVersion must be on disk although it equals the default, see URailwayRouteDefinition.
+	if (Ar.IsSaving() && Ar.IsPersistent() && !Ar.IsCooking() && !Ar.IsTransacting() && Ar.DoDelta())
+	{
+		Ar.ArNoDelta = true;
+		Super();
+		Ar.ArNoDelta = false;
+		return;
+	}
+#endif
+	Super();
+}
+}
+
 FRailwayTrackRenderSettings::FRailwayTrackRenderSettings()
 {
 	Lods.SetNum(3);
@@ -117,16 +146,69 @@ void URailwayFastenerDefinition::ValidateFields(TArray<FText>& Errors) const
 	}
 }
 
+URailwayTrackbedDefinition::URailwayTrackbedDefinition()
+{
+	SchemaVersion = 2;
+}
+
+void URailwayTrackbedDefinition::Serialize(FArchive& Ar)
+{
+	SerializeConstruction(Ar, [&] { Super::Serialize(Ar); });
+}
+
+void URailwayTrackbedDefinition::PostLoad()
+{
+	Super::PostLoad();
+	// The new fields keep their defaults, which describe exactly the bed of schema 1. The file changes only when the user saves.
+	if (GetLinkerCustomVersion(FRailwayConstructionVersion::Guid) < FRailwayConstructionVersion::SchemaTwo) SchemaVersion = 2;
+}
+
+TArray<FRailwayTrackbedVertex> URailwayTrackbedDefinition::MakeTopSurface() const
+{
+	if (Form == ERailwayTrackbedForm::Free) return TopSurface;
+	TArray<FRailwayTrackbedVertex> Result;
+	const auto Add = [&Result](double W, double Z, uint8 Region, ERailwayCrossSectionAnchor Anchor)
+	{
+		auto& P = Result.AddDefaulted_GetRef();
+		P.PositionMeters = {W, Z};
+		P.MaterialRegion = Region;
+		P.Anchor = Anchor;
+	};
+	const bool bBallast = Form == ERailwayTrackbedForm::Ballast;
+	const uint8 Side = MaterialRegionNames.Num() > 1 ? 1 : 0;
+	// The region of a point is the one of the edge that starts there.
+	if (bBallast) Add(-TopWidthLeftMeters - SideSlopeLeft * DepthMeters, TopHeightMeters - DepthMeters, Side, ERailwayCrossSectionAnchor::Level);
+	Add(-TopWidthLeftMeters, TopHeightMeters, 0, ERailwayCrossSectionAnchor::Track);
+	Add(0, TopHeightMeters + CrownMeters, 0, ERailwayCrossSectionAnchor::Track);
+	Add(TopWidthRightMeters, TopHeightMeters, bBallast ? Side : 0, ERailwayCrossSectionAnchor::Track);
+	if (bBallast) Add(TopWidthRightMeters + SideSlopeRight * DepthMeters, TopHeightMeters - DepthMeters, Side, ERailwayCrossSectionAnchor::Level);
+	return Result;
+}
+
 void URailwayTrackbedDefinition::ValidateFields(TArray<FText>& Errors) const
 {
 	FVisualChecks Check(Errors, Provenance);
 	Check.Regions(MaterialRegionNames);
-	Check.Require(TopSurface.Num() >= 2, TEXT("TopSurface requires at least two points"));
-	Check.Points(TopSurface, MaterialRegionNames.Num(), TEXT("TopSurface"));
-	for (int32 I = 0; I < TopSurface.Num(); ++I)
+	Check.Require(Form <= ERailwayTrackbedForm::Slab, TEXT("Form invalid"));
+	Check.Require(FMath::IsFinite(DepthMeters) && DepthMeters >= 0, TEXT("DepthMeters must not be negative"));
+	if (Form == ERailwayTrackbedForm::Free)
 	{
-		Check.Require(TopSurface[I].Anchor <= ERailwayCrossSectionAnchor::Level,
-			FString::Printf(TEXT("TopSurface[%d].Anchor invalid"), I));
+		Check.Require(TopSurface.Num() >= 2, TEXT("TopSurface requires at least two points"));
+		Check.Points(TopSurface, MaterialRegionNames.Num(), TEXT("TopSurface"));
+		for (int32 I = 0; I < TopSurface.Num(); ++I)
+		{
+			Check.Require(TopSurface[I].Anchor <= ERailwayCrossSectionAnchor::Level,
+				FString::Printf(TEXT("TopSurface[%d].Anchor invalid"), I));
+		}
+	}
+	else
+	{
+		Check.Require(PositiveVisualValue(TopWidthLeftMeters) && PositiveVisualValue(TopWidthRightMeters), TEXT("TopWidthLeftMeters and TopWidthRightMeters must be larger than 0"));
+		Check.Require(FMath::IsFinite(TopHeightMeters), TEXT("TopHeightMeters must be a number"));
+		Check.Require(FMath::IsFinite(CrownMeters) && CrownMeters >= 0, TEXT("CrownMeters must not be negative"));
+		Check.Require(PositiveVisualValue(DepthMeters), TEXT("DepthMeters must be larger than 0"));
+		if (Form == ERailwayTrackbedForm::Ballast)
+			Check.Require(PositiveVisualValue(SideSlopeLeft) && PositiveVisualValue(SideSlopeRight), TEXT("SideSlopeLeft and SideSlopeRight must be larger than 0"));
 	}
 	Check.Require(Materials.IsEmpty() || Materials.Num() == MaterialRegionNames.Num(), TEXT("Materials slot count mismatch"));
 	Check.Require(Datum <= ERailwayTrackbedDatum::SleeperBottom, TEXT("Datum invalid"));
@@ -134,9 +216,28 @@ void URailwayTrackbedDefinition::ValidateFields(TArray<FText>& Errors) const
 	Check.Require(PositiveVisualValue(TileLengthAcrossMeters), TEXT("TileLengthAcrossMeters must be positive"));
 }
 
+URailwayTrackVisualDefinition::URailwayTrackVisualDefinition()
+{
+	SchemaVersion = 2;
+}
+
+void URailwayTrackVisualDefinition::Serialize(FArchive& Ar)
+{
+	SerializeConstruction(Ar, [&] { Super::Serialize(Ar); });
+}
+
+void URailwayTrackVisualDefinition::PostLoad()
+{
+	Super::PostLoad();
+	// Schema 1 states no gauge, and nothing is guessed.
+	if (GetLinkerCustomVersion(FRailwayConstructionVersion::Guid) < FRailwayConstructionVersion::SchemaTwo) SchemaVersion = 2;
+}
+
 void URailwayTrackVisualDefinition::ValidateFields(TArray<FText>& Errors) const
 {
 	FVisualChecks Check(Errors, Provenance);
+	Check.Require(FMath::IsFinite(NominalGaugeMeters) && NominalGaugeMeters >= 0, TEXT("NominalGaugeMeters must not be negative"));
+	Check.Require(FMath::IsFinite(GaugeToleranceMeters) && GaugeToleranceMeters >= 0, TEXT("GaugeToleranceMeters must not be negative"));
 	Check.Require(RailGeometryMode <= ERailwayRailGeometryMode::CustomStaticMesh, TEXT("RailGeometryMode invalid"));
 	if (RailGeometryMode == ERailwayRailGeometryMode::CustomStaticMesh)
 		Check.Require(!RailMesh.IsNull(), TEXT("RailMesh required for CustomStaticMesh"));

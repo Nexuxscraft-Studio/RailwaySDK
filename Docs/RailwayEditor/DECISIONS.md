@@ -60,14 +60,14 @@ The owner answered on 2026-12-24. "Approved" means the recommendation in the sam
 | ED-O10 | Project setting `r.CustomDepth=3` for the overlay | permanent project setting / one change per session at the first use | permanent setting in projects that author routes; a change at runtime registers all components again. The SDK never changes the project setting by itself | 006.6 | open |
 | ED-O11 | Imagery memory | 512 MiB total, 6 rings of 2048 px from 0.25 m | approve as start values, measure | 006.6 | open |
 | ED-O12 | Imagery cache | memory only / disk cache where the licence allows | memory only | 006.6 | open |
-| ED-O13 | Terrain conformance | lower only (today) / lower and fill / full cut and fill with slopes | cut and fill with slopes, lower-only stays available | 006.9 | open |
-| ED-O14 | Embankment form | in the Landscape layer / as mesh of the trackbed | Landscape layer, limited by the 1 m grid; mesh only for walls and later builds | 006.9 | open |
+| ED-O13 | Terrain conformance | lower only (today) / lower and fill / full cut and fill with slopes | cut and fill with slopes, lower-only stays available | 006.9 | approved 2026-12-28 (E4), for part B |
+| ED-O14 | Embankment form | in the Landscape layer / as mesh of the trackbed | Landscape layer, limited by the 1 m grid; mesh only for walls and later builds | 006.9 | approved 2026-12-28 (E4); retaining walls deferred |
 | ED-O15 | Scope and order 006.2–006.10 | brief order / changes in IMPLEMENTATION_ROADMAP | brief order with two early spikes and the path fix first | 006.2 | approved |
 | ED-O16 | Fix the confusing import messages now | small separate fix / wait for 006.3 | separate fix, the manual 005.10 check depends on it | now | approved, own small pull request |
 | ED-O18 | Download and local build of cesium-native for the spike (open source, Apache-2.0, with vcpkg packages) | approve / no spike before 006.6 | approve after 006.2; size is stated before the download | after 006.2 | approved, after 006.2 |
 | ED-O19 | Imagery uses ETRS89 coordinates as WGS 84, about 1 m uncertainty | accept for display / ask for each source | accept once per source, shown in the panel; never for track or terrain | 006.6 | open |
 | ED-O20 | Is a track drawn from an image an adaptation of the image data? | legal advice of the owner | clarify before a route is published; attribution is stored in any case | before publishing | open |
-| ED-O17 | Gauge of a visual definition | new field in the asset (schema change) / no check | new optional field | 006.9 | open |
+| ED-O17 | Gauge of a visual definition | new field in the asset (schema change) / no check | new optional field | 006.9 | approved 2026-12-28 (E6): a stated gauge that does not match is refused |
 
 ## 4. Effects on earlier decisions
 

@@ -2,7 +2,7 @@
 
 Stand 2026-12-28, Branch `feature/build006-09-track-visuals-terrain-integration`, Basis `8921f6f`.
 
-**Phase 1: nur Planung. Es wurde kein C++ geändert, kein Editor gestartet und nichts gemessen.** Die Umsetzung beginnt erst nach ausdrücklicher Freigabe durch den Projektinhaber.
+**Architektur freigegeben am 2026-12-28 (E1–E5, E5 mit Bedingungen).** Teil A (Track Visuals) wird umgesetzt. Teil B (Gelände) beginnt erst nach einer weiteren Freigabe. Die übrigen Dokumente beschreiben den Stand der Planung; was wirklich gebaut und geprüft ist, steht im Validierungsbericht von Teil A.
 
 | Kennzeichnung | Bedeutung |
 |---|---|
@@ -40,7 +40,21 @@ Stand 2026-12-28, Branch `feature/build006-09-track-visuals-terrain-integration`
 
 ## Entscheidungen des Projektinhabers
 
-„Empfehlung“ gilt nur, wenn sie freigegeben wird.
+**Antworten des Projektinhabers vom 2026-12-28**
+
+| Nr. | Antwort |
+|---|---|
+| E1 | freigegeben. Bestehende Assets müssen im neuen SDK weiter geöffnet und bearbeitet werden können; Schemaänderung und Grenzen beim Downgrade werden dokumentiert |
+| E2 | freigegeben, zwei getrennte Pull Requests |
+| E3 | freigegeben, keine unbeabsichtigten Änderungen außerhalb des Übergangsbereichs |
+| E4 | freigegeben, Stützmauern zurückgestellt |
+| E5 | bedingt: zuerst Machbarkeit von Undo/Redo prüfen. Ohne zuverlässiges natives Undo muss die Anpassung über den eigenen Edit Layer vollständig entfernbar und reproduzierbar sein. DGM-Höhen und Handarbeit bleiben erhalten; ein fehlgeschlagenes *Apply* hinterlässt keinen inkonsistenten Zustand |
+| E6 | eine angegebene, nicht passende Spurweite wird abgelehnt |
+| E7 | feste Fahrbahn mit Dicke, Seiten- und Endflächen |
+| E8 | ja, als synthetisch gekennzeichnetes Beispiel |
+| E9–E16 | offen, jeweils vor dem betroffenen Schritt |
+
+Die ursprünglichen Fragen:
 
 **Vor dem Beginn nötig**
 

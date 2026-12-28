@@ -35,7 +35,7 @@ Railway::Rendering::FTrackbedSectionDesc DescribeTrackbed(const URailwayTrackbed
 	Result.TileAlong = Bed.TileLengthAlongMeters;
 	Result.TileAcross = Bed.TileLengthAcrossMeters;
 	Result.RegionCount = static_cast<uint16>(Bed.MaterialRegionNames.Num());
-	for (const auto& Point : Bed.TopSurface)
+	for (const auto& Point : Bed.MakeTopSurface())
 		Result.TopSurface.push_back({Point.PositionMeters.X, Point.PositionMeters.Y,
 			static_cast<Railway::Rendering::EAnchor>(Point.Anchor), static_cast<Railway::Rendering::EProfileEdge>(Point.Edge), Point.MaterialRegion});
 	return Result;
