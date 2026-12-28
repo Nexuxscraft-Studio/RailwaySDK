@@ -129,6 +129,14 @@ Not critical, found in the last review:
 - The mouse wheel zooms the Height Profile; in a low window only the scroll bar reaches the cant band.
 - An elevation tile that is not in the cache stops the editor for up to 0.75 s.
 
+From the owner's check by hand (2026-12-28, still going on): the controls of the Height Profile are hard to understand. A height was typed into *Heights x*, which only stretches the drawing, because *Height (m)* is hidden until a point is selected. Proposed, the mathematics stays as it is:
+
+- Three separate groups: *Selected Point* (height, gradient, vertical curve; always visible, with a hint when nothing is selected), *Heights from Terrain* (limits and *Suggest*), *View* (exaggeration, terrain, *Whole Track*; collapsed).
+- Rename *Heights x*, for example to *Vertical Exaggeration*.
+- Limit zooming out to about twice the length of the track, also for *Whole Track* with a large exaggeration.
+- Messages of a refusal also say what to do, for example to lower the end point.
+- Show controls and messages once that now stand in both the Height Profile and Route Properties (*Keep Heights*, *Split Track Here*, the preview).
+
 ## Deviations from the brief and limits
 
 | Topic | Built |
