@@ -1,5 +1,6 @@
 param([string]$Editor = 'UnrealEditor-Cmd.exe', [switch]$Instances, [switch]$ImportInstances)
 $ErrorActionPreference = 'Stop'
+if (!$env:RAILWAY_GPU_LOCK) { throw 'Uses the graphics card. Start it through Scripts/Invoke-GpuTest.ps1 with powershell.exe as the program.' }
 $Root = Split-Path $PSScriptRoot -Parent
 $Report = Join-Path $Root "Report/RailwayGPU-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $Report | Out-Null

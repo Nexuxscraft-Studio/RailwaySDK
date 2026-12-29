@@ -8,6 +8,8 @@
 #include "RailwayEditorModeToolkit.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayTrackProperties.h"
+#include "RailwayTrackTools.h"
+#include "RailwayWorkspace.h"
 #include "ToolContextInterfaces.h"
 #include "Selection.h"
 #include "Styling/AppStyle.h"
@@ -109,7 +111,12 @@ void URailwayEditorMode::Run(FName ToolId)
 	FText WhyNot;
 	if (!Tool || !CanRun(*Tool, WhyNot)) return;
 	if (Tool->Execute) Tool->Execute();
-	else if (Toolkit) Toolkit->GetToolkitCommands()->TryExecuteAction(Tool->Command.ToSharedRef());
+	else if (Toolkit)
+	{
+		Toolkit->GetToolkitCommands()->TryExecuteAction(Tool->Command.ToSharedRef());
+		if (ToolId == RailwayTools::Lay) RailwayWorkspace::BringForward(RailwayWorkspace::PlacementTab);
+		else if (ToolId == RailwayTools::Select || ToolId == RailwayTools::Edit) RailwayWorkspace::BringForward(RailwayWorkspace::PropertiesTab);
+	}
 }
 
 bool URailwayEditorMode::IsRunning(FName ToolId) const

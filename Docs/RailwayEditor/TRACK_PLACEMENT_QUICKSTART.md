@@ -6,8 +6,8 @@ Gleise entstehen per Mausklick aus Geraden, Bögen und Übergangsbögen. Program
 
 ## Erstes Gleis
 
-1. **Open Route** und eine Strecke wählen. Am besten zuerst eine **Kopie** der Strecke benutzen.
-2. **Lay Track** drücken. Die Werte stehen rechts in den Fenstern **Track Placement** und **Track Snapping**. Sind sie nicht zu sehen, holen **Track Settings** und **Snapping** in der Werkzeugleiste sie nach vorn.
+1. **Route > Open Route** und eine Strecke wählen. Am besten zuerst eine **Kopie** der Strecke benutzen.
+2. **Lay Track** drücken. Die Werte stehen rechts in den Fenstern **Track Placement** und **Track Snapping**. Sind sie nicht zu sehen, holt das Menü **Panels** sie nach vorn.
 3. Links klicken: Startpunkt. Maus bewegen: Die Vorschau zeigt Länge, Richtung, Höhe und Neigung.
 4. Nochmals klicken: Das Gleis ist gelegt, das nächste Stück beginnt an seinem Ende.
 5. **Finish Track** oder Enter beendet das Gleis.
@@ -32,7 +32,7 @@ Grün: möglich. Gelb: möglich mit Hinweis. Rot: nicht möglich, der Grund steh
 
 Ein neues Gleis braucht zuerst eine Richtung. Es beginnt daher mit einer Geraden, an einem Gleisende oder mit *Set Start Direction*.
 
-Mit *Snap to Terrain* liegen die Klickpunkte auf dem Gelände. Dazwischen bleibt das Gleis gleichmäßig und kann über oder unter dem Boden liegen. Das Gelände wird nicht verändert; das folgt in Build 006.9.
+Mit *Snap to Terrain* liegen die Klickpunkte auf dem Gelände. Dazwischen bleibt das Gleis gleichmäßig und kann über oder unter dem Boden liegen. Das Gelände wird nie verändert. Damm und Einschnitt formen Sie [selbst mit den Landscape-Werkzeugen](EDITOR_USER_GUIDE.md#gleis-und-gelände).
 
 KML-Linien sind nur zum Ansehen da. Gleise rasten nicht an ihnen ein.
 

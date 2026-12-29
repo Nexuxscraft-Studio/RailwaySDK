@@ -16,6 +16,8 @@
 #include "GameFramework/PlayerController.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "RailwayTrackDraft.h"
+#include "RailwayDraftBar.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "RailwayTrackPanels.h"
 #include "RailwayTrackTools.h"
 #include "RenderUnreal/RailwayTrackActor.h"
@@ -469,6 +471,7 @@ struct FTrackTour
 	FMade Made;
 	FSettings Settings;
 	TUniquePtr<FMouse> Mouse;
+	RailwayTrackTest::FOpenGroups Groups; // rarely used groups are closed at first
 	FString Real, Saved;
 	FVector2D Start = FVector2D::ZeroVector, Along = FVector2D(1, 0);
 	int32 Dirty = 0;
@@ -954,6 +957,7 @@ FParts PartsOf(const UWorld* In, FName Track)
 
 struct FConstructionRun
 {
+	RailwayTrackTest::FOpenGroups Groups; // Track Construction is closed at first
 	FWindowRun Window;
 	FSettings Settings;
 	FRailwayRouteDraft Draft = Gernrode();
@@ -1097,6 +1101,13 @@ bool FRailwayTracksConstructionTest::RunTest(const FString&)
 		// The automation of Unreal opens its log above the viewport, where it would take the clicks.
 		if (const auto Log = FGlobalTabmanager::Get()->FindExistingLiveTab(FName(TEXT("MessageLog")))) Log->RequestCloseTab();
 	}, 1.5f);
+	Step([Run]
+	{ // Rows outside of the visible part do not exist in a low panel: like a user, close the other groups.
+		RailwayWorkspace::ClosePanel(RailwayWorkspace::PropertiesTab);
+		Run->Groups.Only(TEXT("Construction"));
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab);
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::PlacementTab);
+	}, .5f);
 	Expect(TEXT("Before"), {false, false, false});
 	Shot(TEXT("19_Before"));
 
@@ -1260,7 +1271,8 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		return true;
 	}
 	const auto Tour = MakeShared<FTrackTour>();
-	const auto Profile = MakeShared<FProfileHand>(FProfileHand{*this});
+	RailwayWorkspace::ClosePanel(RailwayWorkspace::HeightProfileTab); // of an older arrangement; opened again it has the groups of this test
+	const TSharedRef<FProfileHand> Profile = MakeShareable(new FProfileHand{*this});
 	auto& T = *Tour;
 	const auto Step = [this](TFunction<void()> Do, float Pause = .25f)
 	{
@@ -1268,6 +1280,16 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(Pause));
 	};
 	const FUser User{*this, &FProfileHand::Panel};
+	// The size of the panels depends on the arrangement, so every control is scrolled into view first, and the test waits until a click would hit it.
+	const auto Ready = [this, Step](const FUser& Of, FName Tag)
+	{
+		Step([Of, Tag] { Of.Reveal(Tag); }, .1f);
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([this, Of, Tag] { return HasAnyErrors() || Of.Reaches(Tag); }, [this, Tag] { AddError(TEXT("A click would not reach ") + Tag.ToString()); return true; }, 10));
+	};
+	const auto Until = [this](const TCHAR* What, TFunction<bool()> Done)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([this, Done] { return HasAnyErrors() || Done(); }, [this, What] { AddError(FString(TEXT("Waited too long: ")) + What); return true; }, 30));
+	};
 	const auto Shot = [Step, User](const TCHAR* Name) { Step([User, Name] { User.Shot(Name, true); }, .1f); };
 	const auto Draft = []() -> FRailwayTrackDraft& { return FRailwayTrackDraft::Get(); };
 	Draft().Cancel();
@@ -1316,6 +1338,12 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		}, [this, When] { AddError(FString::Printf(TEXT("The meshes do not follow the geometry: %s"), When)); return true; }, 30));
 	};
 
+	Step([]
+	{ // always the same room, whatever ran before
+		if (const auto Window = FGlobalTabmanager::Get()->GetRootWindow()) { Window->Restore(); Window->Resize(FVector2D(1920, 1080)); }
+		// The arrangement of the engine puts the Outliner above this panel; in the one for Railway it is on the left.
+		if (const auto Above = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(FName("LevelEditorSceneOutliner"))) Above->RequestCloseTab();
+	}, 1);
 	Step([this, Tour, Mode]
 	{
 		for (auto* Client : GEditor->GetLevelViewportClients())
@@ -1398,7 +1426,10 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	Pull(EHandle::End, FVector(6, 0, 0));
 	Step([this, Draft] { TestTrue(TEXT("A straight between fixed ends is refused with a reason"), Draft().IsRefused() && Draft().Has(ERailwayIssueSeverity::Error)); });
 	Shot(TEXT("23_DragRefused"));
-	Step([Tour] { Tour->Mouse->Button(false); Tour->Mouse->Press(EKeys::Escape); Tour->S().Hold = ERailwayHold::Start; Tour->S().Changed(); });
+	Step([Tour] { Tour->Mouse->Button(false); }, .4f);
+	Step([this, Draft] { TestTrue(TEXT("The reason stays in the viewport after the mouse is released"), !Draft().IsActive() && Draft().Has(ERailwayIssueSeverity::Error) && RailwayDraftBar::IsShown()); });
+	Step([User] { User.Shot(TEXT("23_RefusedInBar"), true); }, .1f);
+	Step([Tour] { Tour->Mouse->Press(EKeys::Escape); Tour->S().Hold = ERailwayHold::Start; Tour->S().Changed(); });
 	Step([this, Before] { TestEqual(TEXT("Nothing changed"), Dump(), *Before); });
 
 	// Height profile: drag a point, type values, add cant. Both ways of the cursor.
@@ -1436,6 +1467,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 			return true;
 		}));
 	}
+	Step([Profile] { if (Profile->Follow()) Profile->Reach(0); });
 	Step([this, Profile, Draft, Id]
 	{
 		if (!Profile->Follow()) return;
@@ -1445,7 +1477,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	});
 	Shot(TEXT("24_HeightProfile"));
 	// Delete with the focus on a button of a panel must not reach the level editor.
-	const auto DeleteOn = [this, Step, Id](FName Panel, FName Button)
+	const auto DeleteOn = [this, Step, Ready, Id](FName Panel, FName Button)
 	{
 		const FUser User{*this, [Panel]() -> TSharedPtr<SWidget>
 		{
@@ -1458,11 +1490,19 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 			GEditor->SelectActor(const_cast<ARailwayRouteAnchor*>(URailwayEditorSubsystem::Get()->Context()->Anchor()), true, true);
 			URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Id.ToString()}});
 		}, .5f);
+		Ready(User, Button); // a click beside the panel would rightly give the key to the level editor
 		Step([this, User, Button]
 		{
 			TestTrue(TEXT("An actor is selected in the level"), GEditor->GetSelectedActorCount() == 1);
 			User.Click(Button);
 		}, .3f);
+		Step([this, User, Button]
+		{
+			const auto Panel = User.Root();
+			const auto Focus = FSlateApplication::Get().GetKeyboardFocusedWidget();
+			AddInfo(FString::Printf(TEXT("Focus after %s: %s"), *Button.ToString(), Focus ? *Focus->GetTypeAsString() : TEXT("none")));
+			TestTrue(TEXT("The panel has the focus after a click on ") + Button.ToString(), Panel && (Panel->HasAnyUserFocus() || Panel->HasFocusedDescendants()));
+		}, .05f);
 		Step([] { FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Delete, FModifierKeysState(), 0, false, 0, 0)); }, .5f);
 		Step([this, Button, Id]
 		{
@@ -1478,11 +1518,12 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	DeleteOn(RailwayWorkspace::PropertiesTab, TEXT("Track.Connect"));
 	DeleteOn(RailwayWorkspace::PropertiesTab, TEXT("Properties.Title"));
 	Step([Profile] { if (Profile->Follow()) Profile->Reach(Profile->Height(1).Y); });
-	Step([Profile] { Profile->Move(Profile->Height(1)); Profile->Button(true); });
+	Step([Profile] { if (!Profile->Follow()) return; Profile->Move(Profile->Height(1)); Profile->Button(true); });
 	Step([Profile] { Profile->Move(FVector2D(Profile->Height(1)) + FVector2D(12, -14), {EKeys::LeftMouseButton}); });
 	Step([this, Draft] { TestTrue(TEXT("The point follows the mouse"), Draft().IsDragging() && Draft().IsActive()); });
 	Shot(TEXT("25_HeightProfileDrag"));
 	Step([Profile] { Profile->Button(false); }, .6f);
+	Ready(User, TEXT("Profile.Curve"));
 	Step([User] { User.Type(TEXT("Profile.Curve"), TEXT("18")); FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0)); }, .4f);
 	Step([this, Draft, Id]
 	{
@@ -1508,6 +1549,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		const auto Focus = FSlateApplication::Get().GetKeyboardFocusedWidget();
 		AddInfo(FString::Printf(TEXT("After the double-click: '%s', %d cant points, dragging %d, frame %llu, focus %s%s"), Text ? *Text->GetText().ToString() : TEXT("-"), D ? int32(D->Desc.Cant.size()) : -1, Draft().IsDragging(), GFrameCounter, Focus ? *Focus->GetTypeAsString() : TEXT("none"), *Said));
 	}, 0);
+	Ready(User, TEXT("Profile.Cant"));
 	Step([User] { User.Type(TEXT("Profile.Cant"), TEXT("15")); FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0)); }, .4f);
 	Step([this, Draft, Id]
 	{
@@ -1516,7 +1558,9 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	});
 	Shot(TEXT("26_CantAndWarnings"));
 	// Only leaving a field must not write its value to a point that is added to the selection.
+	Ready(User, TEXT("Profile.Cant"));
 	Step([User] { User.Click(TEXT("Profile.Cant")); }, .3f);
+	Step([Profile] { if (Profile->Follow()) Profile->Reach(Profile->Copy.CantBand().Top); }); // messages may have changed the height of the drawing
 	Step([this, Profile]
 	{
 		if (!Profile->Follow()) return;
@@ -1530,16 +1574,27 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		const auto* D = Draft().Find(Id);
 		if (TestNotNull(TEXT("Draft with cant"), D)) TestTrue(TEXT("Leaving a field by Ctrl + click changes nothing"), FMath::IsNearlyEqual(D->Desc.Cant[1].Cant, .015, 1e-9) && FMath::Abs(D->Desc.Cant[2].Cant) < 1e-9);
 	});
+	Ready(User, TEXT("Change.Apply"));
 	Step([User] { User.Click(TEXT("Change.Apply")); }, .6f);
+	Step([this, Draft] { FString Said; for (const auto& M : Draft().Messages()) Said += TEXT(" | ") + M.Text.ToString(); AddInfo(FString::Printf(TEXT("After Apply: active %d, dragging %d, state '%s'%s"), Draft().IsActive(), Draft().IsDragging(), *RailwayTrackCommands::DescribeDraft().ToString(), *Said)); });
 	Step([this, Draft, Before] { TestTrue(TEXT("Apply button"), !Draft().IsActive() && Dump() != *Before); });
 	Shown(TEXT("after heights and cant"));
 
 	// Heights from the terrain, with limits typed by the user
 	const auto Enter = [] { FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0)); };
 	Step([Before] { *Before = Dump(); });
+	Ready(User, TEXT("Profile.SuggestGrade"));
 	Step([User, Enter] { User.Type(TEXT("Profile.SuggestGrade"), TEXT("60")); Enter(); });
+	Ready(User, TEXT("Profile.SuggestRadius"));
 	Step([User, Enter] { User.Type(TEXT("Profile.SuggestRadius"), TEXT("400")); Enter(); });
 	Step([this, Tour] { TestTrue(TEXT("Limits typed"), Tour->S().SuggestGradePerMille == 60 && Tour->S().SuggestRadiusMeters == 400); });
+	// While the panel reads, it says so and Suggest is refused; a user waits for it.
+	Until(TEXT("elevation data in the panel"), [User]
+	{
+		const auto State = User.Get(TEXT("Profile.Ground"));
+		return State && !StaticCastSharedPtr<STextBlock>(State)->GetText().ToString().StartsWith(TEXT("Reading"));
+	});
+	Ready(User, TEXT("Profile.Suggest"));
 	Step([User] { User.Click(TEXT("Profile.Suggest")); }, .5f);
 	Step([this, Draft, Before] { TestTrue(TEXT("The suggestion is only a preview"), Draft().IsActive() && !Draft().IsRefused() && Dump() == *Before); });
 	Shot(TEXT("30_FromTerrain"));
@@ -1574,6 +1629,38 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		AddInfo(Cached.IsEmpty() ? FString(TEXT("NOT RUN: no cache file of a tile found")) : FString::Printf(TEXT("%d elevation tiles: largest time from the cache %.1f ms, without it %.1f ms"), Cached.Num(), Cached.Last(), Fresh.Last()));
 	});
 	Step([this, Draft, Before] { TestTrue(TEXT("Dropped again"), Draft().Cancel() && Dump() == *Before); });
+
+	// Apply and Cancel do not need an open panel: they are in the viewport as long as something is not applied.
+	const FUser Whole{*this, []() -> TSharedPtr<SWidget> { return FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame").GetParentWindow(); }};
+	const auto Longer = [this, Draft, Id]
+	{
+		FText Error;
+		TestTrue(TEXT("Change without a panel"), Draft().Change(Id, [](const Railway::Track::FTrackAlignmentDesc& D) { Railway::Edit::FElementChange C{0}; C.Length = D.Horizontal[0].Length + 5; return Railway::Edit::ChangeElement(D, C, FRailwayTrackDraft::Rules()); }, Error));
+	};
+	const auto Closed = [this] { TestTrue(TEXT("Closed panels stay closed"), !RailwayWorkspace::FindPanel(RailwayWorkspace::PropertiesTab) && !RailwayWorkspace::FindPanel(RailwayWorkspace::HeightProfileTab)); };
+	Step([this, Before]
+	{
+		*Before = Dump();
+		TestFalse(TEXT("No bar without a change"), RailwayDraftBar::IsShown());
+		RailwayWorkspace::ClosePanel(RailwayWorkspace::PropertiesTab);
+		RailwayWorkspace::ClosePanel(RailwayWorkspace::HeightProfileTab);
+	}, .5f);
+	Step(Longer, .5f);
+	Step([this, Closed, Whole] { TestTrue(TEXT("Bar in the viewport"), RailwayDraftBar::IsShown() && Whole.Get(TEXT("DraftBar.Apply"))->IsEnabled()); Closed(); });
+	Step([User = FUser{*this, Whole.Root}] { User.Shot(TEXT("31_BarInViewport"), true); }, .1f);
+	Ready(Whole, TEXT("DraftBar.Cancel"));
+	Step([Whole] { Whole.Click(TEXT("DraftBar.Cancel")); }, .5f);
+	Step([this, Draft, Before, Closed] { TestTrue(TEXT("Cancel in the bar"), !Draft().IsActive() && !RailwayDraftBar::IsShown() && Dump() == *Before); Closed(); });
+	Step(Longer, .5f);
+	Ready(Whole, TEXT("DraftBar.Apply"));
+	Step([Whole] { Whole.Click(TEXT("DraftBar.Apply")); }, .6f);
+	Step([this, Draft, Before, Closed]
+	{
+		TestTrue(TEXT("Apply in the bar"), !Draft().IsActive() && !RailwayDraftBar::IsShown() && Dump() != *Before);
+		TestTrue(TEXT("One undo step"), Undo() && Dump() == *Before);
+		Closed();
+		for (const FName Tab : {RailwayWorkspace::HeightProfileTab, RailwayWorkspace::PropertiesTab}) RailwayWorkspace::ShowPanel(Tab);
+	}, .8f);
 
 	// Split with S under the mouse, join and reverse with the commands.
 	Step([Before] { *Before = Dump(); });
@@ -1613,15 +1700,19 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	const auto Target = [] { return RailwayTrackConstruction::Find(URailwayEditorSubsystem::Get()->Selection()); };
 	const auto Bare = [] { FString Text; for (const auto& V : Editing().Tracks()) FRailwayAlignmentData::StaticStruct()->ExportText(Text, &V.Data, nullptr, nullptr, PPF_None, nullptr); return Text; };
 	const auto Geometry = MakeShared<FString>();
-	Step([this, Geometry, Bare, Id]
+	Step([this, Tour, Geometry, Bare, Id]
 	{
+		RailwayWorkspace::ClosePanel(RailwayWorkspace::PropertiesTab);
+		Tour->Groups.Only(TEXT("Construction")); // and room for all of its rows
 		*Geometry = Bare();
 		FText Error; // its bed has the form Ballast, which a transition needs
 		TestTrue(TEXT("Timber: ") + Error.ToString(), Editing().SetVisual({Id}, TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Timber.DA_SYNTH_TrackVisual_1000_Timber"))), Error));
 		URailwayEditorSubsystem::Get()->Select({{RailwaySelection::Track, Id.ToString()}});
 		RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab);
 	}, .6f);
+	Ready(Values, TEXT("Range.From"));
 	Step([Values, Enter] { Values.Type(TEXT("Range.From"), TEXT("60")); Enter(); }, .4f);
+	Ready(Values, TEXT("Range.To"));
 	Step([Values, Enter] { Values.Type(TEXT("Range.To"), TEXT("130")); Enter(); }, .4f);
 	Step([this, Target, Steps]
 	{
@@ -1633,7 +1724,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	}, 1);
 	Shown(TEXT("with another construction"));
 	Shot(TEXT("31_ConstructionInRange"));
-	Step([Values] { Values.Reveal(TEXT("Construction.Copy")); }, .3f);
+	Ready(Values, TEXT("Construction.Copy"));
 	Step([Values] { Values.Click(TEXT("Construction.Copy")); }, 1);
 	Step([this, Target]
 	{
@@ -1641,7 +1732,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		FText Error;
 		TestTrue(TEXT("Another spacing: ") + Error.ToString(), RailwayTrackConstruction::Change(Target().Only(), [](auto& Visual, auto*, FText&) { Visual.SleeperSpacingMeters = .8; return true; }, INVTEXT("Spacing"), Error));
 	}, .5f);
-	Step([Values] { Values.Reveal(TEXT("Construction.Transition")); }, .3f);
+	Ready(Values, TEXT("Construction.Transition"));
 	Step([Values, Enter] { Values.Type(TEXT("Construction.Transition"), TEXT("5")); Enter(); }, .5f);
 	Step([this, Id]
 	{

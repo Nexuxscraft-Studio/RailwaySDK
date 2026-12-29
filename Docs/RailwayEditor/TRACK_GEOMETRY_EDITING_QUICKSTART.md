@@ -9,7 +9,7 @@ Gelegtes Gleis lässt sich ändern, ohne es zu löschen: mit Zahlen, mit Griffen
 1. **Edit Track** drücken und ein Gleisstück anklicken.
 2. Einen Wert in **Route Properties** eintragen, einen Griff ziehen oder das **Height Profile** benutzen.
 3. Es erscheint eine **Vorschau**. Der Kasten *Preview of …, not applied yet* nennt das Gleis und die Wirkung: wie weit das Ende wandert, welche anderen Stücke sich bewegen, welche Neigungen sich ändern.
-4. **Apply** oder Enter übernimmt alles in einem Schritt. **Cancel** oder Esc verwirft es. Vorher ist nichts geändert.
+4. **Apply** und **Cancel** stehen in der 3D-Ansicht und oben in Route Properties. **Apply** oder Enter übernimmt alles in einem Schritt. **Cancel** oder Esc verwirft es. Vorher ist nichts geändert.
 
 Grün: möglich. Gelb: möglich mit Hinweis. Rot: nicht möglich, der Grund steht dabei. Blau: ausgewählt. Mehrere Änderungen lassen sich in einer Vorschau sammeln. Eine nicht mögliche Eingabe ändert die Vorschau nicht; der Grund steht im Kasten.
 
@@ -38,6 +38,8 @@ Weiße Quadrate an den Enden ändern die Länge, der Griff in der Bogenmitte än
 
 ![Höhenprofil: Punkt ziehen](Build006_08/03_HeightProfile.png)
 
+- Das Fenster ist zuerst geschlossen: **Panels > Height Profile**. Die Bilder zeigen den Stand von 006.8; seit 006.10 sind die Werte links in *Selected Point*, *Heights from Terrain* und *View* gegliedert ([Benutzerhandbuch](EDITOR_USER_GUIDE.md#height-profile)).
+- *Vertical Exaggeration* (früher *Heights x*) streckt nur das Bild.
 - Weiß oder grün: das Gleis. Darunter das Gelände; schraffiert sind Auftrag und Einschnitt, nur zur Information. Das Landscape ändert sich nicht. Ohne Geländedaten bleibt eine Lücke.
 - Darunter Bänder für Neigung, Geraden und Bögen, Überhöhung.
 - Doppelklick setzt einen Punkt, Ziehen verschiebt ihn, Entf löscht ihn. Links stehen Station, Höhe, Neigung davor und danach, Länge und Radius der Ausrundung als Zahlen.

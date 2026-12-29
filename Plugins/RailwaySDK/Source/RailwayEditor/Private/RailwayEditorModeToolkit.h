@@ -16,6 +16,10 @@ public:
 
 	/** Route, camera position and the reason why editing is off. */
 	static FText StatusText();
+	/** One check mark for each panel, Show All and Reset Railway Layout. */
+	static void FillPanelMenu(UToolMenu* Menu);
+	/** Checked while the panel is open. A click opens or closes this one only; one behind another tab comes to the front first. */
+	static FUIAction PanelAction(FName Id);
 
 private:
 	void RefreshToolbar();

@@ -1,6 +1,7 @@
 # Windows x64. Close only the UnrealWindow owned by the test process.
 param([Parameter(Mandatory)][string]$Executable, [Parameter(Mandatory)][string]$UserDirectory)
 $ErrorActionPreference = 'Stop'
+if (!$env:RAILWAY_GPU_LOCK) { throw 'Uses the graphics card. Start it through Scripts/Invoke-GpuTest.ps1 with powershell.exe as the program.' }
 if ([IO.Path]::GetFileName($Executable) -ne 'RailwaySDK-Win64-Shipping.exe') {
     throw 'Use the nested packaged RailwaySDK Shipping executable.'
 }

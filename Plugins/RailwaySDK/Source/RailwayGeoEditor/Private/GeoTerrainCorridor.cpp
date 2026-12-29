@@ -17,6 +17,7 @@
 #include "Engine/World.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
+#include "GeoVectorImportService.h"
 #include "Landscape.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
@@ -199,8 +200,14 @@ static bool WriteCache(const FString& Path, const FRasterGrid& G)
 	Header.Width = G.Width; Header.Height = G.Height; Header.Compressed = Size;
 	FMemory::Memcpy(Out.GetData(), &Header, sizeof Header);
 	Out.SetNum(sizeof(FCacheHeader) + Size, EAllowShrinking::No);
-	const FString Temp = Path + TEXT(".tmp");
-	return FFileHelper::SaveArrayToFile(Out, *Temp) && IFileManager::Get().Move(*Path, *Temp, true, true);
+	const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString() + TEXT(".tmp"); // two threads may write the same tile
+	auto& Files = IFileManager::Get();
+	bool bDone = FFileHelper::SaveArrayToFile(Out, *Temp);
+	if (bDone && !Files.Move(*Path, *Temp, true, true, false, true)) // first without waiting and without a message
+		// The name is the hash of everything the tile is made of. If another thread was faster, its file is as good; reading checks the content.
+		bDone = Files.FileExists(*Path) || Files.Move(*Path, *Temp, true, true);
+	Files.Delete(*Temp, false, true, true);
+	return bDone;
 }
 
 static void PrepareGrid(const FRailwayCorridorTile& Tile, FRasterGrid& G)
@@ -231,12 +238,27 @@ static bool ReadCache(const FString& Path, const FRailwayCorridorTile& Tile, FRa
 	return HashGrid(Out) == Tile.ContentHash; // never trust a damaged or foreign cache file
 }
 
+/** Folders from the settings of the editor, looked up before the work goes to another thread. */
+struct FFixedPaths
+{
+	TMap<FName, FString> Roots;
+	TArray<FString> Geoids; // one for each source set
+};
+
+static FString GeoidPath(const FRailwayTerrainSourceSet& Set)
+{
+	FRailwayVectorSettings Geoid;
+	Geoid.GeoidGridDataRoot = Set.GeoidGridDataRoot;
+	Geoid.GeoidGridRelativePath = Set.GeoidGridRelativePath;
+	return FGeoVectorImportService::ResolveGeoidGrid(Geoid);
+}
+
 /** Decodes, caches and resamples the sources of one tile at a time. */
 class FEvaluator
 {
 public:
-	FEvaluator(const URailwayTerrainCorridorAsset& InManifest, const URailwayGeoDefinition& InGeo, const FRailwayCorridorLandscapeOptions& O)
-		: M(InManifest), Geo(InGeo), Workers(WorkerCount(O)), Budget(int64(O.SourceBudgetMiB) << 20)
+	FEvaluator(const URailwayTerrainCorridorAsset& InManifest, const URailwayGeoDefinition& InGeo, const FRailwayCorridorLandscapeOptions& O, const FFixedPaths* InPaths = nullptr)
+		: M(InManifest), Geo(InGeo), Paths(InPaths), Workers(WorkerCount(O)), Budget(int64(O.SourceBudgetMiB) << 20)
 	{
 		Operations.SetNum(Workers);
 		for (int32 K = 0; K < M.Files.Num(); ++K)
@@ -279,6 +301,7 @@ private:
 
 	const URailwayTerrainCorridorAsset& M;
 	const URailwayGeoDefinition& Geo;
+	const FFixedPaths* const Paths;
 	const int32 Workers;
 	const int64 Budget;
 	TMap<FString, int32> ByHash;
@@ -319,7 +342,7 @@ private:
 		Loaded.SetNum(Load.Num());
 		Errors.SetNum(Load.Num());
 		TArray<FString> Roots;
-		for (const int32 File : Load) Roots.Add(URailwayGeoDataSettings::ResolveDataRoot(M.Files[File].DataRoot));
+		for (const int32 File : Load) Roots.Add(Paths ? Paths->Roots.FindRef(M.Files[File].DataRoot) : URailwayGeoDataSettings::ResolveDataRoot(M.Files[File].DataRoot));
 		ParallelFor(Load.Num(), [&](int32 K)
 		{
 			const auto& F = M.Files[Load[K]];
@@ -358,7 +381,7 @@ private:
 			if (Operations[W].Contains(Key)) continue;
 			auto Ops = MakeUnique<RailwayRaster::FOperations>();
 			const auto& F = M.Files[File];
-			if (!Ops->Create(F.HorizontalCrs, F.VerticalCrs, RasterSettings(M.SourceSets[F.SourceSet]), Geo, Error)) return false;
+			if (!Ops->Create(F.HorizontalCrs, F.VerticalCrs, RasterSettings(M.SourceSets[F.SourceSet]), Geo, Error, Paths ? &Paths->Geoids[F.SourceSet] : nullptr)) return false;
 			Operations[W].Add(Key, MoveTemp(Ops));
 		}
 		const FRasterMosaic Mosaic(Grids);
@@ -1444,19 +1467,66 @@ FString FRailwayTerrainCorridorService::CacheFolder(FName RouteId)
 	return FPaths::ProjectSavedDir() / TEXT("RailwayGeo/TileCache") / Name;
 }
 
-bool FRailwayTerrainCorridorService::LoadTile(const URailwayTerrainCorridorAsset& M, const URailwayGeoDefinition& Geo, int32 Index,
-	const FRailwayCorridorLandscapeOptions& Options, FRasterGrid& Out, FString& Error)
+/** Reads only its arguments and files, so it can run on every thread as long as nobody changes the two objects. */
+static bool LoadAnalysed(const URailwayTerrainCorridorAsset& M, const URailwayGeoDefinition& Geo, int32 Index, const FRailwayCorridorLandscapeOptions& Options,
+	const FFixedPaths* Paths, FRasterGrid& Out, FString& Error)
 {
 	if (!M.Tiles.IsValidIndex(Index) || M.Tiles[Index].InputHash.IsEmpty()) { Error = TEXT("Analyse the coverage first."); return false; }
 	const auto& Tile = M.Tiles[Index];
-	if (M.SourcesHash != SourcesHash(M)) { Error = TEXT("The elevation source sets changed. Analyse the coverage again."); return false; }
 	if (ReadCache(CacheFile(M, Tile.InputHash), Tile, Out)) return true;
-	FEvaluator Evaluator(M, Geo, Options);
+	FEvaluator Evaluator(M, Geo, Options, Paths);
 	TArray<FString> Ignored;
 	if (!Evaluator.Evaluate(Tile, Out, Ignored, Error)) return false;
 	if (HashGrid(Out) != Tile.ContentHash) { Error = TEXT("Resampled heights differ from the analysis. Analyse the coverage again."); return false; }
 	WriteCache(CacheFile(M, Tile.InputHash), Out);
 	return true;
+}
+
+bool FRailwayTerrainCorridorService::LoadTile(const URailwayTerrainCorridorAsset& M, const URailwayGeoDefinition& Geo, int32 Index,
+	const FRailwayCorridorLandscapeOptions& Options, FRasterGrid& Out, FString& Error)
+{
+	if (M.Tiles.IsValidIndex(Index) && M.SourcesHash != SourcesHash(M)) { Error = TEXT("The elevation source sets changed. Analyse the coverage again."); return false; }
+	return LoadAnalysed(M, Geo, Index, Options, nullptr, Out, Error);
+}
+
+struct FRailwayTileReader::FData
+{
+	TStrongObjectPtr<URailwayTerrainCorridorAsset> Manifest;
+	TStrongObjectPtr<URailwayGeoDefinition> Geo;
+	FFixedPaths Paths;
+};
+
+TSharedPtr<const FRailwayTileReader> FRailwayTileReader::Make(const URailwayTerrainCorridorAsset& M, const URailwayGeoDefinition& Geo, FString& Error)
+{
+	check(IsInGameThread());
+	if (M.SourcesHash != SourcesHash(M)) { Error = TEXT("The elevation source sets changed. Analyse the coverage again."); return nullptr; }
+	const TSharedRef<FRailwayTileReader> Reader = MakeShareable(new FRailwayTileReader);
+	Reader->Data = MakeUnique<FData>();
+	Reader->Data->Manifest.Reset(DuplicateObject<URailwayTerrainCorridorAsset>(&M, GetTransientPackage()));
+	Reader->Data->Geo.Reset(DuplicateObject<URailwayGeoDefinition>(&Geo, GetTransientPackage()));
+	// A copy of an asset keeps the flags that protect it from the garbage collector.
+	for (UObject* Copy : {static_cast<UObject*>(Reader->Data->Manifest.Get()), static_cast<UObject*>(Reader->Data->Geo.Get())})
+	{
+		Copy->ClearFlags(RF_Public | RF_Standalone | RF_Transactional);
+		Copy->SetFlags(RF_Transient);
+	}
+	for (const auto& File : M.Files)
+		if (!Reader->Data->Paths.Roots.Contains(File.DataRoot)) Reader->Data->Paths.Roots.Add(File.DataRoot, URailwayGeoDataSettings::ResolveDataRoot(File.DataRoot));
+	for (const auto& Set : M.SourceSets) Reader->Data->Paths.Geoids.Add(GeoidPath(Set));
+	return Reader;
+}
+
+bool FRailwayTileReader::Has(int32 Index, const FString& ContentHash) const
+{
+	return Data->Manifest->Tiles.IsValidIndex(Index) && Data->Manifest->Tiles[Index].ContentHash == ContentHash;
+}
+
+FRailwayTileReader::FRailwayTileReader() = default;
+FRailwayTileReader::~FRailwayTileReader() = default;
+
+bool FRailwayTileReader::Load(int32 Index, const FRailwayCorridorLandscapeOptions& Options, FRasterGrid& Out, FString& Error) const
+{
+	return LoadAnalysed(*Data->Manifest, *Data->Geo, Index, Options, &Data->Paths, Out, Error);
 }
 
 bool FRailwayTerrainCorridorService::CheckOptions(const FRailwayCorridorLandscapeOptions& Options, FString& Error) { return CheckLayout(Options, Error); }

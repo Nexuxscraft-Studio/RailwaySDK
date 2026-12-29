@@ -155,6 +155,10 @@ Tests, results, pictures and what was not run: [BUILD006_09_A_VALIDATION](BUILD0
 
 New messages of Check Route: `Track.ConstructionTransition` (a stored transition cannot be drawn), `Track.ConstructionGauge` (stated gauge does not match), `Track.ConnectionAssets` (note: connected tracks in different assets).
 
+## 2h. Build 006.10
+
+Tests, results, measurements, pictures and what was not run: [BUILD006_10_VALIDATION](BUILD006_10_VALIDATION.md). The owner's check: [user guide](EDITOR_USER_GUIDE.md#handprüfung-für-die-abnahme).
+
 ## 3. NOT RUN in Build 006.1
 
 | Check | Reason |
@@ -172,7 +176,7 @@ New messages of Check Route: `Track.ConstructionTransition` (a stored transition
 The user interface is accepted against its [binding requirements](BUILD006_10_UI_REQUIREMENTS.md).
 
 1. A person without knowledge of the internals creates a route with DGM1 terrain in the wizard: at most 20 inputs, no typed key, path or EPSG code.
-2. The same person lays 2 km of track with three curves, sets heights, chooses a visual and fits the terrain.
+2. The same person lays 2 km of track with three curves, sets heights, chooses a visual and shapes the terrain by hand (automatic fitting is deferred).
 3. Save, restart, reload: data equal, terrain hashes equal.
 4. All test groups of 001–005 stay green; new groups `Railway.Editor.*` are green.
 5. Error injection at each wizard step passes.

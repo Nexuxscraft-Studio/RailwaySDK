@@ -23,7 +23,7 @@ Read in the UE 5.9 source; items marked M were compiled and linked in the probe.
 
 ## 2. Layout
 
-"Railway > Open workspace" activates the mode and opens the tabs in the level editor layout of [UI_DESIGN §2](UI_DESIGN.md). Tabs are normal dock tabs: the user can move or close them and Unreal stores the layout. "Show panels" brings closed panels back at their last place. There is no own "Reset layout", because the engine gives a module no way to reset only its tabs; Window > Load Layout resets the whole editor. The Route Outliner gets its own column next to the viewport, since the left column of a saved layout can be too narrow to read (found with a real layout in 006.2). Height Profile and Validation share one tab stack at the bottom. The Asset Browser is the Content Browser with a Railway filter, not a copy.
+"Railway > Open workspace" activates the mode and opens the tabs in the level editor layout of [UI_DESIGN §2](UI_DESIGN.md). Tabs are normal dock tabs: the user can move or close them and Unreal stores the layout. The menu Panels shows and hides each one, at its last place. Since 006.10 *Panels > Reset Railway Layout...* arranges all windows of the level editor after a question; it ends Railway Mode, writes the layout, builds the main window again and starts the mode again, because the engine gives a module no way to reset only its tabs. The Route Outliner gets its own column next to the viewport, since the left column of a saved layout can be too narrow to read (found with a real layout in 006.2). Height Profile and Validation share one tab stack at the bottom. The Asset Browser is the Content Browser with a Railway filter, not a copy.
 
 ## 3. Areas and tools
 
@@ -36,7 +36,7 @@ Read in the UE 5.9 source; items marked M were compiled and linked in the probe.
 | Track Placement | straight, arc, transition, connect | 006.7 |
 | Track Geometry | split, delete, numeric editing | 006.7, 006.8 |
 | Track Profiles | height profile, cant | 006.8 |
-| Track Visuals | visual selection | 006.9 |
+| Track Visuals | group Construction in Route Properties | 006.9 |
 | Infrastructure | empty, hidden until a module registers | later |
 | Validation | all checks | 006.2, 006.10 |
 

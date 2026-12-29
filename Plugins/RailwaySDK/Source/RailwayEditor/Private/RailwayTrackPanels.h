@@ -7,12 +7,14 @@ namespace RailwayTrackPanels
 {
 	/** Buttons for the selected track items, for the panel Route Properties. Hidden if there are none. */
 	TSharedRef<SWidget> MakeCommands();
-	/** What stays when laid track changes, and the changes that are not applied yet. */
-	TSharedRef<SWidget> MakeChange();
+	/** What a click selects, the marked place with Split Track Here, and whether two tracks can be joined. */
+	TSharedRef<SWidget> MakePlace();
+	/** What stays when laid track changes. For the group Geometry of Route Properties. */
+	TSharedRef<SWidget> MakeRules();
 	/** Part of the selected track that Track Construction applies to. */
 	TSharedRef<SWidget> MakeRange();
-	/** Only effects, messages, Apply and Cancel. Hidden without a draft and messages. */
-	TSharedRef<SWidget> MakeDraft();
+	/** Preview with Apply, Cancel and messages. Hidden without a draft and messages. bShort: without the list of effects. */
+	TSharedRef<SWidget> MakeDraft(bool bShort);
 	/** Whether heights or gradients stay. */
 	TSharedRef<SWidget> MakeHeightsRule();
 	/** Heights, gradients and cant along one track. */
@@ -30,6 +32,11 @@ namespace RailwayTrackCommands
 	bool Reverse(FText& Error);
 	/** For two selected tracks: whether they can be joined, what would be corrected, or what is in the way. */
 	FText DescribeJoin();
+	/** What the selection means: a whole track, segments, or several tracks; and the range of stations if there is one. */
+	FText DescribeScope();
 	/** Heading of the preview: which track, and whether it can be applied. */
 	FText DescribeDraft();
+	/** Why the open change cannot be applied now, if no message says it: for example while the game is running. */
+	FText WhyNotApplied();
+	FText ApplyTip();
 }

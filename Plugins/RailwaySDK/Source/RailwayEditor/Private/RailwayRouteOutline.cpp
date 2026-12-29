@@ -239,6 +239,32 @@ FText RailwayRouteOutline::DescribePosition(const FRailwayRouteContext& Context,
 		FText::FromString(FString::Printf(TEXT("%.2f"), Place->Geographic.HeightM)));
 }
 
+namespace
+{
+/** The definitions check themselves without the editor and name their fields as in C++. Here the frequent texts for the user. */
+FText Readable(const FText& Message)
+{
+	static const TMap<FString, FText> Known = {
+		{TEXT("Terrain.Geo differs from Route.Geo."), LOCTEXT("SayGeoDiffers", "The terrain and the route use different geo references. Choose the same one for both.")},
+		{TEXT("Terrain out of date."), LOCTEXT("SayTerrainOld", "The terrain belongs to an earlier origin of the route. Check the elevation data again and generate the Landscape again.")},
+		{TEXT("OriginGroupHash mismatch or origin unlocked."), LOCTEXT("SayOrigin", "The origin of the route is not locked or was changed after it was locked.")},
+		{TEXT("HeadingRadians must be finite."), LOCTEXT("SayHeading", "The heading is not a number.")},
+		{TEXT("Invalid LatitudeDegrees."), LOCTEXT("SayLatitude", "The latitude must be between -90 and 90 degrees.")},
+		{TEXT("Invalid LongitudeDegrees."), LOCTEXT("SayLongitude", "The longitude must be between -180 and 180 degrees.")},
+		{TEXT("Invalid ElevationMeters."), LOCTEXT("SayElevation", "The elevation of the origin is not a number.")},
+		{TEXT("Assign a GeographicCrs."), LOCTEXT("SayGeographic", "The geographic coordinate system is missing.")},
+		{TEXT("Assign a physical VerticalCrs."), LOCTEXT("SayVertical", "The height system is missing or is not a physical one.")},
+		{TEXT("Invalid ReferenceProjectedCrs."), LOCTEXT("SayProjected", "The projected coordinate system is not valid.")},
+		{TEXT("Specify OriginHeightSource."), LOCTEXT("SayHeightSource", "It is not stated where the elevation of the origin comes from.")},
+		{TEXT("Invalid RouteProjectionScaleFactor or ScaleFactorSource."), LOCTEXT("SayScale", "The scale factor of the projection or its source is not valid.")},
+		{TEXT("Geo is required."), LOCTEXT("SayNoGeo", "No geo reference is chosen.")},
+		{TEXT("Terrain levels must be nested and increasing."), LOCTEXT("SayLevels", "Each terrain level must be wider and coarser than the one before.")},
+		{TEXT("Missing terrain source."), LOCTEXT("SayNoSource", "A terrain source is missing.")}};
+	const FText* Text = Known.Find(Message.ToString());
+	return Text ? *Text : Message;
+}
+}
+
 void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<FRailwayEditorIssue>& Issues)
 {
 	const auto* Route = Context.Route.Get();
@@ -258,8 +284,8 @@ void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<F
 		if (!Entry.Key || Entry.Key->Validate(Errors)) continue;
 		bAssetsValid = false;
 		for (const FText& Message : Errors)
-			Report(Error, TEXT("Definition.Field"), FText::Format(LOCTEXT("FieldWhat", "{0}: {1}"), Entry.Value, Message),
-				LOCTEXT("FieldFix", "Select the entry and correct the value in Properties."), Entry.Key);
+			Report(Error, TEXT("Definition.Field"), FText::Format(LOCTEXT("FieldWhat", "{0}: {1}"), Entry.Value, Readable(Message)),
+				LOCTEXT("FieldFix2", "Select the entry and correct the value in Route Properties."), Entry.Key);
 	}
 	if (!Route->Geo.IsNull() && !Context.Geo.IsValid())
 	{

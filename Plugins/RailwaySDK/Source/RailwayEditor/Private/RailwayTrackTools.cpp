@@ -522,8 +522,6 @@ void RailwayTools::Register(FName Owner)
 		WhyNot = LOCTEXT("NotLaying", "No track is being laid.");
 		return false;
 	};
-	const auto Always = [](const FRailwayRouteContext*, FText&) { return true; };
-
 	FRailwayToolDescriptor Tool;
 	Tool.Area = TEXT("Tracks");
 	Tool.Id = Lay;
@@ -560,6 +558,7 @@ void RailwayTools::Register(FName Owner)
 	Tool.Tooltip = LOCTEXT("FinishTip", "End the track that is being laid. The next click starts another one. (Enter)");
 	Tool.Icon = Icon("Icons.Check");
 	Tool.CanRun = WhileLaying;
+	Tool.bHideWhenOff = true;
 	Tool.Execute = [] { if (auto* Active = URailwayLayTrackTool::Active()) Active->Finish(); };
 	Tool.Order = 3;
 	Extensions.RegisterTool(Owner, Tool);
@@ -572,25 +571,11 @@ void RailwayTools::Register(FName Owner)
 	Tool.Order = 4;
 	Extensions.RegisterTool(Owner, Tool);
 
-	Tool.Id = TEXT("Railway.PlacementSettings");
-	Tool.Name = LOCTEXT("PlacementSettings", "Track Settings");
-	Tool.Tooltip = LOCTEXT("PlacementSettingsTip", "Show Track Placement Settings: geometry, height, construction and parallel tracks.");
-	Tool.Icon = Icon("Icons.Settings");
-	Tool.CanRun = Always;
-	Tool.Execute = [] { RailwayWorkspace::ShowPanel(RailwayWorkspace::PlacementTab); };
-	Tool.Order = 5;
-	Extensions.RegisterTool(Owner, Tool);
-
-	Tool.Id = TEXT("Railway.SnappingSettings");
-	Tool.Name = LOCTEXT("SnappingSettings", "Snapping");
-	Tool.Tooltip = LOCTEXT("SnappingSettingsTip", "Show Snapping Settings: terrain, track ends, grid and connections.");
-	Tool.Icon = Icon("EditorViewport.LocationGridSnap");
-	Tool.Execute = [] { RailwayWorkspace::ShowPanel(RailwayWorkspace::SnappingTab); };
-	Tool.Order = 6;
-	Extensions.RegisterTool(Owner, Tool);
-
+	Tool.bHideWhenOff = false;
+	Tool.bInMenu = true;
+	Tool.Area = TEXT("Route");
 	Tool.Id = TEXT("Railway.ShowTracks");
-	Tool.Name = LOCTEXT("ShowTracks", "Show Tracks");
+	Tool.Name = LOCTEXT("ShowTracks2", "Show Missing Tracks");
 	Tool.Tooltip = LOCTEXT("ShowTracksTip", "Add missing tracks of the route to the open level, for example after an actor was deleted. The geometry is not changed.");
 	Tool.Icon = Icon("Icons.Visible");
 	Tool.CanRun = [](const FRailwayRouteContext*, FText& WhyNot)
@@ -601,7 +586,7 @@ void RailwayTools::Register(FName Owner)
 		return false;
 	};
 	Tool.Execute = [] { FText Error; if (!URailwayTrackEditing::Get()->RestoreActors(Error)) RailwayTrackSelection::Tell(Error); };
-	Tool.Order = 7;
+	Tool.Order = 5;
 	Extensions.RegisterTool(Owner, Tool);
 
 	Extensions.RegisterValidator(Owner, TEXT("Railway.Tracks"), [](const FRailwayRouteContext&, TArray<FRailwayEditorIssue>& Issues)

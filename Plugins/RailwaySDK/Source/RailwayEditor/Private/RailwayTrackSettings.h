@@ -175,7 +175,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Height", meta = (DisplayName = "Vertical Curve Radius (m)", ClampMin = "1", UIMax = "10000"))
 	double VerticalRadiusMeters = 1000;
 
-	/** Height of the outer rail above the inner one in curves. The ramp lies on the transition. */
+	/** Height of the outer rail above the inner one in curves, whatever side the curve turns to. The ramp lies on the transition. In Route Properties and Height Profile, positive means the left rail. */
 	UPROPERTY(config, EditAnywhere, Category = "Height", meta = (DisplayName = "Cant (mm)", ClampMin = "0", UIMax = "150"))
 	double CantMillimeters = 0;
 
@@ -262,7 +262,7 @@ public:
 	double NewVerticalCurveMeters = 30;
 
 	/** How much the height profile stretches heights against lengths. */
-	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (ClampMin = "1", ClampMax = "1000"))
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (ClampMin = "0.1", ClampMax = "1000"))
 	double VerticalExaggeration = 10;
 
 	UPROPERTY(config, EditAnywhere, Category = "Height Profile")
@@ -284,6 +284,13 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Suggestion: Height above Terrain (m)"))
 	double SuggestAboveMeters = 0.5;
+
+	/** Groups of the height profile that are open. */
+	UPROPERTY(config)
+	bool bProfileShowSuggest = true;
+
+	UPROPERTY(config)
+	bool bProfileShowView = false;
 
 	/** Route for which ElevationMeters was set. Another route starts with its own height. */
 	UPROPERTY(config)

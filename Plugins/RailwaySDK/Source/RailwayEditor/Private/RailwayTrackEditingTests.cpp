@@ -984,7 +984,7 @@ bool FRailwayTracksReviewTest::RunTest(const FString&)
 	Hand.Lay.Finish();
 
 	// Shift after a selection made elsewhere starts there.
-	const auto& Track = Editing().Tracks()[0];
+	const auto Track = Editing().Tracks()[0];
 	const auto Anchor = RailwayTrackSelection::AnchorOf({{RailwaySelection::Segment, Track.Data.HorizontalElements[0].ElementId.ToString()}});
 	TestTrue(TEXT("Anchor of a selection"), Anchor.Track == Track.Id && Anchor.Element == 0 && RailwayTrackSelection::AnchorOf({}).Track.IsNone());
 

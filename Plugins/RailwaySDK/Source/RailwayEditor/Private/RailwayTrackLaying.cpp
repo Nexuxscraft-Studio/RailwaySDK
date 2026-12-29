@@ -337,7 +337,7 @@ void FRailwayTrackLaying::PreviewSegment()
 		if (Editing.ConnectionAt(*Held) && S.Connect != ERailwayConnectMode::None)
 			Now.Say(Error, FText::Format(LOCTEXT("JoinUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 007."), Name));
 		if (FMath::Abs(View->Data.GaugeMeters - Gauge.Gauge) > 1e-6)
-			Now.Say(S.Connect == ERailwayConnectMode::None ? Warning : Error, FText::Format(LOCTEXT("JoinGauge", "'{0}' has a gauge of {1} mm, the new track has {2} mm."), Name, Number(View->Data.GaugeMeters * 1000, 0), Number(Gauge.Gauge * 1000, 0)));
+			Now.Say(S.Connect == ERailwayConnectMode::None ? Warning : Error, FText::Format(LOCTEXT("JoinGauge", "'{0}' has a gauge of {1} mm, the new track has {2} mm. Choose the same gauge in Track Placement."), Name, Number(View->Data.GaugeMeters * 1000, 0), Number(Gauge.Gauge * 1000, 0)));
 		if (S.bSnapDirection)
 		{
 			Join = Into;
@@ -454,13 +454,7 @@ void FRailwayTrackLaying::PreviewSegment()
 		const auto Track = FTrackAlignmentBuilder::Build(ToDesc(Drawn, Gauge, ECantPivot::Centerline, [&Id] { return FTrackElementId{1, uint64(++Id)}; }), {}, Report);
 		if (!Track)
 		{
-			if (Now.bValid)
-			{
-				FString Why;
-				for (const auto& Issue : Report.Issues)
-					if (Issue.Severity == ETrackIssueSeverity::Error) { Why = UTF8_TO_TCHAR(Issue.Field.c_str()); break; }
-				Now.Say(Error, FText::Format(LOCTEXT("PartBuild", "This segment cannot be built: {0}."), FText::FromString(Why)));
-			}
+			if (Now.bValid) Now.Say(Error, RailwayTrackText::WhyNotBuilt(Report));
 			continue;
 		}
 		if (I == 0) Reference = Track;
@@ -513,7 +507,7 @@ void FRailwayTrackLaying::Explain(const FIssue& I)
 	case EIssue::TooShort: Text = LOCTEXT("IssueShort", "The segment is too short. Move the mouse further ahead."); break;
 	case EIssue::Behind: Text = LOCTEXT("IssueBehind", "The mouse is behind the end of the track. Move it ahead."); break;
 	case EIssue::NoSide: Text = LOCTEXT("IssueSide", "The mouse is in line with the track. Move it to the left or right, or choose a side."); break;
-	case EIssue::Radius: Text = FText::Format(LOCTEXT("IssueRadius", "A radius of {0} m is not possible. The smallest one is {1} m."), Number(I.Value, 2), Number(I.Limit, 0)); break;
+	case EIssue::Radius: Text = FText::Format(LOCTEXT("IssueRadius", "A radius of {0} m is not possible. Enter {1} m or more."), Number(I.Value, 2), Number(I.Limit, 0)); break;
 	case EIssue::Transition: Text = LOCTEXT("IssueTransition", "The transition length must be greater than zero. Switch off Automatic Transition Curves to work without them."); break;
 	case EIssue::SameCurvature: Text = LOCTEXT("IssueSame", "The track already has the curvature with which the transition would end. Change Radius, Side or the end of the transition."); break;
 	case EIssue::Contradiction: Text = LOCTEXT("IssueContradiction", "The end of the other track sets the length. Set Length Mode to 'To Mouse' to reach it."); break;

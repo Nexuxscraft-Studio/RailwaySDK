@@ -35,7 +35,7 @@ TSharedRef<STextBlock> Title(const FText& Text)
 	return SNew(STextBlock).Text(Text).Font(FAppStyle::GetFontStyle("HeadingSmall")).AutoWrapText(true);
 }
 
-TSharedRef<SButton> Button(FName Id, const FText& Text, TFunction<void()> Run, bool bPrimary, const FText& Tip, TAttribute<bool> Enabled)
+TSharedRef<SButton> Button(FName Id, const FText& Text, TFunction<void()> Run, bool bPrimary, const TAttribute<FText>& Tip, TAttribute<bool> Enabled)
 {
 	return SNew(SButton).Tag(Id).ButtonStyle(FAppStyle::Get(), bPrimary ? "PrimaryButton" : "Button").HAlign(HAlign_Center).VAlign(VAlign_Center).ToolTipText(Tip).IsEnabled(Enabled)
 		.OnClicked_Lambda([Run = MoveTemp(Run)] { Run(); return FReply::Handled(); })

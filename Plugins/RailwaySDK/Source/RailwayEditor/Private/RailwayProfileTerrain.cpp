@@ -1,8 +1,13 @@
 #include "RailwayProfileTerrain.h"
+#include "Async/Async.h"
 #include "Misc/ScopeExit.h"
 #include "GeoTerrainCorridor.h"
 #include "RailwayDefinitions.h"
 #include "RailwayTerrainCorridor.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "GeoDataSettings.h"
+#include "HAL/FileManager.h"
+#include <atomic>
 
 using namespace Railway::Track;
 
@@ -16,6 +21,34 @@ bool IsSamePlan(const FTrackAlignmentDesc& A, const FTrackAlignmentDesc& B)
 	return A.StartPosition.X == B.StartPosition.X && A.StartPosition.Y == B.StartPosition.Y && A.StartHeading == B.StartHeading && A.Horizontal.size() == B.Horizontal.size()
 		&& std::equal(A.Horizontal.begin(), A.Horizontal.end(), B.Horizontal.begin(), [](const auto& X, const auto& Y) { return X.Length == Y.Length && X.StartCurvature == Y.StartCurvature && X.EndCurvature == Y.EndCurvature; });
 }
+/** Content alone is not enough: two flat tiles at one height have the same content in different places. */
+FString KeyOf(const FRailwayCorridorTile& Tile) { return Tile.InputHash + TEXT("|") + Tile.ContentHash; }
+/** Changes with every new analysis, also if it is written into the same asset. */
+uint32 StateOf(const URailwayTerrainCorridorAsset& M)
+{
+	uint32 State = M.Tiles.Num();
+	for (const auto& Tile : M.Tiles) State = HashCombineFast(State, HashCombineFast(GetTypeHash(Tile.InputHash), GetTypeHash(Tile.ContentHash)));
+	return State;
+}
+/** Folders of the sources and the state of the files in them: after an error the user corrects one or the other. */
+FString FoldersOf(const URailwayTerrainCorridorAsset& M)
+{
+	TArray<FName> Names;
+	FString All;
+	for (const auto& File : M.Files)
+		if (!Names.Contains(FName(File.DataRoot)))
+		{
+			Names.Add(FName(File.DataRoot));
+			All += URailwayGeoDataSettings::ResolveDataRoot(File.DataRoot) + TEXT("|");
+		}
+	for (const auto& File : M.Files)
+	{
+		const auto State = IFileManager::Get().GetStatData(*(URailwayGeoDataSettings::ResolveDataRoot(File.DataRoot) / File.Entry.RelativePath));
+		All += FString::Printf(TEXT("%lld %lld|"), State.FileSize, State.ModificationTime.GetTicks());
+	}
+	return All;
+}
+std::atomic<int32> TilesInWork = 0;
 double& Value(FRailwayProfileTerrain::FSample& S, int32 Which) { return Which == 0 ? S.Centre : Which == 1 ? S.Left : S.Right; }
 }
 
@@ -29,6 +62,8 @@ void FRailwayProfileTerrain::Reset()
 	Places.Reset();
 	Jobs.Reset();
 	Grids.Reset();
+	Reader.Reset(); // a tile that is still being read keeps its own reference
+	Loading = {};
 	Error.Reset();
 	Side = -1;
 	Next = 0;
@@ -42,11 +77,19 @@ void FRailwayProfileTerrain::Follow(FName Route, const URailwayTerrainCorridorAs
 		if (Side >= 0) Reset();
 		return;
 	}
-	const FString NewSource = Route.ToString() + TEXT("|") + InManifest->OriginGroupHash + InManifest->PlanHash + InManifest->SourcesHash;
-	if (InManifest == Manifest.Get() && InGeo == Geo.Get() && NewSource == Source && InSide == Side && IsSamePlan(Desc, Plan)) return;
-	if (NewSource != Source) Grids.Reset();
+	const FString NewSource = Route.ToString() + TEXT("|") + InManifest->OriginGroupHash + InManifest->PlanHash + InManifest->SourcesHash + TEXT("|") + InGeo->ComputeOriginGroupHash() + FString::Printf(TEXT("|%u"), StateOf(*InManifest));
+	// After an error the folders are compared too, because the user may have corrected them in the settings.
+	const bool bCorrected = !Error.IsEmpty() && InManifest == Manifest.Get() && FoldersOf(*InManifest) != Folders;
+	if (!bCorrected && InManifest == Manifest.Get() && InGeo == Geo.Get() && NewSource == Source && InSide == Side && IsSamePlan(Desc, Plan)) return;
+	if (NewSource != Source || bCorrected)
+	{
+		Grids.Reset();
+		Reader.Reset();
+		Loading = {};
+	}
 	Manifest = InManifest;
 	Geo = InGeo;
+	Folders = FoldersOf(*InManifest);
 	Source = NewSource;
 	Side = InSide;
 	Plan = Desc;
@@ -105,6 +148,43 @@ void FRailwayProfileTerrain::Follow(FName Route, const URailwayTerrainCorridorAs
 	}
 }
 
+void FRailwayProfileTerrain::WaitForAll()
+{
+	while (TilesInWork.load() > 0) FPlatformProcess::Sleep(0.002f);
+	// The copies of the objects that the last tiles used are released there.
+	if (IsInGameThread() && FTaskGraphInterface::IsRunning()) FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+}
+
+void FRailwayProfileTerrain::Start(int32 Tile, const FString& Hash)
+{
+	++TilesInWork;
+	Loading = Async(EAsyncExecution::ThreadPool, [Reader = Reader, Tile, Hash]() mutable
+	{
+		FLoaded Out{Hash, {}, MakeShared<Railway::Geo::FRasterGrid>()};
+		if (!Reader->Load(Tile, {}, *Out.Grid, Out.Error))
+		{
+			Out.Grid.Reset();
+			if (Out.Error.IsEmpty()) Out.Error = TEXT("An elevation tile could not be read. Check the elevation data in the terrain panel.");
+		}
+		// The copies of the objects are released on the game thread, also if the panel is closed already.
+		AsyncTask(ENamedThreads::GameThread, [Last = MoveTemp(Reader)] {});
+		--TilesInWork;
+		return Out;
+	}).Share();
+}
+
+void FRailwayProfileTerrain::Fill(const FJob& Job, const Railway::Geo::FRasterGrid& Grid)
+{
+	for (const int32 P : Job.Points)
+	{
+		double& Height = Value(Heights[P / 3], P % 3);
+		if (FMath::IsFinite(Height)) continue;
+		const auto Read = Grid.Sample(Places[P].X, Places[P].Y);
+		if (Read.IsOk()) Height = Read.Value();
+	}
+	++Version;
+}
+
 bool FRailwayProfileTerrain::Step()
 {
 	const double Began = FPlatformTime::Seconds();
@@ -112,40 +192,59 @@ bool FRailwayProfileTerrain::Step()
 	const auto* M = Manifest.Get();
 	const auto* G = Geo.Get();
 	if (!IsBusy() || !M || !G) return false;
-	const auto& Job = Jobs[Next++];
-	if (!Job.Points.ContainsByPredicate([this](int32 P) { return !FMath::IsFinite(Value(Heights[P / 3], P % 3)); })) return IsBusy();
-	if (!M->Tiles.IsValidIndex(Job.Tile)) return IsBusy();
-	const FString& Hash = M->Tiles[Job.Tile].InputHash;
-	TSharedPtr<Railway::Geo::FRasterGrid> Grid;
-	if (const int32 K = Grids.IndexOfByPredicate([&](const FKept& X) { return X.Hash == Hash; }); K != INDEX_NONE)
+	FString Failed, FailedHash;
+	if (Loading.IsValid())
 	{
-		FKept Kept = Grids[K];
-		Grids.RemoveAt(K);
-		Grid = Kept.Grid;
-		Grids.Add(MoveTemp(Kept));
-	}
-	else
-	{
-		Grid = MakeShared<Railway::Geo::FRasterGrid>();
-		FString Why;
-		if (!FRailwayTerrainCorridorService::LoadTile(*M, *G, Job.Tile, {}, *Grid, Why))
+		if (!Loading.IsReady()) return true;
+		const FLoaded Done = Loading.Get();
+		Loading = {};
+		if (Done.Grid)
 		{
-			Error = Why; // stays a gap
-			++Version;
-			return IsBusy();
+			// Also useful if the plan changed since: tiles are found by their content.
+			if (Grids.Num() >= KeptGrids) Grids.RemoveAt(0);
+			Grids.Add({Done.Hash, Done.Grid});
 		}
-		if (Grids.Num() >= KeptGrids) Grids.RemoveAt(0);
-		Grids.Add({Hash, Grid});
+		else Failed = Done.Error, FailedHash = Done.Hash;
 	}
-	for (const int32 P : Job.Points)
+	while (IsBusy())
 	{
-		double& Height = Value(Heights[P / 3], P % 3);
-		if (FMath::IsFinite(Height)) continue;
-		const auto Read = Grid->Sample(Places[P].X, Places[P].Y);
-		if (Read.IsOk()) Height = Read.Value();
+		const auto& Job = Jobs[Next];
+		if (!M->Tiles.IsValidIndex(Job.Tile) || !Job.Points.ContainsByPredicate([this](int32 P) { return !FMath::IsFinite(Value(Heights[P / 3], P % 3)); }))
+		{
+			++Next;
+			continue;
+		}
+		// The present state of the tile. A result for another one is never used here.
+		const FString Hash = KeyOf(M->Tiles[Job.Tile]);
+		if (const int32 K = Grids.IndexOfByPredicate([&](const FKept& X) { return X.Hash == Hash; }); K != INDEX_NONE)
+		{
+			FKept Kept = Grids[K];
+			Grids.RemoveAt(K);
+			Grids.Add(Kept);
+			Fill(Job, *Kept.Grid);
+			++Next;
+			return IsBusy(); // one tile per frame
+		}
+		if (!Failed.IsEmpty() && FailedHash == Hash)
+		{
+			Error = Failed; // stays a gap
+			Failed.Reset();
+			++Version;
+			++Next;
+			continue;
+		}
+		// The copy is made again if the data were analysed again since.
+		if (!Reader || !Reader->Has(Job.Tile, M->Tiles[Job.Tile].ContentHash)) Reader = FRailwayTileReader::Make(*M, *G, Error);
+		if (!Reader)
+		{
+			Next = Jobs.Num();
+			++Version;
+			return false;
+		}
+		Start(Job.Tile, Hash);
+		return true;
 	}
-	++Version;
-	return IsBusy();
+	return false;
 }
 
 TOptional<double> FRailwayProfileTerrain::At(double Station) const

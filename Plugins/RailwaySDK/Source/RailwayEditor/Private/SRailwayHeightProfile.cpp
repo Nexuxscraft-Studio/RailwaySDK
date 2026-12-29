@@ -16,6 +16,7 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SWrapBox.h"
@@ -519,14 +520,14 @@ namespace
 using FProfileRef = TSharedRef<FRailwayHeightProfile>;
 
 /** A number that is empty while nothing fits. Refused values disappear again and the reason is shown. */
-TSharedRef<SWidget> Entry(FName Tag, const FText& Label, const FText& Tip, TFunction<TOptional<double>()> Get, TFunction<bool(double, FText&)> Set, TFunction<bool()> Shown, int32 Digits = 3)
+TSharedRef<SWidget> Entry(FName Tag, const FText& Label, const FText& Tip, TFunction<TOptional<double>()> Get, TFunction<bool(double, FText&)> Set, TFunction<bool()> Shown, int32 Digits = 3, TAttribute<bool> Enabled = true, const FText& Empty = LOCTEXT("SeveralValues", "several"))
 {
 	const double Step = FMath::Pow(10., -Digits);
-	return SNew(SHorizontalBox).Visibility(RailwayUi::When(MoveTemp(Shown))).ToolTipText(Tip)
+	return SNew(SHorizontalBox).Visibility(RailwayUi::When(MoveTemp(Shown))).IsEnabled(Enabled).ToolTipText(Tip)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 4, 0)[SNew(STextBlock).Text(Label)]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
-			SNew(SNumericEntryBox<double>).Tag(Tag).MinDesiredValueWidth(64).UndeterminedString(LOCTEXT("SeveralValues", "several")).MaxFractionalDigits(Digits)
+			SNew(SNumericEntryBox<double>).Tag(Tag).MinDesiredValueWidth(64).UndeterminedString(Empty).MaxFractionalDigits(Digits)
 			.Value_Lambda([Get, Step] { const auto V = Get(); return V ? TOptional<double>(FMath::GridSnap(*V, Step)) : TOptional<double>(); })
 			.OnValueCommitted_Lambda([Get, Set, Step](double Value, ETextCommit::Type How)
 			{
@@ -564,7 +565,7 @@ FText GroundState(const FRailwayHeightProfile& P)
 {
 	if (!P.Alignment() || !URailwayTrackSettings::Get().bProfileTerrain) return {};
 	if (P.HasSeveralManifests()) return LOCTEXT("GroundSeveral", "Several sets of elevation data belong to this route. Delete the ones that are out of date.");
-	if (!P.HasTerrainData()) return LOCTEXT("GroundNone", "This route has no checked elevation data.");
+	if (!P.HasTerrainData()) return LOCTEXT("GroundNone", "This route has no checked elevation data. Use Import Geodata in the menu Route of the toolbar.");
 	if (P.Terrain().IsBusy()) return LOCTEXT("GroundBusy", "Reading elevation data...");
 	if (!P.Terrain().Problem().IsEmpty()) return FText::FromString(P.Terrain().Problem());
 	const double Missing = P.Terrain().Missing();
@@ -609,89 +610,97 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 		return M && M->Track == P->Track() ? M->Station : TOptional<double>();
 	};
 	const TAttribute<bool> HasMark = TAttribute<bool>::CreateLambda([Marked] { return Marked().IsSet(); });
-	const auto Numbers = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10, 4))
-		+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Selected")).Text_Lambda([P]
+	const auto Chosen = SNew(STextBlock).Tag(TEXT("Profile.Selected")).AutoWrapText(true).Text_Lambda([P]
 		{
 			const int32 N = P->Selected().Num();
-			if (N == 0) return LOCTEXT("NoPoint", "No point selected");
+			if (N == 0) return LOCTEXT("NoPoint2", "No point selected. Click a point in the profile to change its height, or double-click for a new one.");
 			return P->Kind() == EPoints::Heights ? FText::Format(LOCTEXT("HeightPoints", "{0} height {0}|plural(one=point,other=points)"), N) : FText::Format(LOCTEXT("CantPoints", "{0} cant {0}|plural(one=point,other=points)"), N);
-		})]
+		});
+	const TSharedRef<SWrapBox> Numbers = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10, 4))
 		+ Slot()[Entry(TEXT("Profile.Station"), LOCTEXT("PointStation", "Station (m)"), LOCTEXT("PointStationTip", "From the start of the track."), [P] { return P->SelectedStation(); }, [P](double V, FText& E) { return P->SetStation(V, E); }, [P] { return P->Selected().Num() == 1; }, 4)]
-		+ Slot()[Entry(TEXT("Profile.Height"), LOCTEXT("PointHeight", "Height (m)"), LOCTEXT("PointHeightTip", "Height of the point where the two gradients meet. A vertical curve lies below or above it."), [P] { return P->SelectedValue(); }, [P](double V, FText& E) { return P->SetValue(V, E); }, Only(EPoints::Heights, 1, 1), 4)]
+		+ Slot()[Entry(TEXT("Profile.Height"), LOCTEXT("PointHeight", "Height (m)"), LOCTEXT("PointHeightTip", "Height of the point where the two gradients meet. A vertical curve lies below or above it."), [P] { return P->SelectedValue(); }, [P](double V, FText& E) { return P->SetValue(V, E); }, [P] { return P->Selected().IsEmpty() || (P->Kind() == EPoints::Heights && P->Selected().Num() == 1); }, 4, TAttribute<bool>::CreateLambda([P] { return !P->Selected().IsEmpty(); }), LOCTEXT("NoValue", "select a point"))]
 		+ Slot()[Entry(TEXT("Profile.GradeBefore"), LOCTEXT("PointBefore", "Before (per mille)"), LOCTEXT("PointBeforeTip", "Gradient from the point before. A new value changes the height of this point."), [P] { const auto G = P->SelectedGrade(true); return G ? TOptional<double>(*G * 1000) : G; }, [P](double V, FText& E) { return P->SetGrade(true, V / 1000, E); }, [P] { return P->SelectedGrade(true).IsSet(); }, 4)]
 		+ Slot()[Entry(TEXT("Profile.GradeAfter"), LOCTEXT("PointAfter", "After (per mille)"), LOCTEXT("PointAfterTip", "Gradient to the next point. A new value changes the height of the next point."), [P] { const auto G = P->SelectedGrade(false); return G ? TOptional<double>(*G * 1000) : G; }, [P](double V, FText& E) { return P->SetGrade(false, V / 1000, E); }, [P] { return P->SelectedGrade(false).IsSet(); }, 4)]
 		+ Slot()[Entry(TEXT("Profile.Between"), LOCTEXT("PointBetween", "Gradient Between (per mille)"), LOCTEXT("PointBetweenTip", "From the first to the last selected point. A new value makes this gradient constant; points in between are removed."), [P] { const auto G = P->GradeBetween(); return G ? TOptional<double>(*G * 1000) : G; }, [P](double V, FText& E) { return P->SetGradeBetween(V / 1000, E); }, Only(EPoints::Heights, 2, MAX_int32), 4)]
 		+ Slot()[RailwayUi::Button(TEXT("Profile.Constant"), LOCTEXT("Constant", "Constant Gradient"), Run([P](FText& E) { return P->SetGradeBetween({}, E); }), false, LOCTEXT("ConstantTip", "One gradient from the first to the last selected point. Both keep their height."), TAttribute<bool>::CreateLambda(Only(EPoints::Heights, 2, MAX_int32)))]
 		+ Slot()[Entry(TEXT("Profile.Raise"), LOCTEXT("PointRaise", "Raise By (m)"), LOCTEXT("PointRaiseTip", "Moves all selected points up, or down with a negative value."), [] { return TOptional<double>(0); }, [P](double V, FText& E) { return P->Raise(V, E); }, Only(EPoints::Heights, 2, MAX_int32))]
 		+ Slot()[Entry(TEXT("Profile.Curve"), LOCTEXT("PointCurve", "Vertical Curve (m)"), LOCTEXT("PointCurveTip", "Length of the vertical curve, along the station."), [P] { return P->SelectedCurve(false); }, [P](double V, FText& E) { return P->SetCurves(V, {}, E); }, Only(EPoints::Heights, 1, MAX_int32))]
-		+ Slot()[Entry(TEXT("Profile.Radius"), LOCTEXT("PointRadius", "Vertical Radius (m)"), LOCTEXT("PointRadiusTip", "Radius of the parabola at its vertex: length divided by the change of gradient."), [P] { return P->SelectedCurve(true); }, [P](double V, FText& E) { return P->SetCurves({}, V, E); }, Only(EPoints::Heights, 1, MAX_int32), 2)]
+		+ Slot()[Entry(TEXT("Profile.Radius"), LOCTEXT("PointRadius", "Vertical Curve Radius (m)"), LOCTEXT("PointRadiusTip", "Radius of the parabola at its vertex: length divided by the change of gradient."), [P] { return P->SelectedCurve(true); }, [P](double V, FText& E) { return P->SetCurves({}, V, E); }, Only(EPoints::Heights, 1, MAX_int32), 2)]
 		+ Slot()[Entry(TEXT("Profile.Cant"), LOCTEXT("PointCant", "Cant (mm)"), LOCTEXT("PointCantTip", "Positive raises the left rail, negative the right one. Linear between the points."), [P] { const auto C = P->SelectedValue(); return C ? TOptional<double>(*C * 1000) : C; }, [P](double V, FText& E) { return P->SetValue(V / 1000, E); }, Only(EPoints::Cant, 1, MAX_int32))]
-		+ Slot()[RailwayUi::Button(TEXT("Profile.Delete"), LOCTEXT("PointDelete", "Delete Points"), Run([P](FText& E) { return P->DeleteSelected(E); }), false, LOCTEXT("PointDeleteTip", "(Del)"), TAttribute<bool>::CreateLambda([P] { return !P->Selected().IsEmpty(); }))];
+		+ Slot()[RailwayUi::Button(TEXT("Profile.Delete"), LOCTEXT("PointDelete", "Delete Points"), Run([P](FText& E) { return P->DeleteSelected(E); }), false, LOCTEXT("PointDeleteTip2", "Remove the selected points. The ends of the track stay. (Del)"), TAttribute<bool>::CreateLambda([P] { return !P->Selected().IsEmpty(); }))]
+		+ Slot()[RailwayUi::Button(TEXT("Profile.AddHeight"), LOCTEXT("AddHeight", "Add Height Point"), Run([P, Marked](FText& E) { return P->Insert(EPoints::Heights, Marked().Get(0), {}, E); }), false, LOCTEXT("AddHeightTip", "At the marked place. The profile keeps its shape until the point is moved. (Double-click in the profile)"), HasMark)]
+		+ Slot()[RailwayUi::Button(TEXT("Profile.AddCant"), LOCTEXT("AddCant", "Add Cant Point"), Run([P, Marked](FText& E) { return P->Insert(EPoints::Cant, Marked().Get(0), {}, E); }), false, LOCTEXT("AddCantTip", "At the marked place. (Double-click in the cant band)"), HasMark)]
+		+ Slot()[Entry(TEXT("Profile.NewCurve"), LOCTEXT("ProfileNewCurve", "New Curves (m)"), LOCTEXT("ProfileNewCurveTip", "Length of the vertical curve at new points. It becomes shorter where there is less room."), [] { return TOptional<double>(URailwayTrackSettings::Get().NewVerticalCurveMeters); }, [](double V, FText& E)
+		{
+			if (!(V >= 0.01) || !FMath::IsFinite(V)) { E = LOCTEXT("NewCurveRange", "New Curves: enter a length of at least 0.01 m."); return false; }
+			URailwayTrackSettings::Get().NewVerticalCurveMeters = V;
+			URailwayTrackSettings::Get().SaveConfig();
+			return true;
+		}, [] { return true; }, 2)];
 
+	const auto Group = [](FName Tag, const FText& Title, bool URailwayTrackSettings::* Open, const TSharedRef<SWidget>& Content)
+	{
+		return SNew(SExpandableArea).Tag(Tag).InitiallyCollapsed(!(URailwayTrackSettings::Get().*Open)).Padding(FMargin(6, 4))
+			.OnAreaExpansionChanged_Lambda([Open](bool bOpen) { URailwayTrackSettings::Get().*Open = bOpen; URailwayTrackSettings::Get().SaveConfig(); })
+			.HeaderContent()[SNew(STextBlock).Text(Title).Font(FAppStyle::GetFontStyle("BoldFont"))]
+			.BodyContent()[Content];
+	};
 	// Wide and low, as docked below the viewport: the controls are beside the drawing, so that it gets the whole height.
 	const auto Controls = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(2)[MakeDraft()]
-		+ SVerticalBox::Slot().AutoHeight().Padding(2)[Numbers]
-		+ SVerticalBox::Slot().AutoHeight().Padding(2, 6)
+		+ SVerticalBox::Slot().AutoHeight().Padding(6, 4)
 		[
-			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10, 4))
-			+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Track")).Font(FAppStyle::GetFontStyle("BoldFont")).Text_Lambda([P]
+			SNew(STextBlock).Tag(TEXT("Profile.Track")).AutoWrapText(true).Font(FAppStyle::GetFontStyle("BoldFont")).Text_Lambda([P]
 			{
 				const auto* View = URailwayTrackEditing::Get()->Find(P->Track());
-				return View && View->Stored() ? View->Stored()->DisplayName : FText();
-			})]
-			+ Slot()[RailwayUi::Button(TEXT("Profile.Fit"), LOCTEXT("ProfileFit", "Whole Track"), [P] { P->Fit(); }, false, LOCTEXT("ProfileFitTip", "(F)"))]
-			+ Slot()[Entry(TEXT("Profile.Exaggeration"), LOCTEXT("ProfileScale", "Heights x"), LOCTEXT("ProfileScaleTip", "How much heights are stretched against lengths."), [] { return TOptional<double>(URailwayTrackSettings::Get().VerticalExaggeration); }, [P](double V, FText&)
-			{
-				if (!FMath::IsFinite(V)) return false;
-				URailwayTrackSettings::Get().VerticalExaggeration = FMath::Clamp(V, 1., 1000.);
-				URailwayTrackSettings::Get().SaveConfig();
-				P->Fit();
-				return true;
-			}, [] { return true; }, 1)]
-			+ Slot()[Check(TEXT("Profile.Terrain"), LOCTEXT("ProfileTerrain", "Terrain"), LOCTEXT("ProfileTerrainTip", "Checked elevation data of this route below the track, with cut and fill. For information only; the Landscape is not changed."), &URailwayTrackSettings::bProfileTerrain)]
-			+ Slot()[Check(TEXT("Profile.Sides"), LOCTEXT("ProfileSides", "Beside the Track"), LOCTEXT("ProfileSidesTip", "Terrain on both sides as thin lines."), &URailwayTrackSettings::bProfileSideTerrain)]
-			+ Slot()[Entry(TEXT("Profile.SideDistance"), LOCTEXT("ProfileSide", "Distance (m)"), LOCTEXT("ProfileSideTip", "From the centre of the track."), [] { return TOptional<double>(URailwayTrackSettings::Get().ProfileSideMeters); }, [](double V, FText&)
-			{
-				if (!FMath::IsFinite(V)) return false;
-				URailwayTrackSettings::Get().ProfileSideMeters = FMath::Clamp(V, 0.5, 100.);
-				URailwayTrackSettings::Get().SaveConfig();
-				return true;
-			}, [] { return URailwayTrackSettings::Get().bProfileSideTerrain; }, 1)]
-			+ Slot()[MakeHeightsRule()]
-			+ Slot()[Entry(TEXT("Profile.NewCurve"), LOCTEXT("ProfileNewCurve", "New Curves (m)"), LOCTEXT("ProfileNewCurveTip", "Length of the vertical curve at new points. It becomes shorter where there is less room."), [] { return TOptional<double>(URailwayTrackSettings::Get().NewVerticalCurveMeters); }, [](double V, FText&)
-			{
-				if (!(V >= 0.01) || !FMath::IsFinite(V)) return false;
-				URailwayTrackSettings::Get().NewVerticalCurveMeters = V;
-				URailwayTrackSettings::Get().SaveConfig();
-				return true;
-			}, [] { return true; }, 2)]
-			+ Slot()[RailwayUi::Button(TEXT("Profile.AddHeight"), LOCTEXT("AddHeight", "Add Height Point"), Run([P, Marked](FText& E) { return P->Insert(EPoints::Heights, Marked().Get(0), {}, E); }), false, LOCTEXT("AddHeightTip", "At the marked place. The profile keeps its shape until the point is moved. (Double-click in the profile)"), HasMark)]
-			+ Slot()[RailwayUi::Button(TEXT("Profile.AddCant"), LOCTEXT("AddCant", "Add Cant Point"), Run([P, Marked](FText& E) { return P->Insert(EPoints::Cant, Marked().Get(0), {}, E); }), false, LOCTEXT("AddCantTip", "At the marked place. (Double-click in the cant band)"), HasMark)]
-			+ Slot()[RailwayUi::Button(TEXT("Profile.Split"), LOCTEXT("ProfileSplit", "Split Track Here"), Run([](FText& E) { return RailwayTrackCommands::Split(FRailwayTrackDraft::Get().Marked(), E); }), false, LOCTEXT("ProfileSplitTip", "Make two connected tracks at the marked place."), HasMark)]
-		];
+				return View && View->Stored() ? FText::Format(LOCTEXT("ProfileOf", "{0}: Selected Point"), View->Stored()->DisplayName) : LOCTEXT("ProfilePoint", "Selected Point");
+			})
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(6, 0, 6, 4)[Chosen]
+		+ SVerticalBox::Slot().AutoHeight().Padding(6, 0, 6, 6)[Numbers];
+	const TSharedRef<SWidget> View = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10, 4))
+		+ Slot()[RailwayUi::Button(TEXT("Profile.Fit"), LOCTEXT("ProfileFit", "Whole Track"), [P] { P->Fit(); }, false, LOCTEXT("ProfileFitTip2", "Show the track from start to end with all heights. (F in the profile)"))]
+		+ Slot()[Entry(TEXT("Profile.Exaggeration"), LOCTEXT("ProfileScale2", "Vertical Exaggeration (x)"), LOCTEXT("ProfileScaleTip2", "How much heights are stretched against lengths in the drawing. 1 is true to scale. Whole Track uses less if the heights would not fit.\nOnly the drawing changes, not the track."), [P] { return TOptional<double>(P->Exaggeration()); }, [P](double V, FText& E)
+		{
+			if (!(V >= 0.1 && V <= 1000)) { E = LOCTEXT("ExaggerationRange", "Vertical Exaggeration: enter a value from 0.1 to 1000."); return false; }
+			URailwayTrackSettings::Get().VerticalExaggeration = V;
+			URailwayTrackSettings::Get().SaveConfig();
+			P->SetExaggeration(URailwayTrackSettings::Get().VerticalExaggeration);
+			return true;
+		}, [] { return true; }, 2)]
+		+ Slot()[Check(TEXT("Profile.Terrain"), LOCTEXT("ProfileTerrain", "Terrain"), LOCTEXT("ProfileTerrainTip", "Checked elevation data of this route below the track, with cut and fill. For information only; the Landscape is not changed."), &URailwayTrackSettings::bProfileTerrain)]
+		+ Slot()[Check(TEXT("Profile.Sides"), LOCTEXT("ProfileSides", "Beside the Track"), LOCTEXT("ProfileSidesTip", "Terrain on both sides as thin lines."), &URailwayTrackSettings::bProfileSideTerrain)]
+		+ Slot()[Entry(TEXT("Profile.SideDistance"), LOCTEXT("ProfileSide", "Distance (m)"), LOCTEXT("ProfileSideTip", "From the centre of the track to each side."), [] { return TOptional<double>(URailwayTrackSettings::Get().ProfileSideMeters); }, [](double V, FText& E)
+		{
+			if (!(V >= 0.5 && V <= 100)) { E = LOCTEXT("SideRange", "Distance beside the track: enter a value from 0.5 to 100 m."); return false; }
+			URailwayTrackSettings::Get().ProfileSideMeters = V;
+			URailwayTrackSettings::Get().SaveConfig();
+			return true;
+		}, [] { return URailwayTrackSettings::Get().bProfileSideTerrain; }, 1)];
 	const auto Limit = [](FName Tag, const FText& Label, const FText& Tip, double URailwayTrackSettings::* Which, double Least)
 	{
-		return Entry(Tag, Label, Tip, [Which, Least] { const double V = URailwayTrackSettings::Get().*Which; return V > Least ? TOptional<double>(V) : TOptional<double>(); }, [Which, Least](double V, FText&)
+		return Entry(Tag, Label, Tip, [Which, Least] { const double V = URailwayTrackSettings::Get().*Which; return V > Least ? TOptional<double>(V) : TOptional<double>(); }, [Which, Least, Label](double V, FText& E)
 		{
-			if (!FMath::IsFinite(V) || !(V > Least)) return false;
+			if (!FMath::IsFinite(V) || !(V > Least)) { E = FText::Format(LOCTEXT("LimitRange", "{0}: enter a value larger than {1}."), Label, Number(Least, 0)); return false; }
 			URailwayTrackSettings::Get().*Which = V;
 			URailwayTrackSettings::Get().SaveConfig();
 			return true;
 		}, [] { return true; }, 2);
 	};
-	Controls->AddSlot().AutoHeight().Padding(2, 6)
-	[
-		SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10, 4))
-		+ Slot()[SNew(STextBlock).Font(FAppStyle::GetFontStyle("BoldFont")).Text(LOCTEXT("SuggestTitle", "Heights from Terrain"))]
-		+ Slot()[Limit(TEXT("Profile.SuggestGrade"), LOCTEXT("SuggestGrade", "Largest Gradient (per mille)"), LOCTEXT("SuggestGradeTip", "No suggested gradient is steeper. Use the limit of your railway; there is no default."), &URailwayTrackSettings::SuggestGradePerMille, 0)]
-		+ Slot()[Limit(TEXT("Profile.SuggestRadius"), LOCTEXT("SuggestRadius", "Vertical Radius (m)"), LOCTEXT("SuggestRadiusTip", "Of all suggested vertical curves. There is no default."), &URailwayTrackSettings::SuggestRadiusMeters, 0)]
-		+ Slot()[Limit(TEXT("Profile.SuggestAbove"), LOCTEXT("SuggestAbove", "Above Terrain (m)"), LOCTEXT("SuggestAboveTip", "Wanted height of the top of rail above the terrain. May be negative."), &URailwayTrackSettings::SuggestAboveMeters, -1e6)]
-		+ Slot()[RailwayUi::Button(TEXT("Profile.Suggest"), LOCTEXT("Suggest", "Suggest"), Run([P](FText& E) { return P->Suggest(E); }), false, LOCTEXT("SuggestTip", "Shows a preview between the first and the last selected height point, or for the whole track. Both ends keep their height. Nothing changes before Apply."),
-			TAttribute<bool>::CreateLambda([P] { return P->Alignment() != nullptr; }))] // what is missing is said on a click
-	];
+	const TSharedRef<SWidget> Suggest = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10, 4))
+		+ Slot()[Limit(TEXT("Profile.SuggestGrade"), LOCTEXT("SuggestGrade2", "Maximum Gradient (per mille)"), LOCTEXT("SuggestGradeTip", "No suggested gradient is steeper. Use the limit of your railway; there is no default."), &URailwayTrackSettings::SuggestGradePerMille, 0)]
+		+ Slot()[Limit(TEXT("Profile.SuggestRadius"), LOCTEXT("SuggestRadius2", "Vertical Curve Radius (m)"), LOCTEXT("SuggestRadiusTip", "Of all suggested vertical curves. There is no default."), &URailwayTrackSettings::SuggestRadiusMeters, 0)]
+		+ Slot()[Limit(TEXT("Profile.SuggestAbove"), LOCTEXT("SuggestAbove2", "Distance to Terrain (m)"), LOCTEXT("SuggestAboveTip", "Wanted height of the top of rail above the terrain. May be negative."), &URailwayTrackSettings::SuggestAboveMeters, -1e6)]
+		+ Slot()[RailwayUi::Button(TEXT("Profile.Suggest"), LOCTEXT("Suggest", "Suggest"), Run([P](FText& E) { return P->Suggest(E); }), false, LOCTEXT("SuggestTip2", "Fits the track to the terrain; the Landscape is not changed. Shows a preview between the first and the last selected height point, or for the whole track. Both ends keep their height. Nothing changes before Apply."),
+			TAttribute<bool>::CreateLambda([P] { return P->Alignment() != nullptr; }))]; // what is missing is said on a click
+	Controls->AddSlot().AutoHeight().Padding(2)[Group(TEXT("Profile.GroupSuggest"), LOCTEXT("SuggestTitle", "Heights from Terrain"), &URailwayTrackSettings::bProfileShowSuggest, Suggest)];
+	Controls->AddSlot().AutoHeight().Padding(2)[Group(TEXT("Profile.GroupView"), LOCTEXT("ViewTitle", "View"), &URailwayTrackSettings::bProfileShowView, View)];
 	return RailwayUi::KeepDelete(SNew(SSplitter)
-		+ SSplitter::Slot().Value(.26f)[SNew(SScrollBox) + SScrollBox::Slot()[Controls]]
+		+ SSplitter::Slot().Value(.26f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(2)[MakeDraft(true)] // does not scroll away
+			+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox).Tag(TEXT("Profile.Controls")) + SScrollBox::Slot()[Controls]]
+		]
 		+ SSplitter::Slot().Value(.74f)
 		[
 			SNew(SVerticalBox)
@@ -700,7 +709,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 1)
 			[
 				SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(16, 0))
-				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Reading")).Text_Lambda([P] { return Reading(*P); })]
+				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Reading")).WrapTextAt_Lambda([P] { return float(P->Right()); }).Text_Lambda([P] { return Reading(*P); })]
 				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Ground")).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text_Lambda([P] { return GroundState(*P); })]
 			]
 		], Run([P](FText& E) { return P->IsDragging() || P->Selected().IsEmpty() || P->DeleteSelected(E); }));

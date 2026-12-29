@@ -56,7 +56,7 @@ void ApplyCrs(FRasterGrid& T, const FRailwayCrsReference& Horizontal, const FRai
 }
 
 bool FOperations::Create(const FRailwayCrsReference& Horizontal, const FRailwayCrsReference& SourceVertical,
-    const FRailwayRasterSettings& S, const URailwayGeoDefinition& Geo, FString& Error)
+    const FRailwayRasterSettings& S, const URailwayGeoDefinition& Geo, FString& Error, const FString* GeoidGrid)
 {
     FText Reason;
     Frame=URailwayGeoSubsystem::MakeGeoFrame(Geo,Reason);
@@ -94,7 +94,7 @@ bool FOperations::Create(const FRailwayCrsReference& Horizontal, const FRailwayC
         FRailwayVectorSettings Geoid;
         Geoid.GeoidGridDataRoot=S.GeoidGridDataRoot;
         Geoid.GeoidGridRelativePath=S.GeoidGridRelativePath;
-        Policy.Gcg2016Path=FGeoVectorImportService::ResolveGeoidGrid(Geoid);
+        Policy.Gcg2016Path=GeoidGrid ? *GeoidGrid : FGeoVectorImportService::ResolveGeoidGrid(Geoid);
         Policy.Gcg2016Sha256=S.GeoidGridSha256;
         auto Heights=Registry->Create(From,To,Policy);
         if (!Heights.Value) { Error=TEXT("Vertical transformation unavailable. ")+Heights.Detail; return false; }

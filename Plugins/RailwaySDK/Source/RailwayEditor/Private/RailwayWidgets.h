@@ -12,7 +12,7 @@ namespace RailwayUi
 	const FSlateBrush* SeverityIcon(ERailwayIssueSeverity Severity);
 	TSharedRef<STextBlock> Paragraph(const FText& Text, bool bSubdued = false);
 	TSharedRef<STextBlock> Title(const FText& Text);
-	TSharedRef<SButton> Button(FName Id, const FText& Text, TFunction<void()> Run, bool bPrimary = false, const FText& Tip = {}, TAttribute<bool> Enabled = true);
+	TSharedRef<SButton> Button(FName Id, const FText& Text, TFunction<void()> Run, bool bPrimary = false, const TAttribute<FText>& Tip = {}, TAttribute<bool> Enabled = true);
 	TAttribute<EVisibility> When(TFunction<bool()> Condition);
 	/** Delete stays in this panel. Otherwise it would reach the level editor and remove the selected actor. */
 	TSharedRef<SWidget> KeepDelete(const TSharedRef<SWidget>& Content, TFunction<void()> Run = {});

@@ -20,6 +20,10 @@ struct FRailwayToolDescriptor
 	TFunction<void()> Execute;
 	/** The context is null while no route is open. If unset, the tool needs a route that can be edited. */
 	TFunction<bool(const FRailwayRouteContext* Context, FText& WhyNot)> CanRun;
+	/** Listed in a menu with the name of its area instead of taking room in the toolbar. For everything that is not needed all the time. */
+	bool bInMenu = false;
+	/** Not shown while it cannot run. Otherwise it is greyed out and its tooltip says why. */
+	bool bHideWhenOff = false;
 };
 
 /** Must be cheap: it runs after every change of the route or level. */
