@@ -13,9 +13,9 @@ Alle mitgelieferten Konstruktionen sind **erfundene Beispiele** (*SYNTH*), keine
    - unten im **Height Profile** in der Zeile mit den Stationen ziehen,
    - Gleisstücke anklicken (Umschalt + Klick nimmt alle dazwischen) und **Selected Segments** drücken,
    - bei *Range (m)* zwei Stationen eintragen.
-3. Bei **Track Construction** eine Konstruktion wählen. Sie erscheint sofort. Strg+Z nimmt sie zurück.
+3. In Route Properties die Gruppe *Construction* aufklappen und bei **Track Construction** eine Konstruktion wählen. Sie erscheint sofort. Strg+Z nimmt sie zurück.
 
-Ohne Bereich gilt die Auswahl für das ganze Gleis. **Whole Track** hebt den Bereich auf. *Applies To* zeigt immer, worauf die Auswahl wirkt. *Constructions of This Track* listet alle Teile; ein Klick darauf wählt den Teil aus.
+Ohne Bereich gilt die Auswahl für das ganze Gleis. **Remove Range** hebt den Bereich auf. *Applies To* zeigt immer, worauf die Auswahl wirkt. *Constructions of This Track* listet alle Teile; ein Klick darauf wählt den Teil aus.
 
 ## Weicher Übergang im Schotter
 

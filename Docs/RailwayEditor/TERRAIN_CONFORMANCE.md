@@ -1,6 +1,8 @@
 # RailwayEditor — terrain conformance
 
-Status: early proposal for 006.9 (ED-O13, ED-O14). The present proposal is [Build006_09/TERRAIN_FITTING](Build006_09/TERRAIN_FITTING.md); it corrects the model of section 3. Section 3 also says that 006.5 stores the active footprint: this was **not** built.
+Status: **deferred by the owner on 2026-12-29, not completed.** Track never changes terrain; the user shapes the layer `Artist` with the Landscape tools. The existing functions and data stay and are not developed further.
+
+Early proposal for 006.9 (ED-O13, ED-O14). The present proposal is [Build006_09/TERRAIN_FITTING](Build006_09/TERRAIN_FITTING.md); it corrects the model of section 3. Section 3 also says that 006.5 stores the active footprint: this was **not** built.
 
 ## 1. Today (exists)
 

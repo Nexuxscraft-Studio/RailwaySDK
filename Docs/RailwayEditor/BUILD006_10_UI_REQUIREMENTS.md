@@ -1,6 +1,6 @@
 # Build 006.10 — requirements for the user interface
 
-Set as binding by the project owner on 2026-12-28, after the first use of Build 006.8 by hand. **Nothing of this is implemented.** Build 006.8 gets no further change of its interface for it.
+Set as binding by the project owner on 2026-12-28, after the first use of Build 006.8 by hand. **Implemented in Build 006.10; the owner's check by hand is open.** [State of each requirement](#state), [validation](BUILD006_10_VALIDATION.md), [user guide (German)](EDITOR_USER_GUIDE.md).
 
 **Goal:** a clear route editor that needs no code, without taking away any existing function.
 
@@ -48,3 +48,28 @@ Set as binding by the project owner on 2026-12-28, after the first use of Build 
 ## Acceptance
 
 Automated tests for W1, W3, W4, H3, H4 and the low windows, then a check by hand by the owner. The user interface is not finished before the owner has used it without help from the documentation.
+
+## State
+
+2026-12-29. *Met* means: built and checked by tests or in the real editor. The decision is the owner's.
+
+| No. | State | How |
+|---|---|---|
+| W1 | met | menu *Panels*, one entry with a check mark for each of the six windows. A window behind another tab comes to the front first |
+| W2 | met | [layout](Build006_10/LAYOUT_PROPOSAL.md) approved by the owner on 2026-12-29 before it was built, with two changes, both built |
+| W3 | met | opening a route, tools and selecting open nothing that was closed. *Check Route* and buttons that name a window do |
+| W4 | met | stored by Unreal for each user; checked with two starts of the editor. *Reset Railway Layout...* for a sensible start. Unreal does not remember the active mode |
+| W5 | met | 1920 x 1080: about 21 % before, 50.0 % now, 32.3 % with Height Profile. 1286 x 726: 44.7 % and 28.8 %; not measured before the change |
+| L1 | mostly met | tooltips with unit and effect, one word for most things. *Elevation* (Route Properties) and *Height* (Height Profile) remain, as do *Elevation Offset* (Track Placement) and *Distance to Terrain* |
+| L2 | met | *Vertical Exaggeration* |
+| L3 | met | *Keep Heights* and *Split Track Here* only in Route Properties. The preview stands in three places: bar in the viewport (always there), Route Properties (in full), Height Profile (short); the windows can be on another screen |
+| L4 | met | refusals name cause, track and what to do; nothing is corrected by itself |
+| H1 | met | *Selected Point*, *Heights from Terrain*, *View* (collapsed at first) |
+| H2 | met | always there, with a hint and a disabled height field when nothing is selected |
+| H3 | met | at most twice the length of the track; view only |
+| H4 | met | 0.5 m, 120 m, 45 % gradient up and down, 100 km, exaggeration 1 to 1000, panels down to 220 x 90 |
+| low windows | met | preview, reason, *Apply* and *Cancel* do not scroll in Route Properties and are also in the viewport |
+| cant band | met | the drawing has its own visible scroll bar |
+| elevation tiles | met | read on another thread; the profile says so until they are there |
+
+Known limits: with four tabs in a narrow column Unreal shortens the titles (icon and tooltip stay). During *Play* and without a viewport there is no bar.

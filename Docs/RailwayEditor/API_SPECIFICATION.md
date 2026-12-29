@@ -38,6 +38,7 @@ struct FRailwayEditorIssue
     FSoftObjectPath Asset;      // optional target
     TOptional<FVector> World;   // optional place, cm
     TOptional<double> Station;  // optional, m
+    FName Track;                // since 006.10, optional: Go to selects this track
 };
 
 template <class T> struct TRailwayEditorResult { TOptional<T> Value; TArray<FRailwayEditorIssue> Issues; };
@@ -96,6 +97,8 @@ struct FRailwayToolDescriptor
     TFunction<TSharedRef<SWidget>(FRailwayRouteContext&)> Panel;
     TFunction<bool(const FRailwayRouteContext&, FText& WhyNot)> CanRun;
     TSharedPtr<FUICommandInfo> Command;      // needed for UEdMode::RegisterTool and own shortcuts
+    bool bInMenu = false;                    // since 006.10: in the menu of its area instead of a button in the bar
+    bool bHideWhenOff = false;               // since 006.10: only shown while CanRun allows it
 };
 struct FRailwayExtensionHandle { FName Owner; uint32 Id; };
 class IRailwayEditorExtensions   // module interface of RailwayEditor

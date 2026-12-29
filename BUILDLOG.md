@@ -838,9 +838,9 @@ Manual check: **passed**, reported by the owner on 2026-12-28. The findings abou
 NOT RUN: Play with a player character, view from above, GPU time and memory, source control.
 See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_GEOMETRY_EDITING_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_08_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_08_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_EDITING_MATHEMATICS.md), [requirements for later builds](Docs/RailwayEditor/FUTURE_TRACK_REFERENCES.md).
 
-## Build 006.9 — track visuals and terrain integration (part A implemented, in review; part B not started)
+## Build 006.9 — track visuals and terrain integration (part A merged; part B deferred)
 
-Branch `feature/build006-09-track-visuals-terrain-integration` from `master` at `8921f6f`. Date: 2026-12-28. Not merged.
+Branch `feature/build006-09-track-visuals-terrain-integration` from `master` at `8921f6f`. Date: 2026-12-28. Part A merged (PR 53). Part B, automatic terrain conformance, was deferred by the owner on 2026-12-29 and is **not completed**.
 
 Planning: inventory, proposals and decisions, approved by the owner on 2026-12-28 for part A.
 
@@ -857,3 +857,20 @@ Checks on `95f389d`: Development Editor (`-DisableAdaptiveUnity`) and Win64 Ship
 Two independent reviews: no critical, two high findings, both fixed. The full D3D12 run then showed a crash when the deletion of a track is undone; fixed, with a test. The fixes and the editor panel were not reviewed again.
 NOT RUN: the owner's check by hand, frame rate and GPU memory, source control, direct comparison of the rebuild time while dragging.
 See [quickstart with the owner's check (German)](Docs/RailwayEditor/TRACK_VISUALS_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_09_A_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_09_A_REVIEW.md), [plan and decisions (German)](Docs/RailwayEditor/Build006_09/README.md).
+
+## Build 006.10 — user interface of RailwayEditor (implemented, in review)
+
+Branch `feature/build006-10-editor-usability` from `master` at `de112ca`. Date: 2026-12-29. Not merged.
+
+- Every window can be opened and closed alone. New standard layout with *Reset Railway Layout*; the 3D viewport has 50 % of the window instead of about 21 %. Own arrangement and view options stay after a restart.
+- A bar in the viewport shows preview, reason, *Apply* and *Cancel*, also with all Railway windows closed.
+- Shorter toolbar, panels in groups, Height Profile with limits for zoom and pan, reasons for refused changes.
+- Elevation tiles are read on another thread: longest wait of the editor 0.3 ms instead of up to 0.75 s.
+- Tracks never change terrain; checked down to the files. No change of track mathematics, IDs, saved data or rendering. No new dependency.
+
+Checks, product code `ece80c2`: Development Editor and Win64 Shipping built; 213/213 with NullRHI; D3D12 one after another with official DGM1, all passed except `Railway.Editor.Change.Tour`; cook, package and Shipping run without errors.
+**`Change.Tour` is flaky and does not count as passed.** Its automation was reworked afterwards and has not run with a renderer since.
+**One graphics driver reset during these tests; the computer crashed about four minutes later. Cause not known.** The tests were not stopped at once, against AGENTS.md. No D3D12 run since then.
+Three independent reviews: no critical finding, high findings fixed; the last fixes were not reviewed again.
+NOT RUN: the owner's check by hand, frame rate and GPU memory, `Selection.Restart`, other display scalings, source control.
+See [guide with the owner's check (German)](Docs/RailwayEditor/EDITOR_USER_GUIDE.md), [validation](Docs/RailwayEditor/BUILD006_10_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_10_REVIEW.md), [requirements](Docs/RailwayEditor/BUILD006_10_UI_REQUIREMENTS.md).

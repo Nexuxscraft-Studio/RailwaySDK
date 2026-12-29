@@ -11,11 +11,11 @@ Status: order approved in principle (ED-O15, 2026-12-24). Each sub-build: own br
 | 006.3 | wizard A–H, where C, D and F only note what is planned; new or existing level with anchor; CRS search and presets; draft, journal, undo. **Merged (PR 44)** | 006.2 | — | route without terrain in one go |
 | 006.4 | import from the wizard, path rules and automatic data roots (moved from 006.3), folder index, preflight without assets, page D, structured messages, import for existing routes. **Merged** | 006.3 | — | **owner's manual import passes** |
 | 006.5 | terrain panel, page E in full, generation from the wizard, option "Create default environment", window for existing routes, terrain status. **Merged (PR 47).** The stored footprint moves to 006.9 (terrain fitting) — proposal, owner decides | 006.4 | — | terrain from the wizard |
-| 006.6 | spike for ion access, overlay gates, provider, streaming, page F | 006.2, terrain for tests | ED-O06 to O12, O19 | imagery on the Landscape |
+| 006.6 | spike for ion access, overlay gates, provider, streaming, page F | 006.2, terrain for tests | ED-O06 to O12, O19 | imagery on the Landscape. **Deferred** |
 | 006.7 | geometry asset, track actor, place, extend, parallels, connect, select, sections, undo. **Merged (PR 48).** Split, join and reverse as own commands move to 006.8 | 006.2 | ED-O02, O03, O04 | laid track is saved |
 | 006.8 | numeric editing of all values, handles, height profile, vertical curves, cant, suggestion from the terrain, split, join, reverse. **Merged (PR 52)** ([validation](BUILD006_08_VALIDATION.md)) | 006.7 | — | complete geometry |
-| 006.9 | A: several constructions on one track, joints, simple trackbeds, own copies. **Implemented, draft pull request** ([validation](BUILD006_09_A_VALIDATION.md)). B: terrain fitting with cut and fill, not started | 006.5, 006.8 | ED-O13, O14, O17 | finished section |
-| 006.10 | [user interface of all Railway windows](BUILD006_10_UI_REQUIREMENTS.md) (binding), full run, performance, long corridor, documentation | all | — | acceptance |
+| 006.9 | A: several constructions on one track, joints, simple trackbeds, own copies. **Merged (PR 53)** ([validation](BUILD006_09_A_VALIDATION.md)). B: terrain fitting with cut and fill, **deferred by the owner on 2026-12-29, not completed** | 006.5, 006.8 | ED-O13, O14, O17 | finished section |
+| 006.10 | [user interface of all Railway windows](BUILD006_10_UI_REQUIREMENTS.md) (binding), elevation tiles in the background, [user guide](EDITOR_USER_GUIDE.md), full run. **Implemented, draft pull request** ([validation](BUILD006_10_VALIDATION.md)) | all except 006.6 and 006.9 B | layout approved 2026-12-29 | acceptance by the owner is open |
 
 ## 2. Dependencies
 

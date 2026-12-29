@@ -5,7 +5,7 @@
 1. Das Height Profile ist standardmäßig geschlossen, damit beim normalen Streckenbau möglichst viel Platz bleibt.
 2. Apply und Cancel sind dauerhaft sichtbar, sobald eine unbestätigte Gleisänderung vorliegt.
 
-Der geschätzte Anteil der 3D-Ansicht muss im echten Editor nachgemessen werden.
+Der geschätzte Anteil der 3D-Ansicht muss im echten Editor nachgemessen werden. **Gemessen: 50,0 % statt vorher rund 21 %, mit geöffnetem Height Profile 32,3 %** (Fenster 1926 × 1086, [Prüfbericht](../BUILD006_10_VALIDATION.md#room-for-the-3d-viewport-w5)).
 
 Umsetzung von 1: Der ganze untere Bereich ist im Standardlayout geschlossen. Bliebe dort nur der Content Browser offen, wäre kein Platz gewonnen. Er ist über den *Content Drawer* von Unreal erreichbar, Route Validation über *Check Route*.
 Umsetzung von 2: Eine Leiste in der 3D-Ansicht zeigt Vorschau, Fehlergrund, Apply und Cancel, auch wenn alle Railway-Fenster geschlossen sind.
