@@ -439,15 +439,15 @@ const FRailwayTrackConnection* URailwayTrackEditing::ConnectionAt(const FRailway
 FText URailwayTrackEditing::WhyNotFitting(const FEnd& A, const FEnd& B, double GaugeA, double GaugeB)
 {
 	const FFit Fit = Compare(A, B);
-	if (Fit.Distance > K_PositionGap) return FText::Format(LOCTEXT("ConnectGap", "The ends are {0} m apart."), Metres(Fit.Distance, 3));
+	if (Fit.Distance > K_PositionGap) return FText::Format(LOCTEXT("ConnectGap2", "The ends are {0} m apart. Lay track up to the other end, with Track Ends switched on in Track Snapping."), Metres(Fit.Distance, 3));
 	if (FMath::Abs(GaugeA - GaugeB) > 1e-6)
-		return FText::Format(LOCTEXT("ConnectGauge", "The gauges differ: {0} mm and {1} mm."), Metres(GaugeA * 1000, 0), Metres(GaugeB * 1000, 0));
-	if (Fit.Height > K_PositionGap) return FText::Format(LOCTEXT("ConnectHeight", "The heights differ by {0} m."), Metres(Fit.Height, 3));
+		return FText::Format(LOCTEXT("ConnectGauge2", "The gauges differ: {0} mm and {1} mm. Only tracks of one gauge can be connected."), Metres(GaugeA * 1000, 0), Metres(GaugeB * 1000, 0));
+	if (Fit.Height > K_PositionGap) return FText::Format(LOCTEXT("ConnectHeight2", "The heights differ by {0} m. Give both ends the same height in Height Profile."), Metres(Fit.Height, 3));
 	if (!Fit.IsContinuous())
 	{
-		if (Fit.Heading > K_HeadingKink * 10) return FText::Format(LOCTEXT("ConnectKink", "The directions differ by {0} degrees."), Metres(FMath::RadiansToDegrees(Fit.Heading), 3));
-		if (Fit.Grade > 1e-8) return FText::Format(LOCTEXT("ConnectGrade", "The gradients differ by {0} per mille."), Metres(Fit.Grade * 1000, 3));
-		return FText::Format(LOCTEXT("ConnectCant", "The cant differs by {0} mm."), Metres(Fit.Cant * 1000, 1));
+		if (Fit.Heading > K_HeadingKink * 10) return FText::Format(LOCTEXT("ConnectKink2", "The directions differ by {0} degrees. Change the last segment of one track until both directions are equal."), Metres(FMath::RadiansToDegrees(Fit.Heading), 3));
+		if (Fit.Grade > 1e-8) return FText::Format(LOCTEXT("ConnectGrade2", "The gradients differ by {0} per mille. Give both ends the same gradient in Height Profile."), Metres(Fit.Grade * 1000, 3));
+		return FText::Format(LOCTEXT("ConnectCant2", "The cant differs by {0} mm. Give both ends the same cant in Height Profile."), Metres(Fit.Cant * 1000, 1));
 	}
 	return {};
 }
@@ -455,8 +455,8 @@ FText URailwayTrackEditing::WhyNotFitting(const FEnd& A, const FEnd& B, double G
 FText URailwayTrackEditing::WhyNotConnected(const FRailwayTrackEnd& A, const FRailwayTrackEnd& B, FText* Warning)
 {
 	const auto *X = Find(A.Track), *Y = Find(B.Track);
-	if (!X || !Y || !X->Track || !Y->Track) return LOCTEXT("ConnectInvalid", "One of the tracks is not valid.");
-	if (A == B) return LOCTEXT("ConnectSame", "This is the same end.");
+	if (!X || !Y || !X->Track || !Y->Track) return LOCTEXT("ConnectInvalid2", "One of the tracks is not valid. Read the reason in Route Validation.");
+	if (A == B) return LOCTEXT("ConnectSame2", "This is the same end. Select two tracks whose ends meet.");
 	if (ConnectionAt(A) || ConnectionAt(B)) return LOCTEXT("ConnectUsed", "One of the ends is already connected. Branches need a turnout, which is planned for Build 007.");
 	if (const FText Why = WhyNotFitting(X->Leaving(A.End), Y->Leaving(B.End), X->Data.GaugeMeters, Y->Data.GaugeMeters); !Why.IsEmpty()) return Why;
 	const FFit Fit = Compare(X->Leaving(A.End), Y->Leaving(B.End));
@@ -607,7 +607,7 @@ URailwayTrackGeometryDefinition* URailwayTrackEditing::TargetAsset(FText& Error)
 	auto* Asset = NewObject<URailwayTrackGeometryDefinition>(Package, FName(Name), Flags);
 	if (!Asset)
 	{
-		Error = LOCTEXT("NoTrackAsset", "The asset for the tracks could not be created.");
+		Error = LOCTEXT("NoTrackAsset2", "The asset for the tracks could not be created. Check that the folder of the route can be written.");
 		return nullptr;
 	}
 	Asset->DefinitionId = FName(Id + TEXT("_Tracks"));
@@ -695,7 +695,7 @@ bool URailwayTrackEditing::PlaceActors(FText& Error, bool* OutStarted)
 			Actor = World->SpawnActor<ARailwayTrackActor>(Anchor->GetActorLocation(), Anchor->GetActorRotation(), Args);
 			if (!Actor)
 			{
-				Error = LOCTEXT("NoTrackActor", "The track could not be added to the level.");
+				Error = LOCTEXT("NoTrackActor2", "The track could not be added to the level. Check that the level is open and can be written.");
 				return false;
 			}
 			Actor->Geometry = View.Asset.Get();
@@ -716,7 +716,7 @@ bool URailwayTrackEditing::RestoreActors(FText& Error)
 	// Only the level changes, so the asset may be write-protected.
 	Reread();
 	if (!CanShow(Error)) return false;
-	FScopedTransaction Transaction(LOCTEXT("RestoreActorsUndo", "Show Tracks in Level"));
+	FScopedTransaction Transaction(LOCTEXT("RestoreActorsUndo2", "Show Missing Tracks"));
 	const bool bComplete = ActorsAreComplete();
 	if (bComplete || !PlaceActors(Error)) Transaction.Cancel();
 	URailwayEditorSubsystem::Get()->RefreshSoon();
@@ -738,7 +738,7 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 	for (const auto& Line : Commit.Lines)
 		if (!Line.Part.IsValid())
 		{
-			Error = LOCTEXT("PartInvalid", "The preview is not valid, so nothing was changed.");
+			Error = LOCTEXT("PartInvalid2", "The preview is not valid, so nothing was changed. Read the reason in Track Placement.");
 			return false;
 		}
 	auto* Target = TargetAsset(Error);
@@ -794,7 +794,7 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 		const FEnd& Wanted = Line.Part.End;
 		if (Length(Built.Position - Wanted.Position) > 1e-5 || FMath::Abs(Built.Elevation - Wanted.Elevation) > 1e-5)
 		{
-			Error = LOCTEXT("PartMoved", "The track would not end where the preview ends, so nothing was changed.");
+			Error = LOCTEXT("PartMoved2", "The track would not end where the preview ends, so nothing was changed. Move the mouse a little and click again.");
 			return false;
 		}
 	}
@@ -889,7 +889,7 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 		TArray<FText> Errors;
 		if (!Keep.IsEmpty() && (!View->Track || !Unreal::ToDesc(Old.Data, Desc, Errors)))
 		{
-			Error = LOCTEXT("CutInvalid", "The track is not valid, so only the whole track can be deleted.");
+			Error = LOCTEXT("CutInvalid2", "The track is not valid, so only the whole track can be deleted. Select the whole track to delete it.");
 			return false;
 		}
 		for (const auto& Range : Keep)
@@ -1132,7 +1132,7 @@ double URailwayTrackEditing::LargestVisualBlend(FName TrackId, int32 Change, FTe
 	const auto* Stored = View ? View->Stored() : nullptr;
 	if (!Stored || !View->Track || !Stored->VisualChanges.IsValidIndex(Change))
 	{
-		WhyNot = LOCTEXT("BlendNoChange", "This change of the construction does not exist any more.");
+		WhyNot = LOCTEXT("BlendNoChange2", "This change of the construction does not exist any more. Select the place again.");
 		return 0;
 	}
 	WhyNot = RailwayTrackVisuals::WhyNoBlend(Change ? Stored->VisualChanges[Change - 1].Visual : Stored->Visual, Stored->VisualChanges[Change].Visual);
@@ -1229,9 +1229,9 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 			double Width;
 			FText Warn;
 			if (const FText Why = CheckVisualAgain(Range.Visual, View.Data.GaugeMeters, View.Data.GaugeMeasurementDepthMeters, 0, Width, Warn); !Why.IsEmpty())
-				Report(Error, TEXT("Track.Construction"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Name, Why), LOCTEXT("ConstructionFix", "Select the track and choose another construction in Properties. The geometry is not affected."), View.Asset.Get(), &View, Range.FromMeters);
+				Report(Error, TEXT("Track.Construction"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Name, Why), LOCTEXT("ConstructionFix2", "Select the track and choose another construction in Route Properties. The geometry is not affected."), View.Asset.Get(), &View, Range.FromMeters);
 			else if (!Warn.IsEmpty())
-				Report(Warning, TEXT("Track.ConstructionGauge"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Name, Warn), LOCTEXT("ConstructionGaugeFix", "Check the construction in Properties."), View.Asset.Get(), &View, Range.FromMeters);
+				Report(Warning, TEXT("Track.ConstructionGauge"), FText::Format(LOCTEXT("TrackSays", "{0}: {1}"), Name, Warn), LOCTEXT("ConstructionGaugeFix2", "Check the construction in Route Properties."), View.Asset.Get(), &View, Range.FromMeters);
 			// Rails of another construction may be a few centimetres nearer. More than that is a wrong value, and the cant gets a wrong angle.
 			else if (FMath::Abs(View.Data.CantReferenceWidthMeters - Width) > .05 * View.Data.GaugeMeters)
 				Report(Warning, TEXT("Track.CantReference"), FText::Format(LOCTEXT("CantReference", "{0}: the cant refers to a width of {1} mm, but the rails are {2} mm apart."), Name, Metres(View.Data.CantReferenceWidthMeters * 1000, 0), Metres(Width * 1000, 0)),
@@ -1259,7 +1259,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		}
 	}
 	if (Transform && !ActorsAreComplete())
-		Report(Warning, TEXT("Track.Actors"), LOCTEXT("ActorsWhat", "The open level does not show all tracks of the route correctly."), LOCTEXT("ActorsFix", "Press Show Tracks in the toolbar, then save the level."), Assets().IsEmpty() ? nullptr : Assets()[0].Get());
+		Report(Warning, TEXT("Track.Actors"), LOCTEXT("ActorsWhat", "The open level does not show all tracks of the route correctly."), LOCTEXT("ActorsFix2", "Choose Show Missing Tracks in the menu Route of the toolbar, then save the level."), Assets().IsEmpty() ? nullptr : Assets()[0].Get());
 	if (UWorld* World = GEditor->GetEditorWorldContext().World())
 		for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
 			if (!It->Geometry.Get() && !It->Geometry.LoadSynchronous())

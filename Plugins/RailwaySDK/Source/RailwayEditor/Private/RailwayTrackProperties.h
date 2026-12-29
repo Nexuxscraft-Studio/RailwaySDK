@@ -37,7 +37,7 @@ namespace RailwayTrackSelection
 }
 
 /** Values of a selected track, section or segment for the panel Route Properties. Several at once show shared values; different ones appear as Multiple Values. */
-UCLASS(Transient, meta = (PrioritizeCategories = "Selection Construction Geometry Height Cant"))
+UCLASS(Transient, meta = (PrioritizeCategories = "Selection Geometry Height Cant Construction Connections Advanced"))
 class URailwayTrackProperties : public UObject
 {
 	GENERATED_BODY()
@@ -79,7 +79,7 @@ public:
 	double ArcAngleDegrees = 0;
 
 	/** The same value as the radius: 1 / radius, positive to the right. */
-	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Curvature (1/m)", MaxFractionalDigits = 9, EditCondition = "bArc", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Advanced", meta = (DisplayName = "Curvature (1/m)", MaxFractionalDigits = 9, EditCondition = "bArc", HideEditConditionToggle, EditConditionHides))
 	double CurvaturePerMeter = 0;
 
 	/** 1 / radius, positive to the right, 0 is straight. */
@@ -94,11 +94,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Start Direction (deg)", EditCondition = "bTrack", HideEditConditionToggle, EditConditionHides))
 	double StartDirectionDegrees = 0;
 
-	/** A new value sets the height at this place. Whether later heights or gradients stay is chosen above. */
+	/** A new value sets the height at this place. Whether later heights or gradients stay is chosen in the group Geometry. */
 	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Start Elevation (m)", EditCondition = "bValid", HideEditConditionToggle))
 	double StartElevation = 0;
 
-	/** A new value sets the height at this place. Whether later heights or gradients stay is chosen above. */
+	/** A new value sets the height at this place. Whether later heights or gradients stay is chosen in the group Geometry. */
 	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "End Elevation (m)", EditCondition = "bValid", HideEditConditionToggle))
 	double EndElevation = 0;
 
@@ -134,7 +134,7 @@ public:
 	FText EndConnection;
 
 	/** Persistent ID in the asset. */
-	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Selection", meta = (DisplayName = "ID"))
+	UPROPERTY(VisibleAnywhere, Category = "Advanced", meta = (DisplayName = "ID"))
 	FString Id;
 
 	UPROPERTY()

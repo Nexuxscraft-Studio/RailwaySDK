@@ -16,6 +16,8 @@ public:
 
 	/** Route, camera position and the reason why editing is off. */
 	static FText StatusText();
+	/** One check mark for each panel, Show All and Reset Railway Layout. */
+	static void FillPanelMenu(UToolMenu* Menu);
 
 private:
 	void RefreshToolbar();

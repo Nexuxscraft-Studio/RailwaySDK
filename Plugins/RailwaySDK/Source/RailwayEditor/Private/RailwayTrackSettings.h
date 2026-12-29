@@ -262,7 +262,7 @@ public:
 	double NewVerticalCurveMeters = 30;
 
 	/** How much the height profile stretches heights against lengths. */
-	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (ClampMin = "1", ClampMax = "1000"))
+	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (ClampMin = "0.1", ClampMax = "1000"))
 	double VerticalExaggeration = 10;
 
 	UPROPERTY(config, EditAnywhere, Category = "Height Profile")
@@ -284,6 +284,13 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category = "Height Profile", meta = (DisplayName = "Suggestion: Height above Terrain (m)"))
 	double SuggestAboveMeters = 0.5;
+
+	/** Groups of the height profile that are open. */
+	UPROPERTY(config)
+	bool bProfileShowSuggest = true;
+
+	UPROPERTY(config)
+	bool bProfileShowView = false;
 
 	/** Route for which ElevationMeters was set. Another route starts with its own height. */
 	UPROPERTY(config)

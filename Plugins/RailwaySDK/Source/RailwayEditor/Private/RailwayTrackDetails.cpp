@@ -1,4 +1,5 @@
 #include "RailwayTrackDetails.h"
+#include "RailwayTrackPanels.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -53,7 +54,15 @@ void FRailwayTrackDetails::CustomizeDetails(IDetailLayoutBuilder& Builder)
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSPLambda(this, [this](UObject* Object, FPropertyChangedEvent&) { OnObjectChanged(Object); });
 	FCoreUObjectDelegates::OnObjectTransacted.AddSPLambda(this, [this](UObject* Object, const FTransactionObjectEvent&) { OnObjectChanged(Object); });
 
-	auto& Category = Builder.EditCategory(TEXT("Construction"));
+	// Selection and Geometry are open at first. What the user opens or closes is remembered by the editor.
+	Builder.EditCategory(TEXT("Selection"));
+	Builder.EditCategory(TEXT("Geometry")).AddCustomRow(LOCTEXT("RulesRow", "What Stays")).WholeRowContent().HAlign(HAlign_Fill)[SNew(SBox).Padding(FMargin(0, 4))[RailwayTrackPanels::MakeRules()]];
+	Builder.EditCategory(TEXT("Height"), LOCTEXT("ElevationGroup", "Elevation")).InitiallyCollapsed(true);
+	Builder.EditCategory(TEXT("Cant")).InitiallyCollapsed(true);
+	auto& Category = Builder.EditCategory(TEXT("Construction")).InitiallyCollapsed(true);
+	Builder.EditCategory(TEXT("Connections")).InitiallyCollapsed(true);
+	Builder.EditCategory(TEXT("Advanced")).InitiallyCollapsed(true);
+	Category.AddCustomRow(LOCTEXT("RangeRow", "Range")).WholeRowContent().HAlign(HAlign_Fill)[SNew(SBox).Padding(FMargin(0, 4))[RailwayTrackPanels::MakeRange()]];
 	const auto MayChange = TAttribute<bool>::CreateSP(this, &FRailwayTrackDetails::CanChangeTracks);
 	if (auto* Row = Category.AddExternalObjectProperty({Choice[0].Get(), Choice[1].Get()}, GET_MEMBER_NAME_CHECKED(URailwayConstructionChoice, Visual)))
 		Row->IsEnabled(MayChange).OverrideResetToDefault(NoReset());

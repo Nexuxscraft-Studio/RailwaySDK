@@ -30,7 +30,7 @@ struct FOperations
     TUniquePtr<Railway::Geo::ICoordinateOperation> XY, Vertical;
 
     bool Create(const FRailwayCrsReference& Horizontal, const FRailwayCrsReference& SourceVertical,
-        const FRailwayRasterSettings& Settings, const URailwayGeoDefinition& Geo, FString& Error);
+        const FRailwayRasterSettings& Settings, const URailwayGeoDefinition& Geo, FString& Error, const FString* GeoidGrid=nullptr /* already resolved path, for other threads */);
     Railway::Geo::TGeoResult<Railway::Geo::FGeoPoint> Geographic(Railway::Geo::FGeoVec2 RouteM) const;
     Railway::Geo::TGeoResult<Railway::Geo::FGeoVec2> ToSource(Railway::Geo::FGeoVec2 RouteM) const;
     Railway::Geo::TGeoResult<double> ToRouteHeight(Railway::Geo::FGeoVec2 RouteM, double SourceZ) const;

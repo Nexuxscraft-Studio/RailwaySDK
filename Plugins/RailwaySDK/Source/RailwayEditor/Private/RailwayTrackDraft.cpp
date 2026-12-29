@@ -138,13 +138,7 @@ bool FRailwayTrackDraft::Complete(FTrack& T, FText& Error) const
 	T.Track = FTrackAlignmentBuilder::Build(T.Desc, {}, Report);
 	if (!T.Track)
 	{
-		Error = LOCTEXT("DraftNotBuilt", "This geometry is not possible.");
-		for (const auto& Issue : Report.Issues)
-			if (Issue.Severity == ETrackIssueSeverity::Error)
-			{
-				Error = FText::Format(LOCTEXT("DraftNotBuiltAt", "This geometry is not possible: {0} at {1} m."), FText::FromString(UTF8_TO_TCHAR(Issue.Field.c_str())), Number(Issue.Station, 2));
-				break;
-			}
+		Error = RailwayTrackText::WhyNotBuilt(Report);
 		return false;
 	}
 	FTrackAlignmentDesc Old;
@@ -185,7 +179,7 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 	URailwayTrackEditing::Get()->Tracks();
 	if (bWasDragging && !bDragging)
 	{
-		Error = LOCTEXT("DragEnded", "The track was changed in the meantime.");
+		Error = LOCTEXT("DragEnded2", "The track was changed in the meantime, so the drag has ended. Drag the handle again.");
 		return false;
 	}
 	if (!bDragging) SavedSaid = bRefused ? SavedSaid : Said;
@@ -204,7 +198,7 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 			TArray<FText> Errors;
 			if (!View || !View->Track || !Unreal::ToDesc(View->Data, New.Desc, Errors))
 			{
-				Error = LOCTEXT("DraftNoTrack", "This track does not exist any more or is not valid.");
+				Error = LOCTEXT("DraftNoTrack2", "This track was deleted or is not valid. Select another track, or read the reason in Route Validation.");
 				return Refuse();
 			}
 			New.Id = One.Key;

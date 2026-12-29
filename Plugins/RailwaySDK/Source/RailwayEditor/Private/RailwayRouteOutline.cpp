@@ -259,7 +259,7 @@ void RailwayRouteOutline::Validate(const FRailwayRouteContext& Context, TArray<F
 		bAssetsValid = false;
 		for (const FText& Message : Errors)
 			Report(Error, TEXT("Definition.Field"), FText::Format(LOCTEXT("FieldWhat", "{0}: {1}"), Entry.Value, Message),
-				LOCTEXT("FieldFix", "Select the entry and correct the value in Properties."), Entry.Key);
+				LOCTEXT("FieldFix2", "Select the entry and correct the value in Route Properties."), Entry.Key);
 	}
 	if (!Route->Geo.IsNull() && !Context.Geo.IsValid())
 	{

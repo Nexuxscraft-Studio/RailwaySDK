@@ -228,16 +228,27 @@ public:
 		Details = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(Args);
 		Details->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateLambda([] { return !GEditor->PlayWorld; }));
 		const TSharedRef<SWidget> Head = SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(4)[SNew(STextBlock).Tag(TEXT("Properties.Title")).Text(this, &SRouteProperties::Title).AutoWrapText(true)]
 			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeCommands()]
-			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakeChange()];
-		// The buttons need several rows in a narrow panel: the values below them keep a usable height.
+			+ SVerticalBox::Slot().AutoHeight()[RailwayTrackPanels::MakePlace()];
+		// What is selected and the preview with Apply and Cancel never scroll away. The buttons need several rows in a narrow
+		// panel: the values below them keep a usable height.
 		ChildSlot
 		[
-			RailwayUi::KeepDelete(WithRoute(RailwayUi::AtLeast(TEXT("Properties.Scroll"), SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Head]
-			+ SVerticalBox::Slot().FillHeight(1)[SNew(SBox).Tag(TEXT("Properties.Values"))[Details.ToSharedRef()]],
-			[Weak = TWeakPtr<SWidget>(Head)] { const auto Above = Weak.Pin(); return 300.f + (Above ? float(Above->GetDesiredSize().Y) : 0.f); })))
+			RailwayUi::KeepDelete(WithRoute(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 4, 4, 0)[SNew(STextBlock).Tag(TEXT("Properties.Title")).Font(FAppStyle::GetFontStyle("BoldFont")).Text(this, &SRouteProperties::Title).AutoWrapText(true)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 4, 2)
+			[
+				SNew(STextBlock).Tag(TEXT("Properties.Scope")).AutoWrapText(true).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text_Static(&RailwayTrackCommands::DescribeScope)
+				.Visibility_Lambda([] { return RailwayTrackCommands::DescribeScope().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)[RailwayTrackPanels::MakeDraft(false)]
+			+ SVerticalBox::Slot().FillHeight(1)
+			[
+				RailwayUi::AtLeast(TEXT("Properties.Scroll"), SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Head]
+				+ SVerticalBox::Slot().FillHeight(1)[SNew(SBox).Tag(TEXT("Properties.Values"))[Details.ToSharedRef()]],
+				[Weak = TWeakPtr<SWidget>(Head)] { const auto Above = Weak.Pin(); return 300.f + (Above ? float(Above->GetDesiredSize().Y) : 0.f); })
+			]))
 		];
 		Editor().OnChanged.AddSP(this, &SRouteProperties::Update);
 		Editor().OnSelectionChanged.AddSP(this, &SRouteProperties::Update);
@@ -364,8 +375,9 @@ private:
 			if (Item.Id == Path)
 			{
 				Editor().Select({Item});
-				RailwayWorkspace::ShowPanel(RailwayWorkspace::OutlinerTab);
-				RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab);
+				// The user asked for the place, not for panels: closed ones stay closed.
+				RailwayWorkspace::BringForward(RailwayWorkspace::OutlinerTab);
+				RailwayWorkspace::BringForward(RailwayWorkspace::PropertiesTab);
 				return;
 			}
 		if (UObject* Asset = Issue.Asset.TryLoad())

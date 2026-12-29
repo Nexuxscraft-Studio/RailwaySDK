@@ -37,6 +37,7 @@ TSharedRef<SWidget> SettingsView(const TArray<FName>& Categories)
 	View->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([Categories](const FPropertyAndParent& P)
 	{
 		const FProperty& Property = P.ParentProperties.IsEmpty() ? P.Property : *P.ParentProperties.Last();
+		if (Property.GetFName() == GET_MEMBER_NAME_CHECKED(URailwayTrackSettings, bSnapToTerrain)) return false; // has its own row above
 		return Categories.Contains(FName(Property.GetMetaData(TEXT("Category"))));
 	}));
 	View->SetObject(&URailwayTrackSettings::Get());
@@ -119,18 +120,57 @@ TSharedRef<SWidget> Status()
 	];
 }
 
-TSharedRef<SWidget> Panel(const TArray<FName>& Categories, bool bKeys)
+/** Its own row, because it decides where every new point gets its height from. */
+TSharedRef<SWidget> TerrainRow()
 {
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[Status()]
-		+ SVerticalBox::Slot().FillHeight(1)[SettingsView(Categories)]
+	return SNew(SBorder).BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder")).Padding(8, 4)
+	[
+		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(SExpandableArea).InitiallyCollapsed(true).Visibility(bKeys ? EVisibility::Visible : EVisibility::Collapsed)
+			SNew(SCheckBox).Tag(TEXT("Lay.SnapToTerrain")).ToolTipText(LOCTEXT("SnapTerrainTip", "On: the points that you place get the height of the terrain plus Elevation Offset. Between them the track keeps its own even geometry.\nOff: the height comes from Elevation or Gradient."))
+			.IsChecked_Lambda([] { return URailwayTrackSettings::Get().bSnapToTerrain ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([](ECheckBoxState State)
+			{
+				auto& S = URailwayTrackSettings::Get();
+				S.bSnapToTerrain = State == ECheckBoxState::Checked;
+				S.SaveConfig();
+				S.Changed();
+			})
+			[SNew(STextBlock).Text(LOCTEXT("SnapTerrain", "Snap to Terrain")).Font(FAppStyle::GetFontStyle("BoldFont"))]
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text_Lambda([]
+			{
+				return URailwayTrackSettings::Get().bSnapToTerrain ? LOCTEXT("SnapTerrainOn", "New track follows the terrain. The Landscape is never changed.") : LOCTEXT("SnapTerrainOff", "New track uses the heights below. The Landscape is never changed.");
+			})
+		]
+	];
+}
+
+TSharedRef<SWidget> Panel(const TArray<FName>& Categories, bool bPlacement)
+{
+	const TSharedRef<SWidget> Head = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[bPlacement ? Status() : SNullWidget::NullWidget]
+		+ SVerticalBox::Slot().AutoHeight()[bPlacement ? TerrainRow() : SNullWidget::NullWidget];
+	const TSharedRef<SWidget> Keys = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SExpandableArea).InitiallyCollapsed(true).Visibility(bPlacement ? EVisibility::Visible : EVisibility::Collapsed)
 			.HeaderContent()[SNew(STextBlock).Text(LOCTEXT("KeysTitle", "Mouse and Keys"))]
 			.BodyContent()[SNew(SBox).Padding(8, 4)[RailwayUi::Paragraph(LOCTEXT("KeysText",
 				"Left click: set start, confirm segment\nCtrl + wheel: radius\nShift + wheel: gradient\nAlt + wheel: elevation, or offset above the terrain\nEnter: finish the track\nEsc: cancel the preview; again: leave the tool\nC: connect offered ends\nCtrl + Z / Ctrl + Y: undo / redo\nRight or middle button, plain wheel: camera"), true)]]
 		];
+	return RailwayUi::KeepDelete(RailwayUi::AtLeast(bPlacement ? TEXT("Placement.Scroll") : TEXT("Snapping.Scroll"), SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[Head]
+		+ SVerticalBox::Slot().FillHeight(1)[SettingsView(Categories)]
+		+ SVerticalBox::Slot().AutoHeight()[Keys],
+		[Above = TWeakPtr<SWidget>(Head), Below = TWeakPtr<SWidget>(Keys)]
+		{
+			const auto A = Above.Pin(), B = Below.Pin();
+			return 220.f + (A ? float(A->GetDesiredSize().Y) : 0.f) + (B ? float(B->GetDesiredSize().Y) : 0.f);
+		}));
 }
 }
 
@@ -151,7 +191,7 @@ TSharedRef<SWidget> RailwayWorkspace::MakePlacement()
 
 TSharedRef<SWidget> RailwayWorkspace::MakeSnapping()
 {
-	return Panel({TEXT("Snapping"), TEXT("Connection"), TEXT("Selection")}, false);
+	return Panel({TEXT("Snapping"), TEXT("Connection")}, false);
 }
 
 TSharedRef<SWidget> RailwayTrackPanels::MakeCommands()
@@ -273,7 +313,7 @@ FText RailwayTrackCommands::DescribeDraft()
 	return FText::Format(D.CanApply(Why) || D.IsDragging() ? LOCTEXT("ChangePending", "Preview of {0}, not applied yet") : LOCTEXT("ChangeImpossible", "Preview of {0} that cannot be applied"), Of);
 }
 
-TSharedRef<SWidget> RailwayTrackPanels::MakeDraft()
+TSharedRef<SWidget> RailwayTrackPanels::MakeDraft(bool bShort)
 {
 	const auto Lines = [](ERailwayIssueSeverity Severity)
 	{
@@ -311,19 +351,55 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeDraft()
 				+ SHorizontalBox::Slot().AutoWidth()
 				[RailwayUi::Button(TEXT("Change.Cancel"), LOCTEXT("ChangeCancel", "Cancel"), [] { FRailwayTrackDraft::Get().Cancel(); }, false, LOCTEXT("ChangeCancelTip", "Drop the preview. The track stays as it is saved. (Esc in the viewport or in the height profile)"))]
 			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+			// The reason why something is not possible stays in view; long lists scroll inside of their own place.
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SNew(SBox).MaxDesiredHeight(110)[SNew(SScrollBox) + SScrollBox::Slot()[Row(ERailwayIssueSeverity::Error, TEXT("Change.Errors"))]]]
+			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(STextBlock).Tag(TEXT("Change.Effects")).AutoWrapText(true).Text_Lambda([]
-				{
-					TArray<FText> Text;
-					for (const auto& Effect : FRailwayTrackDraft::Get().Effects()) Text.Add(FText::Format(LOCTEXT("ChangeEffect", "{0}: {1}"), Effect.Key, Effect.Value));
-					return FText::Join(INVTEXT("\n"), Text);
-				})
+				SNew(SBox).MaxDesiredHeight(bShort ? 60 : 110)
+				[
+					SNew(SScrollBox)
+					+ SScrollBox::Slot()[Row(ERailwayIssueSeverity::Warning, TEXT("Change.Warnings"))]
+					+ SScrollBox::Slot()
+					[
+						SNew(STextBlock).Tag(TEXT("Change.Effects")).AutoWrapText(true).Visibility(bShort ? EVisibility::Collapsed : EVisibility::Visible).Text_Lambda([]
+						{
+							TArray<FText> Text;
+							for (const auto& Effect : FRailwayTrackDraft::Get().Effects()) Text.Add(FText::Format(LOCTEXT("ChangeEffect", "{0}: {1}"), Effect.Key, Effect.Value));
+							return FText::Join(INVTEXT("\n"), Text);
+						})
+					]
+					+ SScrollBox::Slot()[Row(ERailwayIssueSeverity::Info, TEXT("Change.Notes"))]
+				]
 			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Row(ERailwayIssueSeverity::Error, TEXT("Change.Errors"))]
-			+ SVerticalBox::Slot().AutoHeight()[Row(ERailwayIssueSeverity::Warning, TEXT("Change.Warnings"))]
-			+ SVerticalBox::Slot().AutoHeight()[Row(ERailwayIssueSeverity::Info, TEXT("Change.Notes"))]
 		];
+}
+
+FText RailwayTrackCommands::DescribeScope()
+{
+	const auto& Selection = URailwayEditorSubsystem::Get()->Selection();
+	const auto Items = Selection.FilterByPredicate(&RailwayTrackSelection::IsTrackItem);
+	if (Items.IsEmpty()) return {};
+	const auto Tracks = RailwayTrackSelection::Tracks(Items);
+	const auto Count = [&Items](FName Kind) { int32 N = 0; for (const auto& Item : Items) N += Item.Kind == Kind; return N; };
+	const int32 Whole = Count(RailwaySelection::Track), Sections = Count(RailwaySelection::Section), Segments = Count(RailwaySelection::Segment);
+	const auto* View = Tracks.Num() == 1 ? URailwayTrackEditing::Get()->Find(Tracks[0]) : nullptr;
+	const FText Name = View && View->Stored() ? View->Stored()->DisplayName : FText();
+	FText Text;
+	if (Items.Num() == Whole) Text = Whole == 1 ? LOCTEXT("ScopeTrack", "Whole track") : FText::Format(LOCTEXT("ScopeTracks", "{0} whole tracks"), Whole);
+	else
+	{
+		TArray<FText> Parts;
+		if (Whole) Parts.Add(FText::Format(LOCTEXT("ScopeWhole", "{0} whole {0}|plural(one=track,other=tracks)"), Whole));
+		if (Sections) Parts.Add(FText::Format(LOCTEXT("ScopeSections", "{0} {0}|plural(one=section,other=sections)"), Sections));
+		if (Segments) Parts.Add(FText::Format(LOCTEXT("ScopeSegments", "{0} {0}|plural(one=segment,other=segments)"), Segments));
+		Text = Tracks.Num() == 1 ? FText::Format(LOCTEXT("ScopeOf", "{0} of {1}"), FText::Join(INVTEXT(", "), Parts), Name) : FText::Format(LOCTEXT("ScopeOfSeveral", "{0} of {1} tracks"), FText::Join(INVTEXT(", "), Parts), Tracks.Num());
+	}
+	if (const auto Range = FRailwayTrackRange::Get().Now())
+	{
+		const auto& Draft = FRailwayTrackDraft::Get();
+		Text = FText::Format(LOCTEXT("ScopeRange", "{0}. Range for Track Construction: {1} to {2} m"), Text, RailwayTrackText::Number(Draft.ToShown(Range->Track, Range->From), 2), RailwayTrackText::Number(Draft.ToShown(Range->Track, Range->To), 2));
+	}
+	return Text;
 }
 
 TSharedRef<SWidget> RailwayTrackPanels::MakeHeightsRule()
@@ -386,39 +462,59 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeRange()
 	return Row;
 }
 
-TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
+TSharedRef<SWidget> RailwayTrackPanels::MakeRules()
 {
 	const auto Save = [] { URailwayTrackSettings::Get().SaveConfig(); URailwayTrackSettings::Get().Changed(); };
+	return SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 4))
+	+ SWrapBox::Slot().VAlign(VAlign_Center)
+	[
+		SNew(SSegmentedControl<ERailwayHold>).Tag(TEXT("Change.Hold")).ToolTipText(LOCTEXT("HoldTip", "What stays in its place when the length or radius of a segment changes. With both ends fixed, the straights beside the curve take up the change, and height and gradient at the ends stay as well."))
+		.Value_Lambda([] { return URailwayTrackSettings::Get().Hold; }).OnValueChanged_Lambda([Save](ERailwayHold Value) { URailwayTrackSettings::Get().Hold = Value; Save(); })
+		+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::Start).Text(LOCTEXT("HoldStart", "Start Stays"))
+		+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::End).Text(LOCTEXT("HoldEnd", "End Stays"))
+		+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::Both).Text(LOCTEXT("HoldBoth", "Both Ends Stay"))
+	]
+	+ SWrapBox::Slot().VAlign(VAlign_Center)
+	[
+		MakeHeightsRule()
+	]
+	+ SWrapBox::Slot().VAlign(VAlign_Center)
+	[
+		SNew(SCheckBox).Tag(TEXT("Change.Transitions")).ToolTipText(LOCTEXT("FollowTip", "Transitions beside a curve take over its new curvature. Otherwise the curvature gets a step."))
+		.IsChecked_Lambda([] { return URailwayTrackSettings::Get().bTransitionsFollow ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([Save](ECheckBoxState State) { URailwayTrackSettings::Get().bTransitionsFollow = State == ECheckBoxState::Checked; Save(); })
+		[SNew(STextBlock).Text(LOCTEXT("Follow", "Transitions follow"))]
+	];
+}
+
+TSharedRef<SWidget> RailwayTrackPanels::MakePlace()
+{
 	const auto Place = [] { return RailwayTrackCommands::MarkedPlace(); };
-	return SNew(SVerticalBox).Visibility(RailwayUi::When([] { return URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem); }))
+	const auto IsTrack = [] { return URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem); };
+	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)
 		[
-			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 4))
-			+ SWrapBox::Slot().VAlign(VAlign_Center)
+			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 4)).Visibility(RailwayUi::When([IsTrack] { return IsTrack() || !URailwayTrackEditing::Get()->Tracks().IsEmpty(); }))
+			+ SWrapBox::Slot().VAlign(VAlign_Center)[SNew(STextBlock).Text(LOCTEXT("UnitLabel", "A Click Selects"))]
+			+ SWrapBox::Slot()
 			[
-				SNew(SSegmentedControl<ERailwayHold>).Tag(TEXT("Change.Hold")).ToolTipText(LOCTEXT("HoldTip", "What stays in its place when the length or radius of a segment changes. With both ends fixed, the straights beside the curve take up the change, and height and gradient at the ends stay as well."))
-				.Value_Lambda([] { return URailwayTrackSettings::Get().Hold; }).OnValueChanged_Lambda([Save](ERailwayHold Value) { URailwayTrackSettings::Get().Hold = Value; Save(); })
-				+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::Start).Text(LOCTEXT("HoldStart", "Start Stays"))
-				+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::End).Text(LOCTEXT("HoldEnd", "End Stays"))
-				+ SSegmentedControl<ERailwayHold>::Slot(ERailwayHold::Both).Text(LOCTEXT("HoldBoth", "Both Ends Stay"))
-			]
-			+ SWrapBox::Slot().VAlign(VAlign_Center)
-			[
-				MakeHeightsRule()
-			]
-			+ SWrapBox::Slot().VAlign(VAlign_Center)
-			[
-				SNew(SCheckBox).Tag(TEXT("Change.Transitions")).ToolTipText(LOCTEXT("FollowTip", "Transitions beside a curve take over its new curvature. Otherwise the curvature gets a step."))
-				.IsChecked_Lambda([] { return URailwayTrackSettings::Get().bTransitionsFollow ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([Save](ECheckBoxState State) { URailwayTrackSettings::Get().bTransitionsFollow = State == ECheckBoxState::Checked; Save(); })
-				[SNew(STextBlock).Text(LOCTEXT("Follow", "Transitions follow"))]
+				SNew(SSegmentedControl<ERailwaySelectUnit>).Tag(TEXT("Select.Unit")).ToolTipText(LOCTEXT("UnitTip", "What a click in the viewport selects with the tools Select Track and Edit Track.\nCtrl + click: add or remove   Shift + click: everything up to here"))
+				.Value_Lambda([] { return URailwayTrackSettings::Get().SelectUnit; }).OnValueChanged_Lambda([](ERailwaySelectUnit Value)
+				{
+					URailwayTrackSettings::Get().SelectUnit = Value;
+					URailwayTrackSettings::Get().SaveConfig();
+					URailwayTrackSettings::Get().Changed();
+				})
+				+ SSegmentedControl<ERailwaySelectUnit>::Slot(ERailwaySelectUnit::Segment).Text(LOCTEXT("UnitSegment", "Segment"))
+				+ SSegmentedControl<ERailwaySelectUnit>::Slot(ERailwaySelectUnit::Section).Text(LOCTEXT("UnitSection", "Section"))
+				+ SSegmentedControl<ERailwaySelectUnit>::Slot(ERailwaySelectUnit::Track).Text(LOCTEXT("UnitTrack", "Track"))
 			]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[SNew(STextBlock).Text(LOCTEXT("PlaceLabel", "Marked Place (m)"))]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 4)).Visibility(RailwayUi::When(IsTrack))
+			+ SWrapBox::Slot().VAlign(VAlign_Center)[SNew(STextBlock).Text(LOCTEXT("PlaceLabel", "Marked Place (m)"))]
+			+ SWrapBox::Slot()
 			[
 				SNew(SNumericEntryBox<double>).Tag(TEXT("Change.Place")).MinDesiredValueWidth(90).UndeterminedString(LOCTEXT("NoPlace", "click on the track"))
 				.ToolTipText(LOCTEXT("PlaceTip", "Station from the start of the track. A click on the track sets it, too."))
@@ -437,7 +533,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
 					else RailwayTrackSelection::Tell(FText::Format(LOCTEXT("PlaceOutside", "The track goes from 0 to {0} m."), RailwayTrackText::Number(Geometry->GetHorizontalLength(), 2)));
 				})
 			]
-			+ SHorizontalBox::Slot().AutoWidth()
+			+ SWrapBox::Slot()
 			[
 				RailwayUi::Button(TEXT("Track.Split"), LOCTEXT("SplitButton", "Split Track Here"), [Place]
 				{
@@ -450,10 +546,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
 		[
 			SNew(STextBlock).Tag(TEXT("Track.JoinState")).AutoWrapText(true).Text_Static(&RailwayTrackCommands::DescribeJoin)
 			.Visibility_Lambda([] { return RailwayTrackCommands::DescribeJoin().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)[MakeDraft()]
-		// Below the draft, so that Apply and Cancel stay where they are in a low panel.
-		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)[MakeRange()];
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

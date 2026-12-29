@@ -58,9 +58,15 @@ public:
 	double PixelsPerMeter() const { return PerMeter; }
 	/** Top of rail in every pixel column from A to B, evaluated by the track itself. Station and height. */
 	void Line(double A, double B, TArray<FVector2D>& Out) const;
+	/** The whole track in length and height. Heights are stretched by the setting, or less if they would not fit. */
 	void Fit();
+	/** Not further out than twice the length of the track. */
 	void Zoom(double PixelX, double Factor);
 	void Pan(const FVector2D& Pixels);
+	/** How much heights are stretched against lengths now. */
+	double Exaggeration() const { return Stretch; }
+	/** The part of the track that is shown stays, and its heights move to the middle. */
+	void SetExaggeration(double Value);
 
 	// Points
 	TOptional<FHit> Pick(const FVector2D& Pixel) const;
@@ -102,6 +108,9 @@ public:
 private:
 	double Bands() const { return FMath::Clamp(Size.Y * .42, 95., 142.); }
 	bool Do(FRailwayTrackDraft::FChange One, FText& Error);
+	void MeasureHeights();
+	/** Keeps the track in sight. */
+	void LimitView();
 	std::vector<std::size_t> Indices() const;
 
 	FName Id;
@@ -113,7 +122,8 @@ private:
 	double Offset = 0, CantScale = 0.1;
 	uint32 DraftVersion = MAX_uint32, TracksVersion = MAX_uint32;
 	FVector2D Size = FVector2D(800, 400);
-	double First = 0, Middle = 0, PerMeter = 1;
+	double First = 0, Middle = 0, PerMeter = 1, Stretch = 10;
+	double Lowest = 0, Highest = 0;
 	bool bFit = true, bTerrainData = false, bSeveral = false;
 	EPoints Points = EPoints::Heights;
 	TArray<int32> Chosen;

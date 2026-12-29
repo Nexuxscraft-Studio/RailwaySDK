@@ -454,13 +454,7 @@ void FRailwayTrackLaying::PreviewSegment()
 		const auto Track = FTrackAlignmentBuilder::Build(ToDesc(Drawn, Gauge, ECantPivot::Centerline, [&Id] { return FTrackElementId{1, uint64(++Id)}; }), {}, Report);
 		if (!Track)
 		{
-			if (Now.bValid)
-			{
-				FString Why;
-				for (const auto& Issue : Report.Issues)
-					if (Issue.Severity == ETrackIssueSeverity::Error) { Why = UTF8_TO_TCHAR(Issue.Field.c_str()); break; }
-				Now.Say(Error, FText::Format(LOCTEXT("PartBuild", "This segment cannot be built: {0}."), FText::FromString(Why)));
-			}
+			if (Now.bValid) Now.Say(Error, RailwayTrackText::WhyNotBuilt(Report));
 			continue;
 		}
 		if (I == 0) Reference = Track;

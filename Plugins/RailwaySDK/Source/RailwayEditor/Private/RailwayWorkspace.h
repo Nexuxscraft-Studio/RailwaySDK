@@ -20,10 +20,24 @@ namespace RailwayWorkspace
 	void UnregisterTabs();
 	void ExtendLayout(FLayoutExtender& Extender);
 
-	/** Activates Railway Mode and shows all panels. */
+	struct FPanelInfo { FName Id; FText Name, Tooltip; FName Icon; };
+	/** All panels in the order of the menu Panels. */
+	TArray<FPanelInfo> AllPanels();
+
+	/** Activates Railway Mode. The panels stay as the user left them; only if none is open, the usual ones are shown. */
 	void Open();
 	void ShowPanels();
+	/** Opens the panel if necessary. Only for buttons that name it. */
 	void ShowPanel(FName Id);
+	void ClosePanel(FName Id);
+	/** In front of its neighbours if it is open. A closed panel stays closed, and the keyboard stays where it is. */
+	void BringForward(FName Id);
+	/** Wherever the panel is docked, also in a window of its own. Null if it is closed. */
+	TSharedPtr<class SDockTab> FindPanel(FName Id);
+	/** Asks, and then arranges the windows of the level editor for work on routes. The only way in which a saved arrangement is replaced. */
+	void AskToResetLayout();
+	/** In the next frame, because the main window is built again. False while the game is running or a preview is open. */
+	bool ResetLayout(FText& Error);
 	/** The user selected track: its values come to the front, unless the panel is closed or track is being laid. */
 	void ShowSelected();
 	/** Shows the route wizard. */

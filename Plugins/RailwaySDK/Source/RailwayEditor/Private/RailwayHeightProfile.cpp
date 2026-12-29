@@ -16,7 +16,8 @@ namespace Edit = Railway::Edit;
 
 namespace
 {
-double Exaggeration() { return FMath::Clamp(URailwayTrackSettings::Get().VerticalExaggeration, 1., 1000.); }
+constexpr double LeastStretch = 0.01, MostStretch = 1000;
+double Wanted() { return FMath::Clamp(URailwayTrackSettings::Get().VerticalExaggeration, 0.1, MostStretch); }
 }
 
 FRailwayHeightProfile::FRailwayHeightProfile()
@@ -76,6 +77,8 @@ bool FRailwayHeightProfile::Update()
 		Edges = Edit::ElementBorders(Data);
 		if (Points == EPoints::Heights ? Data.Profile.size() != Heights : Data.Cant.size() != Cants) Chosen.Reset(); // indices mean other points now
 		const auto P = Geometry->EvaluateReferencePosition(FStation(0)).Value;
+		MeasureHeights();
+		if (!bFit && !Held && !Draft.IsDragging()) LimitView(); // the track may be shorter now
 		Offset = Editing.ToAbsolute(FVector(P.X, P.Y, P.Z)).Get(P.Z) - P.Z;
 		if (!Held)
 		{
@@ -115,10 +118,11 @@ void FRailwayHeightProfile::SetSize(const FVector2D& NewSize)
 	if (Size.Equals(NewSize, 0.01)) return;
 	Size = NewSize;
 	if (bFit) Fit();
+	else LimitView();
 }
 
-double FRailwayHeightProfile::Y(double Z) const { return Bottom() / 2 - (Z - Middle) * PerMeter * Exaggeration(); }
-double FRailwayHeightProfile::HeightAt(double PixelY) const { return Middle + (Bottom() / 2 - PixelY) / (PerMeter * Exaggeration()); }
+double FRailwayHeightProfile::Y(double Z) const { return Bottom() / 2 - (Z - Middle) * PerMeter * Stretch; }
+double FRailwayHeightProfile::HeightAt(double PixelY) const { return Middle + (Bottom() / 2 - PixelY) / (PerMeter * Stretch); }
 double FRailwayHeightProfile::CantY(double Cant) const
 {
 	const auto Band = CantBand();
@@ -146,37 +150,72 @@ void FRailwayHeightProfile::Line(double A, double B, TArray<FVector2D>& Out) con
 	if (To > From) Add(To);
 }
 
+void FRailwayHeightProfile::MeasureHeights()
+{
+	Lowest = TNumericLimits<double>::Max();
+	Highest = -Lowest;
+	const auto Take = [&](double Z) { Lowest = FMath::Min(Lowest, Z); Highest = FMath::Max(Highest, Z); };
+	for (int32 I = 0; I <= 500; ++I) Take(ElevationAt(Length() * I / 500));
+	for (const auto& P : Data.Profile) Take(P.Elevation);
+}
+
 void FRailwayHeightProfile::Fit()
 {
 	if (!Geometry) return;
 	bFit = true; // until the user zooms or moves
-	double Low = TNumericLimits<double>::Max(), High = -Low;
-	const auto Take = [&](double Z) { Low = FMath::Min(Low, Z); High = FMath::Max(High, Z); };
-	for (int32 I = 0; I <= 500; ++I) Take(ElevationAt(Length() * I / 500));
-	for (const auto& P : Data.Profile) Take(P.Elevation);
 	First = 0;
-	Middle = (Low + High) / 2;
-	const double Wide = (Right() - Left()) / FMath::Max(Length(), 0.1), High2 = FMath::Max(Bottom() - 40, 20.) / (FMath::Max(High - Low, 0.01) * Exaggeration());
-	PerMeter = FMath::Clamp(FMath::Min(Wide, High2), 1e-4, 1000.);
+	Middle = (Lowest + Highest) / 2;
+	// The length always fills the width. If the heights do not fit then, they are stretched less, never the length shortened.
+	PerMeter = (Right() - Left()) / FMath::Max(Length(), 0.001);
+	Stretch = FMath::Clamp(FMath::Min(Wanted(), FMath::Max(Bottom() - 40, 20.) / (FMath::Max(Highest - Lowest, 0.01) * PerMeter)), LeastStretch, MostStretch);
+}
+
+void FRailwayHeightProfile::LimitView()
+{
+	if (!Geometry) return;
+	const double Wide = Right() - Left(), L = FMath::Max(Length(), 0.001);
+	PerMeter = FMath::Clamp(PerMeter, Wide / (2 * L), FMath::Max(1000., Wide / L));
+	const double Seen = Wide / PerMeter;
+	First = Seen >= L ? FMath::Clamp(First, L - Seen, 0.) : FMath::Clamp(First, -Seen * 0.1, L - Seen * 0.9);
+	const double Half = Bottom() / 2 * 0.9 / (PerMeter * Stretch);
+	Middle = FMath::Clamp(Middle, Lowest - Half, Highest + Half);
 }
 
 void FRailwayHeightProfile::Zoom(double PixelX, double Factor)
 {
+	if (!Geometry || !(Factor > 0)) return;
 	bFit = false;
-	const double S = StationAt(PixelX), New = FMath::Clamp(PerMeter * Factor, 1e-4, 1000.);
+	const double S = StationAt(PixelX), Wide = Right() - Left(), L = FMath::Max(Length(), 0.001);
 	// The line stays at its height under the mouse.
 	const double Z = ElevationAt(S), Before = Y(Z);
-	PerMeter = New;
+	PerMeter = FMath::Clamp(PerMeter * Factor, Wide / (2 * L), FMath::Max(1000., Wide / L));
 	First = S - (PixelX - Left()) / PerMeter;
-	Middle = Z - (Bottom() / 2 - Before) / (PerMeter * Exaggeration());
+	Middle = Z - (Bottom() / 2 - Before) / (PerMeter * Stretch);
+	LimitView();
 }
 
 void FRailwayHeightProfile::Pan(const FVector2D& Pixels)
 {
 	bFit = false;
-	const double Seen = (Right() - Left()) / PerMeter;
-	First = FMath::Clamp(First - Pixels.X / PerMeter, -Seen * 0.9, Length() - Seen * 0.1);
-	Middle += Pixels.Y / (PerMeter * Exaggeration());
+	First -= Pixels.X / PerMeter;
+	Middle += Pixels.Y / (PerMeter * Stretch);
+	LimitView();
+}
+
+void FRailwayHeightProfile::SetExaggeration(double Value)
+{
+	if (!Geometry || !FMath::IsFinite(Value)) return;
+	bFit = false;
+	Stretch = FMath::Clamp(Value, LeastStretch, MostStretch);
+	const double A = FMath::Clamp(StationAt(Left()), 0., Length()), B = FMath::Clamp(StationAt(Right()), 0., Length());
+	double Low = TNumericLimits<double>::Max(), High = -Low;
+	for (int32 I = 0; I <= 200; ++I)
+	{
+		const double Z = ElevationAt(A + (B - A) * I / 200);
+		Low = FMath::Min(Low, Z);
+		High = FMath::Max(High, Z);
+	}
+	Middle = (Low + High) / 2;
 }
 
 TOptional<FRailwayHeightProfile::FHit> FRailwayHeightProfile::Pick(const FVector2D& Pixel) const
@@ -241,7 +280,7 @@ bool FRailwayHeightProfile::Do(FRailwayTrackDraft::FChange One, FText& Error)
 {
 	if (Id.IsNone() || !Geometry)
 	{
-		Error = LOCTEXT("ProfileNoTrack", "There is no track.");
+		Error = LOCTEXT("ProfileNoTrack2", "There is no track. Select one in the viewport or in the Route Outliner.");
 		return false;
 	}
 	const bool bDone = FRailwayTrackDraft::Get().Change(Id, MoveTemp(One), Error);
@@ -388,7 +427,7 @@ bool FRailwayHeightProfile::Suggest(FText& Error)
 	const auto& S = URailwayTrackSettings::Get();
 	if (!Geometry || Ground.Samples().IsEmpty() || Ground.IsBusy())
 	{
-		Error = !S.bProfileTerrain ? LOCTEXT("SuggestOff", "Switch on Terrain first.") : Geometry && Ground.IsBusy() ? LOCTEXT("SuggestBusy", "The elevation data are still being read.") : LOCTEXT("SuggestNoData", "There are no checked elevation data below this track.");
+		Error = !S.bProfileTerrain ? LOCTEXT("SuggestOff", "Switch on Terrain in the group View first.") : Geometry && Ground.IsBusy() ? LOCTEXT("SuggestBusy", "The elevation data are still being read. Try again in a moment.") : LOCTEXT("SuggestNoData", "There are no checked elevation data below this track. Add them with Import Geodata in the menu Route.");
 		return false;
 	}
 	std::vector<Edit::FGroundPoint> Heights;

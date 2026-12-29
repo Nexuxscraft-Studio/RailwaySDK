@@ -15,6 +15,8 @@
 #include "IContentBrowserSingleton.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
+#include "Interfaces/IMainFrameModule.h"
+#include "Framework/Docking/LayoutService.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
 #include "RailwayDefinitions.h"
@@ -22,12 +24,14 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayEnvironment.h"
 #include "RailwayRouteWizard.h"
+#include "RailwayTrackDraft.h"
 #include "RailwayTrackProperties.h"
 #include "RailwayTrackTools.h"
 #include "SRailwayGeodataPanel.h"
 #include "SRailwayLandscapeWindow.h"
 #include "SRailwayRouteWizard.h"
 #include "Styling/AppStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
@@ -37,17 +41,12 @@
 
 namespace
 {
+/** SLevelEditor keeps this name to itself. A newer name only means that the check in ExtendLayout finds nothing. */
+const FName LevelLayout = TEXT("LevelEditor_Layout_v1.8");
+
 struct FPanel { FName Id; FText Title; FText Tooltip; FName Icon; TSharedRef<SWidget> (*Make)(); };
 
-bool Contains(const TSharedRef<FTabManager::FLayoutNode>& Node, FName Tab)
-{
-	if (const auto Stack = Node->AsStack())
-		return Stack->GetTabs().ContainsByPredicate([Tab](const FTabManager::FTab& T) { return T.TabId.TabType == Tab; });
-	if (const auto Splitter = Node->AsSplitter())
-		for (const auto& Child : Splitter->GetChildNodes())
-			if (Contains(Child, Tab)) return true;
-	return false;
-}
+TSharedPtr<FTabManager> LevelTabs() { return FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager(); }
 
 TArray<FPanel> Panels()
 {
@@ -56,8 +55,8 @@ TArray<FPanel> Panels()
 		{OutlinerTab, LOCTEXT("OutlinerTab", "Route Outliner"), LOCTEXT("OutlinerTip", "Parts of the open route."), TEXT("LevelEditor.Tabs.Outliner"), &MakeOutliner},
 		{PropertiesTab, LOCTEXT("PropertiesTab", "Route Properties"), LOCTEXT("PropertiesTip", "Values of the selected part of the route."), TEXT("LevelEditor.Tabs.Details"), &MakeProperties},
 		{PlacementTab, LOCTEXT("PlacementTab", "Track Placement"), LOCTEXT("PlacementTip", "Geometry, height, construction and parallel tracks for Lay Track."), TEXT("Icons.Edit"), &MakePlacement},
-		{SnappingTab, LOCTEXT("SnappingTab", "Track Snapping"), LOCTEXT("SnappingTip", "Terrain, track ends, grid and connections for Lay Track."), TEXT("EditorViewport.LocationGridSnap"), &MakeSnapping},
-		{HeightProfileTab, LOCTEXT("ProfileTab", "Height Profile"), LOCTEXT("ProfileTip", "Terrain and track heights along a track."), TEXT("Icons.Layout"), &MakeHeightProfile},
+		{SnappingTab, LOCTEXT("SnappingTab", "Track Snapping"), LOCTEXT("SnappingTip2", "Track ends, grid and connections for Lay Track."), TEXT("EditorViewport.LocationGridSnap"), &MakeSnapping},
+		{HeightProfileTab, LOCTEXT("ProfileTab", "Height Profile"), LOCTEXT("ProfileTip2", "Heights, gradients and cant along the selected track."), TEXT("Icons.Layout"), &MakeHeightProfile},
 		{ValidationTab, LOCTEXT("ValidationTab", "Route Validation"), LOCTEXT("ValidationTip", "Problems of the open route and what to do about them."), TEXT("Icons.WarningWithColor"), &MakeValidation}};
 }
 }
@@ -87,33 +86,56 @@ void RailwayWorkspace::ExtendLayout(FLayoutExtender& Extender)
 		Extender.ExtendLayout(Next, ELayoutExtensionPosition::After, FTabManager::FTab(Tab, ETabState::ClosedTab));
 	};
 	// The left column of a saved layout may be too narrow to read, so the outliner gets its own column next to the viewport.
-	Extender.ExtendSplitter(LevelEditorTabIds::LevelEditorViewport, ESplitterExtensionOrientation::ParentHorizontalSplitter,
-		[](TSharedRef<FTabManager::FSplitter> Splitter, TSharedRef<FTabManager::FLayoutNode> Viewport)
-		{
-			if (Contains(Splitter, OutlinerTab)) return;
-			Splitter->InsertBefore(Viewport, FTabManager::NewStack()->SetSizeCoefficient(Viewport->GetSizeCoefficient() * .28f)->AddTab(OutlinerTab, ETabState::ClosedTab));
-		});
-	// The height profile needs the width of the viewport and room of its own below it.
-	Extender.ExtendSplitter(LevelEditorTabIds::LevelEditorViewport, ESplitterExtensionOrientation::ParentVerticalSplitter,
-		[](TSharedRef<FTabManager::FSplitter> Splitter, TSharedRef<FTabManager::FLayoutNode> Viewport)
-		{
-			if (Contains(Splitter, HeightProfileTab)) return;
-			Splitter->InsertAfter(Viewport, FTabManager::NewStack()->SetSizeCoefficient(Viewport->GetSizeCoefficient() * .7f)->AddTab(HeightProfileTab, ETabState::ClosedTab));
-		});
+	// Not if the user has moved it: the engine compares single tabs with the whole layout, but not what is added to a splitter.
+	const FString Saved = FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, FTabManager::NewLayout(LevelLayout)->AddArea(FTabManager::NewPrimaryArea()), EOutputCanBeNullptr::Never)->ToString();
+	if (!Saved.Contains(OutlinerTab.ToString()))
+		Extender.ExtendSplitter(LevelEditorTabIds::LevelEditorViewport, ESplitterExtensionOrientation::ParentHorizontalSplitter,
+			[](TSharedRef<FTabManager::FSplitter> Splitter, TSharedRef<FTabManager::FLayoutNode> Viewport)
+			{
+				Splitter->InsertBefore(Viewport, FTabManager::NewStack()->SetSizeCoefficient(Viewport->GetSizeCoefficient() * .28f)->AddTab(OutlinerTab, ETabState::ClosedTab));
+			});
 	Add(LevelEditorTabIds::LevelEditorSelectionDetails, PropertiesTab);
 	Add(LevelEditorTabIds::LevelEditorSelectionDetails, PlacementTab);
 	Add(LevelEditorTabIds::LevelEditorSelectionDetails, SnappingTab);
+	Add(LevelEditorTabIds::Sequencer, HeightProfileTab);
 	Add(LevelEditorTabIds::Sequencer, ValidationTab);
+}
+
+TArray<RailwayWorkspace::FPanelInfo> RailwayWorkspace::AllPanels()
+{
+	TArray<FPanelInfo> All;
+	for (const FPanel& Panel : Panels()) All.Add({Panel.Id, Panel.Title, Panel.Tooltip, Panel.Icon});
+	return All;
 }
 
 void RailwayWorkspace::ShowPanels()
 {
-	for (const FPanel& Panel : Panels()) ShowPanel(Panel.Id); // Validation is last and stays in front
+	for (const FPanel& Panel : Panels())
+		if (!FindPanel(Panel.Id)) ShowPanel(Panel.Id);
+	for (const FName Id : {OutlinerTab, PropertiesTab, HeightProfileTab}) BringForward(Id);
 }
 
 void RailwayWorkspace::ShowPanel(FName Id)
 {
-	if (const auto Tabs = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()) Tabs->TryInvokeTab(Id);
+	if (const auto Tabs = LevelTabs()) Tabs->TryInvokeTab(Id);
+}
+
+TSharedPtr<SDockTab> RailwayWorkspace::FindPanel(FName Id)
+{
+	const auto Tabs = LevelTabs();
+	const auto Tab = Tabs ? Tabs->FindExistingLiveTab(Id) : nullptr;
+	return Tab ? Tab : FGlobalTabmanager::Get()->FindExistingLiveTab(Id); // in a window of its own
+}
+
+void RailwayWorkspace::ClosePanel(FName Id)
+{
+	if (const auto Tab = FindPanel(Id)) Tab->RequestCloseTab();
+}
+
+void RailwayWorkspace::BringForward(FName Id)
+{
+	const auto Tab = FindPanel(Id);
+	if (Tab && !Tab->IsForeground()) Tab->ActivateInParent(ETabActivationCause::SetDirectly);
 }
 
 void RailwayWorkspace::ShowSelected()
@@ -121,16 +143,15 @@ void RailwayWorkspace::ShowSelected()
 	// Lay Track stays on after Finish; only a chain that is being laid keeps its settings in front.
 	const auto* Tool = URailwayLayTrackTool::Active();
 	if ((Tool && Tool->Laying() && Tool->Laying()->IsActive()) || !URailwayEditorSubsystem::Get()->Selection().ContainsByPredicate(&RailwayTrackSelection::IsTrackItem)) return;
-	const auto Tabs = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager();
-	const auto Tab = Tabs ? Tabs->FindExistingLiveTab(PropertiesTab) : nullptr;
-	// The keyboard stays where it is, so that Del and Ctrl + click go on in the viewport or the outliner.
-	if (Tab && !Tab->IsForeground()) Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+	BringForward(PropertiesTab); // the keyboard stays, so that Del and Ctrl + click go on in the viewport or the outliner
 }
 
 void RailwayWorkspace::Open()
 {
 	GLevelEditorModeTools().ActivateMode(URailwayEditorMode::ModeId);
-	ShowPanels();
+	// Closed panels stay closed. Without any panel the command would seem to do nothing.
+	if (Panels().ContainsByPredicate([](const FPanel& Panel) { return FindPanel(Panel.Id).IsValid(); })) return;
+	for (const FName Id : {OutlinerTab, PlacementTab, SnappingTab, PropertiesTab}) ShowPanel(Id);
 }
 
 void RailwayWorkspace::NewRoute() { SRailwayRouteWizard::Open(); }
@@ -202,6 +223,86 @@ EAppReturnType::Type Ask(EAppMsgType::Type Buttons, EAppReturnType::Type Default
 {
 	return RailwayWorkspace::Answer ? RailwayWorkspace::Answer(Text) : FMessageDialog::Open(Buttons, Default, Text);
 }
+}
+
+namespace
+{
+/** Left: outliners. Right: values. Below the viewport: height profile, validation and content browser, closed at first. */
+TSharedRef<FTabManager::FLayout> RailwayLayout(FName Name)
+{
+	using namespace RailwayWorkspace;
+	const auto Open = ETabState::OpenedTab, Closed = ETabState::ClosedTab;
+	// One horizontal splitter around the viewport. VerticalToolbar, BottomLeftPanel and PlacementBrowser are the places that other modes look for.
+	return FTabManager::NewLayout(Name)->AddArea(FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)->SetExtensionId("TopLevelArea")
+		->Split(FTabManager::NewStack()->SetSizeCoefficient(.1f)->SetHideTabWell(true)->SetExtensionId("VerticalToolbar"))
+		->Split(FTabManager::NewSplitter()->SetSizeCoefficient(.2f)->SetOrientation(Orient_Vertical)
+			->Split(FTabManager::NewStack()->SetSizeCoefficient(.5f)->AddTab(LevelEditorTabIds::PlacementBrowser, Closed))
+			->Split(FTabManager::NewStack()->SetSizeCoefficient(.5f)->SetExtensionId("BottomLeftPanel")))
+		->Split(FTabManager::NewStack()->SetSizeCoefficient(.16f)
+			->AddTab(OutlinerTab, Open)->AddTab(LevelEditorTabIds::LevelEditorSceneOutliner, Open)->AddTab(LevelEditorTabIds::LevelEditorLayerBrowser, Closed)
+			->SetForegroundTab(OutlinerTab))
+		->Split(FTabManager::NewSplitter()->SetSizeCoefficient(.63f)->SetOrientation(Orient_Vertical)
+			->Split(FTabManager::NewStack()->SetSizeCoefficient(.65f)->SetHideTabWell(true)->AddTab(LevelEditorTabIds::LevelEditorViewport, Open))
+			->Split(FTabManager::NewStack()->SetSizeCoefficient(.35f)
+				->AddTab(HeightProfileTab, Closed)->AddTab(ValidationTab, Closed)->AddTab("ContentBrowserTab1", Closed)
+				->AddTab(LevelEditorTabIds::Sequencer, Closed)->AddTab(LevelEditorTabIds::OutputLog, Closed)))
+		->Split(FTabManager::NewStack()->SetSizeCoefficient(.21f)
+			->AddTab(PropertiesTab, Open)->AddTab(PlacementTab, Open)->AddTab(SnappingTab, Open)
+			->AddTab(LevelEditorTabIds::LevelEditorSelectionDetails, Open)->AddTab(LevelEditorTabIds::WorldSettings, Closed)
+			->SetForegroundTab(PropertiesTab)));
+}
+
+/** What Window > Load Layout of the engine does. That function is not open to plugins, but its steps are. */
+void ApplyRailwayLayout()
+{
+	const auto Tabs = LevelTabs();
+	if (!Tabs || GEditor->PlayWorld) return;
+	const bool bMode = GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId);
+	const FName Name = Tabs->PersistLayout()->GetLayoutName();
+	// A panel in a window of its own is remembered elsewhere and would come back twice.
+	for (const FPanel& Panel : Panels()) RailwayWorkspace::ClosePanel(Panel.Id);
+	FGlobalTabmanager::Get()->SaveAllVisualState();
+	FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, RailwayLayout(Name));
+	GConfig->Flush(false, GEditorLayoutIni);
+
+	auto* Assets = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	const bool bAssets = Assets && !Assets->GetAllEditedAssets().IsEmpty();
+	TOptional<bool> Restore;
+	if (bAssets)
+	{
+		Assets->SaveOpenAssetEditors(true);
+		Restore = Assets->GetAutoRestoreAndDisableSavingOverride();
+		Assets->SetAutoRestoreAndDisableSavingOverride(true);
+	}
+	FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(false); // closing the old window would save the old arrangement
+	FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame").RecreateDefaultMainFrame(false, false);
+	FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(true);
+	if (bAssets)
+	{
+		Assets->RestorePreviouslyOpenAssets();
+		Assets->SetAutoRestoreAndDisableSavingOverride(Restore);
+	}
+	if (bMode && !GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId)) GLevelEditorModeTools().ActivateMode(URailwayEditorMode::ModeId);
+}
+}
+
+bool RailwayWorkspace::ResetLayout(FText& Error)
+{
+	if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress()) Error = LOCTEXT("ResetPlaying", "The windows cannot be arranged while the game is running. Stop Play In Editor first.");
+	else if (FRailwayTrackDraft::Get().IsActive()) Error = LOCTEXT("ResetDraft", "A change of the track is not applied yet. Press Apply or Cancel first.");
+	else
+	{
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) { if (!IsEngineExitRequested() && GEditor) ApplyRailwayLayout(); return false; }));
+		return true;
+	}
+	return false;
+}
+
+void RailwayWorkspace::AskToResetLayout()
+{
+	if (Ask(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("ResetAsk", "Arrange the windows of the level editor for work on routes?\n\nLeft: Route Outliner and Outliner. Right: Route Properties, Track Placement, Track Snapping and Details. Height Profile, Route Validation and Content Browser are closed and open below the viewport.\n\nYour present arrangement is replaced. To keep it, press No and save it first with Window > Save Layout. Routes, tracks and levels are not changed.")) != EAppReturnType::Yes) return;
+	FText Error;
+	if (!ResetLayout(Error)) Ask(EAppMsgType::Ok, EAppReturnType::Ok, Error);
 }
 
 bool RailwayWorkspace::AskAboutLevelChanges()

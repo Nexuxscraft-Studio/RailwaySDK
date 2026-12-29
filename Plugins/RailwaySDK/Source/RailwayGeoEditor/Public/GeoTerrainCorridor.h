@@ -233,5 +233,25 @@ public:
 	static FString DescribeTile(const URailwayTerrainCorridorAsset& Manifest, const FRailwayCorridorTile& Tile);
 };
 
+/**
+ * LoadTile for another thread. It works on its own copy of the manifest and the geo definition and on folders looked up before,
+ * so that changes in the editor and garbage collection cannot disturb it. Make and the last release belong on the game thread.
+ */
+class RAILWAYGEOEDITOR_API FRailwayTileReader
+{
+public:
+	static TSharedPtr<const FRailwayTileReader> Make(const URailwayTerrainCorridorAsset& Manifest, const URailwayGeoDefinition& Geo, FString& Error);
+	/** Same result as LoadTile with the state at the time of Make. Thread safe. */
+	bool Load(int32 TileIndex, const FRailwayCorridorLandscapeOptions& Options, Railway::Geo::FRasterGrid& Out, FString& Error) const;
+	/** The copy contains this tile with this content. */
+	bool Has(int32 TileIndex, const FString& ContentHash) const;
+	~FRailwayTileReader();
+
+private:
+	FRailwayTileReader();
+	struct FData;
+	TUniquePtr<FData> Data;
+};
+
 /** Tools > Railway > Terrain Corridor. Optional initial values and report are used by the UI test. */
 RAILWAYGEOEDITOR_API TSharedPtr<class SWindow> OpenRailwayCorridorWindow(const FRailwayCorridorRequest* Initial = nullptr, const FString& Message = FString());

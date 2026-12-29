@@ -3,6 +3,9 @@
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "RailwayEditorSubsystem.h"
+#include "RailwayDraftBar.h"
+#include "RailwayProfileTerrain.h"
+#include "Misc/CoreDelegates.h"
 #include "PropertyEditorModule.h"
 #include "RailwayDefinitions.h"
 #include "RailwayRouteDetails.h"
@@ -44,6 +47,7 @@ void RegisterBuiltIn()
 	Tool.Name = LOCTEXT("New", "New Route");
 	Tool.Tooltip = LOCTEXT("NewTip", "Create a route with its assets and level, step by step.");
 	Tool.Icon = Icon("Icons.Plus");
+	Tool.bInMenu = true;
 	Tool.CanRun = Always;
 	Tool.Execute = [] { RailwayWorkspace::NewRoute(); };
 	Extensions.RegisterTool(BuiltInOwner, Tool);
@@ -90,22 +94,14 @@ void RegisterBuiltIn()
 	Tool.Icon = Icon("Icons.X");
 	Tool.CanRun = WithRoute;
 	Tool.Execute = [] { URailwayEditorSubsystem::Get()->CloseRoute(); };
-	Tool.Order = 5;
+	Tool.Order = 6; // 5 is Show Missing Tracks
 	Extensions.RegisterTool(BuiltInOwner, Tool);
 
-	Tool.Id = TEXT("Railway.Panels");
-	Tool.Name = LOCTEXT("Panels", "Show Panels");
-	Tool.Tooltip = LOCTEXT("PanelsTip", "Show Route Outliner, Properties, Track Placement, Snapping, Height Profile and Validation.");
-	Tool.Icon = Icon("Icons.Layout");
-	Tool.CanRun = Always;
-	Tool.Execute = [] { RailwayWorkspace::ShowPanels(); };
-	Tool.Order = 6;
-	Extensions.RegisterTool(BuiltInOwner, Tool);
-
+	Tool.bInMenu = false;
 	Tool.Area = TEXT("Validation");
 	Tool.Id = TEXT("Railway.Check");
 	Tool.Name = LOCTEXT("Check", "Check Route");
-	Tool.Tooltip = LOCTEXT("CheckTip", "Check the route and show the results.");
+	Tool.Tooltip = LOCTEXT("CheckTip2", "Check the route and show the results in Route Validation.");
 	Tool.Icon = Icon("Icons.Validate");
 	Tool.CanRun = WithRoute;
 	Tool.Execute = []
@@ -128,6 +124,8 @@ class FRailwayEditorModule final : public IModuleInterface
 		RegisterBuiltIn();
 		if (IsRunningCommandlet()) return;
 		RailwayWorkspace::RegisterTabs();
+		RailwayDraftBar::Start();
+		BeforeExit = FCoreDelegates::OnEnginePreExit.AddStatic(&FRailwayProfileTerrain::WaitForAll);
 		FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").RegisterCustomClassLayout(RouteClass, FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FRailwayRouteDetails>(); }));
 		FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").RegisterCustomClassLayout(TrackClass, FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FRailwayTrackDetails>(); }));
 		LayoutHandle = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").OnRegisterLayoutExtensions().AddStatic(&RailwayWorkspace::ExtendLayout);
@@ -136,7 +134,7 @@ class FRailwayEditorModule final : public IModuleInterface
 			FToolMenuOwnerScoped MenuOwner(this);
 			FToolMenuSection& Section = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Tools")->FindOrAddSection("Railway", LOCTEXT("MenuSection", "Railway"));
 			Section.AddMenuEntry("RailwayWorkspace", LOCTEXT("OpenWorkspace", "Open Railway Workspace"),
-				LOCTEXT("OpenWorkspaceTip", "Activate Railway Mode and show the railway panels."), Icon("Icons.Layout"),
+				LOCTEXT("OpenWorkspaceTip", "Activate Railway Mode. Panels stay as you left them; if none is open, the usual ones are shown."), Icon("Icons.Layout"),
 				FUIAction(FExecuteAction::CreateStatic(&RailwayWorkspace::Open))).InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::First);
 			Section.AddMenuEntry("RailwayNewRoute", LOCTEXT("NewRouteMenu", "New Route..."),
 				LOCTEXT("NewRouteMenuTip", "Create a route with its assets and level, step by step."), Icon("Icons.Plus"),
@@ -160,6 +158,9 @@ class FRailwayEditorModule final : public IModuleInterface
 		if (auto* Properties = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 			for (const FName Class : {RouteClass, TrackClass}) Properties->UnregisterCustomClassLayout(Class);
 		if (auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor")) LevelEditor->OnRegisterLayoutExtensions().Remove(LayoutHandle);
+		FCoreDelegates::OnEnginePreExit.Remove(BeforeExit);
+		FRailwayProfileTerrain::WaitForAll();
+		RailwayDraftBar::Stop();
 		SRailwayRouteWizard::CloseNow();
 		SRailwayGeodataWindow::CloseNow();
 		SRailwayLandscapeWindow::CloseNow();
@@ -171,7 +172,7 @@ class FRailwayEditorModule final : public IModuleInterface
 		}
 	}
 
-	FDelegateHandle LayoutHandle;
+	FDelegateHandle LayoutHandle, BeforeExit;
 };
 
 IMPLEMENT_MODULE(FRailwayEditorModule, RailwayEditor)
