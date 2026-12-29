@@ -41,7 +41,7 @@ public:
 
 private:
 	struct FJob { int32 Tile; TArray<int32> Points; }; // points: 3 per sample
-	struct FKept { FString Hash; TSharedPtr<Railway::Geo::FRasterGrid> Grid; }; // hash: of the content
+	struct FKept { FString Hash; TSharedPtr<Railway::Geo::FRasterGrid> Grid; }; // hash: of the place, the sources and the content
 	struct FLoaded { FString Hash, Error; TSharedPtr<Railway::Geo::FRasterGrid> Grid; };
 	void Start(int32 Tile, const FString& Hash);
 	void Fill(const FJob& Job, const Railway::Geo::FRasterGrid& Grid);
@@ -50,7 +50,7 @@ private:
 	TWeakObjectPtr<const URailwayTerrainCorridorAsset> Manifest;
 	TWeakObjectPtr<const URailwayGeoDefinition> Geo;
 	Railway::Track::FTrackAlignmentDesc Plan;
-	FString Source;
+	FString Source, Folders;
 	double Side = -1, StepLength = 1, LongestStep = 0;
 	TArray<FSample> Heights;
 	TArray<FVector2D> Places;

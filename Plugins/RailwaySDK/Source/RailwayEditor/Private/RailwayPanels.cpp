@@ -370,7 +370,7 @@ private:
 	{
 		if (Issue.World) RailwayWorkspace::FocusPlace(*Issue.World);
 		if (Issue.Asset.IsNull()) return;
-		const FString Path = Issue.Asset.ToString();
+		const FString Path = Issue.Track.IsNone() ? Issue.Asset.ToString() : Issue.Track.ToString();
 		for (const auto& Item : RailwayRouteOutline::Items(Editor().Outline()))
 			if (Item.Id == Path)
 			{
@@ -380,6 +380,7 @@ private:
 				RailwayWorkspace::BringForward(RailwayWorkspace::PropertiesTab);
 				return;
 			}
+		if (Issue.World) return; // the place is shown already
 		if (UObject* Asset = Issue.Asset.TryLoad())
 		{
 			TArray<UObject*> Assets{Asset};

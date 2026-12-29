@@ -100,7 +100,7 @@ bool FRailwayHeightProfile::Update()
 	const auto& S = URailwayTrackSettings::Get();
 	if (!Held) // the plan does not change while a point is dragged
 		Ground.Follow(Route, S.bProfileTerrain ? Manifest.Get() : nullptr, Context->Geo.Get(), Data, Geometry, S.bProfileSideTerrain ? FMath::Clamp(S.ProfileSideMeters, 0.5, 100.) : 0);
-	if (bFit) Fit();
+	if (bFit && !Held) Fit(); // the scale stays below the mouse while a point is dragged
 	return true;
 }
 

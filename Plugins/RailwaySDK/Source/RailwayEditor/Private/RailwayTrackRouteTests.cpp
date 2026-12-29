@@ -471,6 +471,7 @@ struct FTrackTour
 	FMade Made;
 	FSettings Settings;
 	TUniquePtr<FMouse> Mouse;
+	RailwayTrackTest::FOpenGroups Groups; // rarely used groups are closed at first
 	FString Real, Saved;
 	FVector2D Start = FVector2D::ZeroVector, Along = FVector2D(1, 0);
 	int32 Dirty = 0;
@@ -1534,6 +1535,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		if (TestNotNull(TEXT("Draft with cant"), D)) TestTrue(TEXT("Leaving a field by Ctrl + click changes nothing"), FMath::IsNearlyEqual(D->Desc.Cant[1].Cant, .015, 1e-9) && FMath::Abs(D->Desc.Cant[2].Cant) < 1e-9);
 	});
 	Step([User] { User.Click(TEXT("Change.Apply")); }, .6f);
+	Step([this, Draft] { FString Said; for (const auto& M : Draft().Messages()) Said += TEXT(" | ") + M.Text.ToString(); AddInfo(FString::Printf(TEXT("After Apply: active %d, dragging %d, state '%s'%s"), Draft().IsActive(), Draft().IsDragging(), *RailwayTrackCommands::DescribeDraft().ToString(), *Said)); });
 	Step([this, Draft, Before] { TestTrue(TEXT("Apply button"), !Draft().IsActive() && Dump() != *Before); });
 	Shown(TEXT("after heights and cant"));
 
@@ -1646,8 +1648,13 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	const auto Target = [] { return RailwayTrackConstruction::Find(URailwayEditorSubsystem::Get()->Selection()); };
 	const auto Bare = [] { FString Text; for (const auto& V : Editing().Tracks()) FRailwayAlignmentData::StaticStruct()->ExportText(Text, &V.Data, nullptr, nullptr, PPF_None, nullptr); return Text; };
 	const auto Geometry = MakeShared<FString>();
-	Step([this, Geometry, Bare, Id]
+	Step([this, Tour, Geometry, Bare, Id]
 	{
+		RailwayWorkspace::ClosePanel(RailwayWorkspace::PropertiesTab);
+		Tour->Groups.Only(TEXT("Construction")); // and room for all of its rows
+		if (const auto Window = FGlobalTabmanager::Get()->GetRootWindow()) { Window->Restore(); Window->Resize(FVector2D(1920, 1080)); }
+		// The arrangement of the engine puts the Outliner above this panel; in the one for Railway it is on the left.
+		if (const auto Above = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->FindExistingLiveTab(FName("LevelEditorSceneOutliner"))) Above->RequestCloseTab();
 		*Geometry = Bare();
 		FText Error; // its bed has the form Ballast, which a transition needs
 		TestTrue(TEXT("Timber: ") + Error.ToString(), Editing().SetVisual({Id}, TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Timber.DA_SYNTH_TrackVisual_1000_Timber"))), Error));

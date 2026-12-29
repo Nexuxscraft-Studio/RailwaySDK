@@ -80,7 +80,13 @@ TAttribute<FText> TipOf(const FRailwayToolDescriptor& Tool)
 
 FUIAction FRailwayEditorModeToolkit::PanelAction(FName Id)
 {
-	return FUIAction(FExecuteAction::CreateLambda([Id] { if (RailwayWorkspace::FindPanel(Id)) RailwayWorkspace::ClosePanel(Id); else RailwayWorkspace::ShowPanel(Id); }),
+	return FUIAction(FExecuteAction::CreateLambda([Id]
+		{
+			// Behind another tab nobody sees it, so the first click shows it.
+			const auto Tab = RailwayWorkspace::FindPanel(Id);
+			if (Tab && Tab->IsForeground()) RailwayWorkspace::ClosePanel(Id);
+			else RailwayWorkspace::ShowPanel(Id);
+		}),
 		FCanExecuteAction(), FIsActionChecked::CreateLambda([Id] { return RailwayWorkspace::FindPanel(Id).IsValid(); }));
 }
 
@@ -89,7 +95,7 @@ void FRailwayEditorModeToolkit::FillPanelMenu(UToolMenu* Menu)
 	FToolMenuSection& Each = Menu->AddSection("RailwayPanels", LOCTEXT("PanelsEach", "Show or Hide"));
 	for (const auto& Panel : RailwayWorkspace::AllPanels())
 	{
-		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(Panel.Id, Panel.Name, Panel.Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), Panel.Icon),
+		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(Panel.Id, Panel.Name, FText::Format(LOCTEXT("PanelEntryTip", "{0}\nA click opens the window or closes it. If it is behind another tab, it comes to the front."), Panel.Tooltip), FSlateIcon(FAppStyle::GetAppStyleSetName(), Panel.Icon),
 			PanelAction(Panel.Id),
 			EUserInterfaceActionType::ToggleButton);
 		Entry.bShouldCloseWindowAfterMenuSelection = false; // several of them are often changed together

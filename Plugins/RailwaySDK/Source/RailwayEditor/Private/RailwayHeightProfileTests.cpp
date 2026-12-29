@@ -639,6 +639,65 @@ bool FRailwayProfileSpeedTest::RunTest(const FString&)
 	return true;
 }
 
+/** Tiles with the same heights in different places, and a drag beyond the range that is shown. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayProfileFlatTest, "Railway.Editor.Profile.FlatTerrain", RailwayTrackTest::TestFlags)
+bool FRailwayProfileFlatTest::RunTest(const FString&)
+{
+	using namespace RailwayTerrainTest;
+	FScope Scope;
+	FData Data;
+	FSettings Settings;
+	Preview().Cancel();
+	Data.Heights(TEXT("heights/a.tif"), 2500, 2500, 2500, 2500, true, 25832, [](double, double) { return 250.f; });
+	FMade Made;
+	if (!Made.Make(*this, Data, true) || !TestTrue(TEXT("Open"), OpenRoute(Made))) return false;
+	{
+		FHand Hand{*this};
+		Settings.S.bSnapToTerrain = false;
+		Hand.Click(-900, 30);
+		Hand.Click(900, 30);
+		Hand.Lay.Finish();
+		if (HasAnyErrors()) return false;
+	}
+	URailwayEditorSubsystem::Get()->Refresh();
+	URailwayEditorSubsystem::Get()->Select({All(Editing().Tracks()[0].Id)});
+	const auto* Manifest = FRailwayGeodataImport::FindManifests(FName(Made.Draft.RouteId))[0];
+	TMap<FString, int32> Same;
+	int32 Most = 0;
+	for (const auto& T : Manifest->Tiles) if (T.ValidSamples) Most = FMath::Max(Most, ++Same.FindOrAdd(T.ContentHash));
+	TestTrue(FString::Printf(TEXT("%d tiles have the same content"), Most), Most > 1);
+	FRailwayHeightProfile P;
+	P.SetSize({900, 500});
+	P.Update();
+	ReadAll(P);
+	TestTrue(FString::Printf(TEXT("%.0f m of %.0f m without heights %s"), P.Terrain().Missing(), P.Length(), *P.Terrain().Problem()), P.Terrain().Problem().IsEmpty() && P.Terrain().Samples().Num() > 1700 && P.Terrain().Missing() < 1);
+	// Where the mouse is decides, not how often it was moved.
+	const auto Drag = [&](int32 Moves)
+	{
+		FRailwayHeightProfile Q;
+		Q.SetSize({900, 500});
+		Q.Update();
+		FText Error;
+		const FVector2D From(Q.X(0), Q.Y(Q.Desc().Profile[0].Elevation));
+		const auto Hit = Q.Pick(From);
+		if (!TestTrue(TEXT("Point"), Hit.IsSet())) return 0.;
+		Q.Click(Hit, false, false);
+		TestTrue(TEXT("Drag"), Q.BeginDrag(*Hit, From));
+		for (int32 I = 1; I <= Moves; ++I)
+		{
+			Q.DragTo(From + FVector2D(0, -60. * I / Moves), true, Error);
+			Q.Update();
+		}
+		Q.EndDrag(true);
+		const double Height = Q.Desc().Profile[0].Elevation;
+		Preview().Cancel();
+		return Height;
+	};
+	const double Once = Drag(1), Often = Drag(20);
+	TestTrue(FString::Printf(TEXT("Same height with 1 and 20 moves: %.4f and %.4f m, before %.4f m"), Once, Often, P.Desc().Profile[0].Elevation), FMath::Abs(Once - Often) < 1e-6 && Once > P.Desc().Profile[0].Elevation);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayProfileTerrainTest, "Railway.Editor.Profile.Terrain", RailwayTrackTest::TestFlags)
 bool FRailwayProfileTerrainTest::RunTest(const FString&)
 {
@@ -707,6 +766,10 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 		}
 		FRailwayProfileTerrain::WaitForAll();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		// The copies that the other thread read from are gone.
+		int32 Copies = 0;
+		for (TObjectIterator<URailwayTerrainCorridorAsset> It; It; ++It) Copies += It->GetOutermost() == GetTransientPackage() && It->RouteDefinitionId == Tiles->RouteDefinitionId && It->HasAnyFlags(RF_Standalone);
+		TestEqual(TEXT("Copies that nothing deletes"), Copies, 0);
 		// A side distance typed while a tile is on its way: the heights belong to the new one.
 		Forget();
 		FRailwayHeightProfile Other;

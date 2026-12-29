@@ -47,9 +47,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Selection", meta = (EditCondition = "bHasName", HideEditConditionToggle))
 	FText Name;
 
+	/** What is selected: a track, a segment or a section. */
 	UPROPERTY(VisibleAnywhere, Category = "Selection")
 	FText Kind;
 
+	/** The track to which the selection belongs. */
 	UPROPERTY(VisibleAnywhere, Category = "Selection")
 	FText Track;
 
@@ -61,12 +63,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Length (m)", EditCondition = "bSegment", HideEditConditionToggle))
 	double LengthMeters = 0;
 
+	/** Number of straights, curves and transitions in the selection. */
 	UPROPERTY(VisibleAnywhere, Category = "Geometry")
 	int32 Segments = 0;
 
+	/** Of all curves in the selection. */
 	UPROPERTY(VisibleAnywhere, Category = "Geometry", meta = (DisplayName = "Smallest Radius", EditCondition = "!bArc", HideEditConditionToggle, EditConditionHides))
 	FText Radius;
 
+	/** Radius of the reference line. What stays in place is chosen above. */
 	UPROPERTY(EditAnywhere, Category = "Geometry", meta = (DisplayName = "Radius (m)", EditCondition = "bArc", HideEditConditionToggle, EditConditionHides))
 	double RadiusMeters = 0;
 
@@ -106,9 +111,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Height", meta = (DisplayName = "Gradient (per mille)", EditCondition = "bValid", HideEditConditionToggle))
 	double Gradient = 0;
 
+	/** Rise in the direction of travel at the start of the selection. Negative: falling. */
 	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "Start Gradient (per mille)"))
 	double StartGradient = 0;
 
+	/** Rise in the direction of travel at the end of the selection. Negative: falling. */
 	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "End Gradient (per mille)"))
 	double EndGradient = 0;
 
@@ -116,20 +123,23 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Height", meta = (DisplayName = "Smallest Vertical Radius"))
 	FText VerticalRadius;
 
-	/** Positive raises the left rail, negative the right one. */
+	/** Positive raises the left rail, negative the right one, seen in the direction of travel. Track Placement asks for the outer rail of the curve instead. */
 	UPROPERTY(EditAnywhere, Category = "Cant", meta = (DisplayName = "Start Cant (mm)", EditCondition = "bValid", HideEditConditionToggle))
 	double StartCantMillimeters = 0;
 
-	/** Positive raises the left rail, negative the right one. */
+	/** Positive raises the left rail, negative the right one, seen in the direction of travel. Track Placement asks for the outer rail of the curve instead. */
 	UPROPERTY(EditAnywhere, Category = "Cant", meta = (DisplayName = "End Cant (mm)", EditCondition = "bValid", HideEditConditionToggle))
 	double EndCantMillimeters = 0;
 
+	/** Largest height of one rail above the other in the selection. */
 	UPROPERTY(VisibleAnywhere, Category = "Cant", meta = (DisplayName = "Largest Cant (mm)"))
 	double CantMillimeters = 0;
 
+	/** Track that is connected to the start. */
 	UPROPERTY(VisibleAnywhere, Category = "Connections", meta = (DisplayName = "At Start"))
 	FText StartConnection;
 
+	/** Track that is connected to the end. */
 	UPROPERTY(VisibleAnywhere, Category = "Connections", meta = (DisplayName = "At End"))
 	FText EndConnection;
 

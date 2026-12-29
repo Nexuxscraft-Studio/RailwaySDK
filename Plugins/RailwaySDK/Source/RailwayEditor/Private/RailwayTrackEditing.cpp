@@ -439,7 +439,7 @@ const FRailwayTrackConnection* URailwayTrackEditing::ConnectionAt(const FRailway
 FText URailwayTrackEditing::WhyNotFitting(const FEnd& A, const FEnd& B, double GaugeA, double GaugeB)
 {
 	const FFit Fit = Compare(A, B);
-	if (Fit.Distance > K_PositionGap) return FText::Format(LOCTEXT("ConnectGap2", "The ends are {0} m apart. Lay track up to the other end, with Track Ends switched on in Track Snapping."), Metres(Fit.Distance, 3));
+	if (Fit.Distance > K_PositionGap) return FText::Format(LOCTEXT("ConnectGap2", "The ends are {0} m apart. Lay track up to the other end, with Track Endpoint switched on in Track Snapping."), Metres(Fit.Distance, 3));
 	if (FMath::Abs(GaugeA - GaugeB) > 1e-6)
 		return FText::Format(LOCTEXT("ConnectGauge2", "The gauges differ: {0} mm and {1} mm. Only tracks of one gauge can be connected."), Metres(GaugeA * 1000, 0), Metres(GaugeB * 1000, 0));
 	if (Fit.Height > K_PositionGap) return FText::Format(LOCTEXT("ConnectHeight2", "The heights differ by {0} m. Give both ends the same height in Height Profile."), Metres(Fit.Height, 3));
@@ -825,8 +825,11 @@ bool URailwayTrackEditing::Connect(const TArray<TPair<FRailwayTrackEnd, FRailway
 	}
 	for (const auto& Pair : Pairs)
 	{
-		Error = WhyNotConnected(Pair.Key, Pair.Value);
-		if (!Error.IsEmpty()) return false;
+		const FText Why = WhyNotConnected(Pair.Key, Pair.Value);
+		if (Why.IsEmpty()) continue;
+		const auto *A = Find(Pair.Key.Track), *B = Find(Pair.Value.Track);
+		Error = A && B && A->Stored() && B->Stored() ? FText::Format(LOCTEXT("ConnectWhich", "'{0}' and '{1}': {2}"), A->Stored()->DisplayName, B->Stored()->DisplayName, Why) : Why;
+		return false;
 	}
 	FEdit Edit(*this, LOCTEXT("ConnectUndo", "Connect Track Ends"));
 	for (const auto& Pair : Pairs) Edit.Touch(Find(Pair.Key.Track)->Asset.Get());
@@ -1190,7 +1193,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 			const int32 Next = FMath::Clamp(int32(Algo::LowerBound(View->Stations, Station)), 0, View->Points.Num() - 1);
 			Place = Transform->TransformPosition(View->Points[Next] * 100);
 		}
-		Issues.Add({Severity, Code, What, Fix, FSoftObjectPath(Asset), Place});
+		Issues.Add({Severity, Code, What, Fix, FSoftObjectPath(Asset), Place, View ? View->Id : FName()});
 	};
 	const FText Repair = LOCTEXT("TrackDataFix", "Undo the last change, or delete this track and lay it again. If deleting is not possible, use an earlier version of the file.");
 	TSet<FName> Ids;

@@ -242,8 +242,11 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeCommands()
 
 TOptional<FRailwayTrackPlace> RailwayTrackCommands::MarkedPlace()
 {
-	const auto& Mark = FRailwayTrackDraft::Get().Marked();
-	return Mark && RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection()).Contains(Mark->Track) ? Mark : TOptional<FRailwayTrackPlace>();
+	// Reading the tracks after an undo drops the mark, so the selection comes first.
+	const auto Selected = RailwayTrackSelection::Tracks(URailwayEditorSubsystem::Get()->Selection());
+	URailwayTrackEditing::Get()->Tracks();
+	const TOptional<FRailwayTrackPlace> Mark = FRailwayTrackDraft::Get().Marked();
+	return Mark && Selected.Contains(Mark->Track) ? Mark : TOptional<FRailwayTrackPlace>();
 }
 
 bool RailwayTrackCommands::Split(TOptional<FRailwayTrackPlace> Place, FText& Error)
@@ -313,11 +316,26 @@ FText RailwayTrackCommands::DescribeDraft()
 	return FText::Format(D.CanApply(Why) || D.IsDragging() ? LOCTEXT("ChangePending", "Preview of {0}, not applied yet") : LOCTEXT("ChangeImpossible", "Preview of {0} that cannot be applied"), Of);
 }
 
+FText RailwayTrackCommands::WhyNotApplied()
+{
+	const auto& D = FRailwayTrackDraft::Get();
+	FText Why;
+	if (!D.IsActive() || D.IsDragging() || D.CanApply(Why) || D.Messages().ContainsByPredicate([](const auto& M) { return M.Severity == ERailwayIssueSeverity::Error; })) return {};
+	return Why;
+}
+
+FText RailwayTrackCommands::ApplyTip()
+{
+	FText Why;
+	return FRailwayTrackDraft::Get().CanApply(Why) ? LOCTEXT("ChangeApplyTip2", "Write exactly the geometry that is shown, in one undo step. (Enter in Edit Track or in the height profile)") : FText::Format(LOCTEXT("ChangeApplyNot", "Not possible now: {0}"), Why);
+}
+
 TSharedRef<SWidget> RailwayTrackPanels::MakeDraft(bool bShort)
 {
 	const auto Lines = [](ERailwayIssueSeverity Severity)
 	{
 		TArray<FText> Text;
+		if (const FText Why = RailwayTrackCommands::WhyNotApplied(); Severity == ERailwayIssueSeverity::Error && !Why.IsEmpty()) Text.Add(Why);
 		for (const auto& M : FRailwayTrackDraft::Get().Messages())
 			if (M.Severity == Severity) Text.Add(M.Text);
 		return FText::Join(INVTEXT("\n"), Text);
@@ -337,7 +355,13 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeDraft(bool bShort)
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).Tag(TEXT("Change.State")).Font(FAppStyle::GetFontStyle("BoldFont")).AutoWrapText(true).Text_Static(&RailwayTrackCommands::DescribeDraft)
+					SNew(STextBlock).Tag(TEXT("Change.State")).Font(FAppStyle::GetFontStyle("BoldFont")).AutoWrapText(true).Text_Lambda([bShort]
+					{
+						// In the height profile the room is needed for the selected point; the track is named above it.
+						const auto& D = FRailwayTrackDraft::Get();
+						FText Why;
+						return !bShort || !D.IsActive() ? RailwayTrackCommands::DescribeDraft() : D.CanApply(Why) || D.IsDragging() ? LOCTEXT("ShortPending", "Not applied") : LOCTEXT("ShortImpossible", "Not possible");
+					})
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0)
 				[
@@ -345,17 +369,17 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeDraft(bool bShort)
 					{
 						FText Error;
 						if (!FRailwayTrackDraft::Get().Apply(Error)) RailwayTrackSelection::Tell(Error);
-					}, true, LOCTEXT("ChangeApplyTip", "Write exactly the geometry that is shown, in one undo step. (Enter in the viewport or in the height profile)"),
+					}, true, TAttribute<FText>::CreateStatic(&RailwayTrackCommands::ApplyTip),
 						TAttribute<bool>::CreateLambda([] { FText Why; return FRailwayTrackDraft::Get().CanApply(Why); }))
 				]
 				+ SHorizontalBox::Slot().AutoWidth()
-				[RailwayUi::Button(TEXT("Change.Cancel"), LOCTEXT("ChangeCancel", "Cancel"), [] { FRailwayTrackDraft::Get().Cancel(); }, false, LOCTEXT("ChangeCancelTip", "Drop the preview. The track stays as it is saved. (Esc in the viewport or in the height profile)"))]
+				[RailwayUi::Button(TEXT("Change.Cancel"), LOCTEXT("ChangeCancel", "Cancel"), [] { FRailwayTrackDraft::Get().Cancel(); }, false, LOCTEXT("ChangeCancelTip2", "Drop the preview. The track stays as it is saved. (Esc in Edit Track or in the height profile)"))]
 			]
 			// The reason why something is not possible stays in view; long lists scroll inside of their own place.
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SNew(SBox).MaxDesiredHeight(110)[SNew(SScrollBox) + SScrollBox::Slot()[Row(ERailwayIssueSeverity::Error, TEXT("Change.Errors"))]]]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SNew(SBox).MaxDesiredHeight(bShort ? 48 : 110)[SNew(SScrollBox) + SScrollBox::Slot()[Row(ERailwayIssueSeverity::Error, TEXT("Change.Errors"))]]]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(SBox).MaxDesiredHeight(bShort ? 60 : 110)
+				SNew(SBox).MaxDesiredHeight(110).Visibility(bShort ? EVisibility::Collapsed : EVisibility::Visible) // warnings are in the viewport and in Route Properties
 				[
 					SNew(SScrollBox)
 					+ SScrollBox::Slot()[Row(ERailwayIssueSeverity::Warning, TEXT("Change.Warnings"))]
@@ -451,7 +475,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeRange()
 		+ Slot()[Field(true, TEXT("Range.From"), LOCTEXT("RangeFromEmpty", "start"), LOCTEXT("RangeFromTip", "From: station in metres from the start of the track. Behind the end of the range, the range goes on to the end of the track."))]
 		+ Slot()[SNew(STextBlock).Text(LOCTEXT("RangeTo", "to"))]
 		+ Slot()[Field(false, TEXT("Range.To"), LOCTEXT("RangeToEmpty", "end"), LOCTEXT("RangeToTip", "To: station in metres from the start of the track. Before the start of the range, the range begins at the start of the track."))]
-		+ Slot()[RailwayUi::Button(TEXT("Range.Whole"), LOCTEXT("RangeWhole", "Whole Track"), [] { FRailwayTrackRange::Get().Clear(); }, false, LOCTEXT("RangeWholeTip", "Remove the range. Track Construction applies to the whole track again. The track does not change."),
+		+ Slot()[RailwayUi::Button(TEXT("Range.Whole"), LOCTEXT("RangeWhole2", "Remove Range"), [] { FRailwayTrackRange::Get().Clear(); }, false, LOCTEXT("RangeWholeTip", "Remove the range. Track Construction applies to the whole track again. The track does not change."),
 			TAttribute<bool>::CreateLambda([] { return FRailwayTrackRange::Get().Now().IsSet(); }))]
 		+ Slot()[RailwayUi::Button(TEXT("Range.Selected"), LOCTEXT("RangeSelected", "Selected Segments"), []
 		{
@@ -530,7 +554,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakePlace()
 					std::shared_ptr<const FTrackAlignment> Geometry;
 					if (!FRailwayTrackDraft::Get().Read(Track, Desc, Geometry)) return;
 					if (Value >= 0 && Value <= Geometry->GetHorizontalLength()) FRailwayTrackDraft::Get().SetMarked(FRailwayTrackPlace{Track, Value});
-					else RailwayTrackSelection::Tell(FText::Format(LOCTEXT("PlaceOutside", "The track goes from 0 to {0} m."), RailwayTrackText::Number(Geometry->GetHorizontalLength(), 2)));
+					else RailwayTrackSelection::Tell(FText::Format(LOCTEXT("PlaceOutside", "The track goes from 0 to {0} m. Enter a station between them."), RailwayTrackText::Number(Geometry->GetHorizontalLength(), 2)));
 				})
 			]
 			+ SWrapBox::Slot()

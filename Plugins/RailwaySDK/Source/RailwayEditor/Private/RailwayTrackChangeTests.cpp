@@ -425,6 +425,14 @@ bool FRailwayChangeReviewTest::RunTest(const FString&)
 	TestFalse(TEXT("Mark on a track that is not selected"), RailwayTrackCommands::MarkedPlace().IsSet());
 	URailwayEditorSubsystem::Get()->Select({Whole(Id)});
 	TestTrue(TEXT("Mark on the selected track"), RailwayTrackCommands::MarkedPlace().IsSet());
+	{ // An undo drops the mark in the moment in which somebody asks for it, for example a panel that is opened again.
+		FText Why;
+		TestTrue(TEXT("Longer"), Draft().Change(Id, [](const FTrackAlignmentDesc& D) { Railway::Edit::FElementChange C{0}; C.Length = D.Horizontal[0].Length + 1; return Railway::Edit::ChangeElement(D, C, FRailwayTrackDraft::Rules()); }, Why) && Draft().Apply(Why));
+		Draft().SetMarked(FRailwayTrackPlace{Id, 50});
+		TestTrue(TEXT("Undo with a mark"), Undo());
+		RailwayTrackCommands::MarkedPlace(); // must not read a mark that is gone
+		Draft().SetMarked(FRailwayTrackPlace{Id, 50});
+	}
 
 	// Undo while something is dragged ends the drag; the handle then points to nothing that exists any more.
 	{

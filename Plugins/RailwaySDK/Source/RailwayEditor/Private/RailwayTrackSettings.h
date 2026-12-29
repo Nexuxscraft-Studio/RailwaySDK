@@ -175,7 +175,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Height", meta = (DisplayName = "Vertical Curve Radius (m)", ClampMin = "1", UIMax = "10000"))
 	double VerticalRadiusMeters = 1000;
 
-	/** Height of the outer rail above the inner one in curves. The ramp lies on the transition. */
+	/** Height of the outer rail above the inner one in curves, whatever side the curve turns to. The ramp lies on the transition. In Route Properties and Height Profile, positive means the left rail. */
 	UPROPERTY(config, EditAnywhere, Category = "Height", meta = (DisplayName = "Cant (mm)", ClampMin = "0", UIMax = "150"))
 	double CantMillimeters = 0;
 

@@ -168,10 +168,12 @@ bool FRailwayLayoutRestoredTest::RunTest(const FString&)
 	const auto Before = MakeShared<FString>();
 	if (!FFileHelper::LoadFileToString(*Before, *NoteFile())) { AddInfo(TEXT("NOT RUN: run PersonalFirst in another start of the editor before")); return true; }
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Before] { TestEqual(TEXT("Same arrangement after the restart"), Describe(), *Before); RailwayWorkspace::Open(); return true; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([] { RailwayWorkspace::Open(); return true; }));
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Before]
 	{
+		// The editor does not remember the mode. Its toolbar takes a row, so both starts are compared with Railway Mode on.
+		TestEqual(TEXT("Same arrangement after the restart"), Describe(), *Before);
 		TestTrue(TEXT("Railway Mode opens nothing that was closed"), !FindPanel(SnappingTab) && !FindPanel(OutlinerTab));
 		Shot(*this, TEXT("41_PersonalLayout"));
 		IFileManager::Get().Delete(*NoteFile());

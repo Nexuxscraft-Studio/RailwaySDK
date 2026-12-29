@@ -470,6 +470,11 @@ bool FRailwayEditorWorkspaceTest::RunTest(const FString&)
 				const bool bOpen = FindPanel(Ids[I]).IsValid();
 				TestEqual(TEXT("Entry: ") + Ids[I].ToString(), Each->Blocks[I].Name, Ids[I]);
 				TestEqual(TEXT("Check mark: ") + Ids[I].ToString(), Action.GetCheckState() == ECheckBoxState::Checked, bOpen);
+				if (bOpen && !FindPanel(Ids[I])->IsForeground())
+				{
+					Action.Execute();
+					TestTrue(TEXT("Comes to the front: ") + Ids[I].ToString(), FindPanel(Ids[I]) && FindPanel(Ids[I])->IsForeground());
+				}
 				Action.Execute();
 				TestEqual(TEXT("Click changes it: ") + Ids[I].ToString(), FindPanel(Ids[I]).IsValid(), !bOpen);
 				TestEqual(TEXT("New check mark: ") + Ids[I].ToString(), Action.GetCheckState() == ECheckBoxState::Checked, !bOpen);

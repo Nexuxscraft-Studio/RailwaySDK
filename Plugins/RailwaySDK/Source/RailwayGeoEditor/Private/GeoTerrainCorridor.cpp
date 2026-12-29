@@ -201,7 +201,9 @@ static bool WriteCache(const FString& Path, const FRasterGrid& G)
 	FMemory::Memcpy(Out.GetData(), &Header, sizeof Header);
 	Out.SetNum(sizeof(FCacheHeader) + Size, EAllowShrinking::No);
 	const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString() + TEXT(".tmp"); // two threads may write the same tile
-	return FFileHelper::SaveArrayToFile(Out, *Temp) && IFileManager::Get().Move(*Path, *Temp, true, true);
+	if (FFileHelper::SaveArrayToFile(Out, *Temp) && IFileManager::Get().Move(*Path, *Temp, true, true)) return true;
+	IFileManager::Get().Delete(*Temp, false, true, true);
+	return false;
 }
 
 static void PrepareGrid(const FRailwayCorridorTile& Tile, FRasterGrid& G)
@@ -1498,6 +1500,12 @@ TSharedPtr<const FRailwayTileReader> FRailwayTileReader::Make(const URailwayTerr
 	Reader->Data = MakeUnique<FData>();
 	Reader->Data->Manifest.Reset(DuplicateObject<URailwayTerrainCorridorAsset>(&M, GetTransientPackage()));
 	Reader->Data->Geo.Reset(DuplicateObject<URailwayGeoDefinition>(&Geo, GetTransientPackage()));
+	// A copy of an asset keeps the flags that protect it from the garbage collector.
+	for (UObject* Copy : {static_cast<UObject*>(Reader->Data->Manifest.Get()), static_cast<UObject*>(Reader->Data->Geo.Get())})
+	{
+		Copy->ClearFlags(RF_Public | RF_Standalone | RF_Transactional);
+		Copy->SetFlags(RF_Transient);
+	}
 	for (const auto& File : M.Files)
 		if (!Reader->Data->Paths.Roots.Contains(File.DataRoot)) Reader->Data->Paths.Roots.Add(File.DataRoot, URailwayGeoDataSettings::ResolveDataRoot(File.DataRoot));
 	for (const auto& Set : M.SourceSets) Reader->Data->Paths.Geoids.Add(GeoidPath(Set));

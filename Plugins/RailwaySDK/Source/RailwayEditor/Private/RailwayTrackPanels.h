@@ -36,4 +36,7 @@ namespace RailwayTrackCommands
 	FText DescribeScope();
 	/** Heading of the preview: which track, and whether it can be applied. */
 	FText DescribeDraft();
+	/** Why the open change cannot be applied now, if no message says it: for example while the game is running. */
+	FText WhyNotApplied();
+	FText ApplyTip();
 }

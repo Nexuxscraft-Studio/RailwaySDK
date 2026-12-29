@@ -4,6 +4,8 @@
 #include "GeoTerrainCorridor.h"
 #include "RailwayDefinitions.h"
 #include "RailwayTerrainCorridor.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "GeoDataSettings.h"
 #include <atomic>
 
 using namespace Railway::Track;
@@ -17,6 +19,27 @@ bool IsSamePlan(const FTrackAlignmentDesc& A, const FTrackAlignmentDesc& B)
 {
 	return A.StartPosition.X == B.StartPosition.X && A.StartPosition.Y == B.StartPosition.Y && A.StartHeading == B.StartHeading && A.Horizontal.size() == B.Horizontal.size()
 		&& std::equal(A.Horizontal.begin(), A.Horizontal.end(), B.Horizontal.begin(), [](const auto& X, const auto& Y) { return X.Length == Y.Length && X.StartCurvature == Y.StartCurvature && X.EndCurvature == Y.EndCurvature; });
+}
+/** Content alone is not enough: two flat tiles at one height have the same content in different places. */
+FString KeyOf(const FRailwayCorridorTile& Tile) { return Tile.InputHash + TEXT("|") + Tile.ContentHash; }
+/** Changes with every new analysis, also if it is written into the same asset. */
+uint32 StateOf(const URailwayTerrainCorridorAsset& M)
+{
+	uint32 State = M.Tiles.Num();
+	for (const auto& Tile : M.Tiles) State = HashCombineFast(State, HashCombineFast(GetTypeHash(Tile.InputHash), GetTypeHash(Tile.ContentHash)));
+	return State;
+}
+FString FoldersOf(const URailwayTerrainCorridorAsset& M)
+{
+	TArray<FName> Names;
+	FString All;
+	for (const auto& File : M.Files)
+		if (!Names.Contains(FName(File.DataRoot)))
+		{
+			Names.Add(FName(File.DataRoot));
+			All += URailwayGeoDataSettings::ResolveDataRoot(File.DataRoot) + TEXT("|");
+		}
+	return All;
 }
 std::atomic<int32> TilesInWork = 0;
 double& Value(FRailwayProfileTerrain::FSample& S, int32 Which) { return Which == 0 ? S.Centre : Which == 1 ? S.Left : S.Right; }
@@ -47,9 +70,11 @@ void FRailwayProfileTerrain::Follow(FName Route, const URailwayTerrainCorridorAs
 		if (Side >= 0) Reset();
 		return;
 	}
-	const FString NewSource = Route.ToString() + TEXT("|") + InManifest->OriginGroupHash + InManifest->PlanHash + InManifest->SourcesHash;
-	if (InManifest == Manifest.Get() && InGeo == Geo.Get() && NewSource == Source && InSide == Side && IsSamePlan(Desc, Plan)) return;
-	if (NewSource != Source)
+	const FString NewSource = Route.ToString() + TEXT("|") + InManifest->OriginGroupHash + InManifest->PlanHash + InManifest->SourcesHash + FString::Printf(TEXT("|%u"), StateOf(*InManifest));
+	// After an error the folders are compared too, because the user may have corrected them in the settings.
+	const bool bCorrected = !Error.IsEmpty() && InManifest == Manifest.Get() && FoldersOf(*InManifest) != Folders;
+	if (!bCorrected && InManifest == Manifest.Get() && InGeo == Geo.Get() && NewSource == Source && InSide == Side && IsSamePlan(Desc, Plan)) return;
+	if (NewSource != Source || bCorrected)
 	{
 		Grids.Reset();
 		Reader.Reset();
@@ -57,6 +82,7 @@ void FRailwayProfileTerrain::Follow(FName Route, const URailwayTerrainCorridorAs
 	}
 	Manifest = InManifest;
 	Geo = InGeo;
+	Folders = FoldersOf(*InManifest);
 	Source = NewSource;
 	Side = InSide;
 	Plan = Desc;
@@ -118,6 +144,8 @@ void FRailwayProfileTerrain::Follow(FName Route, const URailwayTerrainCorridorAs
 void FRailwayProfileTerrain::WaitForAll()
 {
 	while (TilesInWork.load() > 0) FPlatformProcess::Sleep(0.002f);
+	// The copies of the objects that the last tiles used are released there.
+	if (IsInGameThread() && FTaskGraphInterface::IsRunning()) FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 }
 
 void FRailwayProfileTerrain::Start(int32 Tile, const FString& Hash)
@@ -180,7 +208,7 @@ bool FRailwayProfileTerrain::Step()
 			continue;
 		}
 		// The present state of the tile. A result for another one is never used here.
-		const FString& Hash = M->Tiles[Job.Tile].ContentHash;
+		const FString Hash = KeyOf(M->Tiles[Job.Tile]);
 		if (const int32 K = Grids.IndexOfByPredicate([&](const FKept& X) { return X.Hash == Hash; }); K != INDEX_NONE)
 		{
 			FKept Kept = Grids[K];
@@ -199,7 +227,7 @@ bool FRailwayProfileTerrain::Step()
 			continue;
 		}
 		// The copy is made again if the data were analysed again since.
-		if (!Reader || !Reader->Has(Job.Tile, Hash)) Reader = FRailwayTileReader::Make(*M, *G, Error);
+		if (!Reader || !Reader->Has(Job.Tile, M->Tiles[Job.Tile].ContentHash)) Reader = FRailwayTileReader::Make(*M, *G, Error);
 		if (!Reader)
 		{
 			Next = Jobs.Num();

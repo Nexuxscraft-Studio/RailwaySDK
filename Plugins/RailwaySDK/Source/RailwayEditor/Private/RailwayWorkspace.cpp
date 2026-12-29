@@ -45,7 +45,7 @@ namespace
 /** SLevelEditor keeps this name to itself. A newer name only means that the check in ExtendLayout finds nothing. */
 const FName LevelLayout = TEXT("LevelEditor_Layout_v1.8");
 
-struct FPanel { FName Id; FText Title; FText Tooltip; FName Icon; TSharedRef<SWidget> (*Make)(); };
+struct FPanel { FName Id; FText Title; FText Short; FText Tooltip; FName Icon; TSharedRef<SWidget> (*Make)(); };
 
 TSharedPtr<FTabManager> LevelTabs() { return FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager(); }
 
@@ -53,12 +53,12 @@ TArray<FPanel> Panels()
 {
 	using namespace RailwayWorkspace;
 	return {
-		{OutlinerTab, LOCTEXT("OutlinerTab", "Route Outliner"), LOCTEXT("OutlinerTip", "Parts of the open route."), TEXT("LevelEditor.Tabs.Outliner"), &MakeOutliner},
-		{PropertiesTab, LOCTEXT("PropertiesTab", "Route Properties"), LOCTEXT("PropertiesTip", "Values of the selected part of the route."), TEXT("LevelEditor.Tabs.Details"), &MakeProperties},
-		{PlacementTab, LOCTEXT("PlacementTab", "Track Placement"), LOCTEXT("PlacementTip", "Geometry, height, construction and parallel tracks for Lay Track."), TEXT("Icons.Edit"), &MakePlacement},
-		{SnappingTab, LOCTEXT("SnappingTab", "Track Snapping"), LOCTEXT("SnappingTip2", "Track ends, grid and connections for Lay Track."), TEXT("EditorViewport.LocationGridSnap"), &MakeSnapping},
-		{HeightProfileTab, LOCTEXT("ProfileTab", "Height Profile"), LOCTEXT("ProfileTip2", "Heights, gradients and cant along the selected track."), TEXT("Icons.Layout"), &MakeHeightProfile},
-		{ValidationTab, LOCTEXT("ValidationTab", "Route Validation"), LOCTEXT("ValidationTip", "Problems of the open route and what to do about them."), TEXT("Icons.WarningWithColor"), &MakeValidation}};
+		{OutlinerTab, LOCTEXT("OutlinerTab", "Route Outliner"), LOCTEXT("OutlinerTabShort", "Route"), LOCTEXT("OutlinerTip", "Parts of the open route."), TEXT("LevelEditor.Tabs.Outliner"), &MakeOutliner},
+		{PropertiesTab, LOCTEXT("PropertiesTab", "Route Properties"), LOCTEXT("PropertiesTabShort", "Properties"), LOCTEXT("PropertiesTip", "Values of the selected part of the route."), TEXT("Icons.Settings"), &MakeProperties},
+		{PlacementTab, LOCTEXT("PlacementTab", "Track Placement"), LOCTEXT("PlacementTabShort", "Place"), LOCTEXT("PlacementTip", "Geometry, height, construction and parallel tracks for Lay Track."), TEXT("Icons.Edit"), &MakePlacement},
+		{SnappingTab, LOCTEXT("SnappingTab", "Track Snapping"), LOCTEXT("SnappingTabShort", "Snap"), LOCTEXT("SnappingTip2", "Track ends, grid and connections for Lay Track."), TEXT("EditorViewport.LocationGridSnap"), &MakeSnapping},
+		{HeightProfileTab, LOCTEXT("ProfileTab", "Height Profile"), LOCTEXT("ProfileTabShort", "Profile"), LOCTEXT("ProfileTip2", "Heights, gradients and cant along the selected track."), TEXT("Icons.Layout"), &MakeHeightProfile},
+		{ValidationTab, LOCTEXT("ValidationTab", "Route Validation"), LOCTEXT("ValidationTabShort", "Validation"), LOCTEXT("ValidationTip", "Problems of the open route and what to do about them."), TEXT("Icons.WarningWithColor"), &MakeValidation}};
 }
 }
 
@@ -67,9 +67,19 @@ void RailwayWorkspace::RegisterTabs()
 	const TSharedRef<FWorkspaceItem> Group = WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory()->AddGroup(
 		LOCTEXT("TabGroup", "Railway"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Layout"));
 	for (const FPanel& Panel : Panels())
-		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(Panel.Id, FOnSpawnTab::CreateLambda([Make = Panel.Make](const FSpawnTabArgs&)
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(Panel.Id, FOnSpawnTab::CreateLambda([Panel](const FSpawnTabArgs&)
 			{
-				return SNew(SDockTab).TabRole(ETabRole::NomadTab)[Make()];
+				const auto Tab = SNew(SDockTab).TabRole(ETabRole::NomadTab).ToolTipText(FText::Format(LOCTEXT("PanelTip", "{0}\n{1}"), Panel.Title, Panel.Tooltip))[Panel.Make()];
+				// Several tabs in a narrow column share its width evenly, whatever their labels are. The full title needs about 145 units.
+				Tab->SetLabel(TAttribute<FText>::CreateLambda([Weak = TWeakPtr<SDockTab>(Tab), Panel]
+				{
+					const auto Self = Weak.Pin();
+					const float Width = Self ? Self->GetTickSpaceGeometry().GetLocalSize().X : 0;
+					return Width > 1 && Width < 145 ? Panel.Short : Panel.Title;
+				}));
+				// The beginning of a title says more than its two ends.
+				Tab->SetTabLabelOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+				return Tab;
 			}))
 			.SetDisplayName(Panel.Title).SetTooltipText(Panel.Tooltip).SetGroup(Group)
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), Panel.Icon));
@@ -242,12 +252,12 @@ TSharedRef<FTabManager::FLayout> RailwayLayout(FName Name)
 		->Split(FTabManager::NewStack()->SetSizeCoefficient(.16f)
 			->AddTab(OutlinerTab, Open)->AddTab(LevelEditorTabIds::LevelEditorSceneOutliner, Open)->AddTab(LevelEditorTabIds::LevelEditorLayerBrowser, Closed)
 			->SetForegroundTab(OutlinerTab))
-		->Split(FTabManager::NewSplitter()->SetSizeCoefficient(.63f)->SetOrientation(Orient_Vertical)
+		->Split(FTabManager::NewSplitter()->SetSizeCoefficient(.61f)->SetOrientation(Orient_Vertical)
 			->Split(FTabManager::NewStack()->SetSizeCoefficient(.65f)->SetHideTabWell(true)->AddTab(LevelEditorTabIds::LevelEditorViewport, Open))
 			->Split(FTabManager::NewStack()->SetSizeCoefficient(.35f)
 				->AddTab(HeightProfileTab, Closed)->AddTab(ValidationTab, Closed)->AddTab("ContentBrowserTab1", Closed)
 				->AddTab(LevelEditorTabIds::Sequencer, Closed)->AddTab(LevelEditorTabIds::OutputLog, Closed)))
-		->Split(FTabManager::NewStack()->SetSizeCoefficient(.21f)
+		->Split(FTabManager::NewStack()->SetSizeCoefficient(.23f)
 			->AddTab(PropertiesTab, Open)->AddTab(PlacementTab, Open)->AddTab(SnappingTab, Open)
 			->AddTab(LevelEditorTabIds::LevelEditorSelectionDetails, Open)->AddTab(LevelEditorTabIds::WorldSettings, Closed)
 			->SetForegroundTab(PropertiesTab)));
@@ -267,15 +277,33 @@ TSharedPtr<FTabManager::FLayout> WithMainArea(const TSharedRef<FTabManager::FLay
 	return Marked && Marked->GetPrimaryArea().IsValid() ? Marked : nullptr;
 }
 
+bool bArranging = false;
+
+bool CanArrange(FText& Error)
+{
+	if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress()) Error = LOCTEXT("ResetPlaying", "The windows cannot be arranged while the game is running. Stop Play In Editor first.");
+	else if (FRailwayTrackDraft::Get().IsActive()) Error = LOCTEXT("ResetDraft", "A change of the track is not applied yet. Press Apply or Cancel first.");
+	else return true;
+	return false;
+}
+
+void NotArranged(const FText& Why)
+{
+	UE_LOG(LogRailwayEditor, Warning, TEXT("The windows were not arranged: %s"), *Why.ToString());
+	RailwayTrackSelection::Tell(Why);
+}
+
 void BuildWindows(const RailwayWorkspace::FMakeLayout& Make)
 {
+	// A few frames have passed since the user asked for it.
+	FText Error;
+	if (!CanArrange(Error)) return NotArranged(Error);
 	const auto Tabs = LevelTabs();
-	if (!Tabs || GEditor->PlayWorld) return;
+	if (!Tabs) return;
 	const auto Layout = WithMainArea(Make(Tabs->PersistLayout()->GetLayoutName()));
 	if (!Layout)
 	{
-		UE_LOG(LogRailwayEditor, Warning, TEXT("The windows were not arranged, because the engine did not accept the arrangement."));
-		return;
+		return NotArranged(LOCTEXT("ResetRefused", "The engine did not accept the arrangement of the windows. Nothing was changed; restart the editor and try again."));
 	}
 	// A panel in a window of its own is remembered elsewhere and would come back twice.
 	for (const FPanel& Panel : Panels()) RailwayWorkspace::ClosePanel(Panel.Id);
@@ -307,6 +335,8 @@ void RailwayWorkspace::ApplyLayout(FMakeLayout Make)
 {
 	// The parts of a mode belong to the window that is closed. The engine ends a mode one or more frames after it was asked to, and a
 	// mode that is started again before that would still use the old window. So: end it, wait, build the windows, start it again.
+	if (bArranging) return;
+	bArranging = true;
 	auto& Modes = GLevelEditorModeTools();
 	const TWeakObjectPtr<URailwayEditorMode> Mode = Cast<URailwayEditorMode>(Modes.GetActiveScriptableMode(URailwayEditorMode::ModeId));
 	Modes.ActivateDefaultMode();
@@ -317,7 +347,8 @@ void RailwayWorkspace::ApplyLayout(FMakeLayout Make)
 		const bool bEnded = !Mode.IsValid() || !Mode->HasToolkit();
 		if (++Frames < 3 || (!bEnded && Frames < 120)) return true;
 		if (bEnded) BuildWindows(Make);
-		else UE_LOG(LogRailwayEditor, Warning, TEXT("The windows were not arranged, because Railway Mode did not end."));
+		else NotArranged(LOCTEXT("ResetMode", "The windows were not arranged, because Railway Mode did not end. Choose another mode and try again."));
+		bArranging = false;
 		if (bMode) FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
 		{
 			if (!IsEngineExitRequested() && GEditor) GLevelEditorModeTools().ActivateMode(URailwayEditorMode::ModeId);
@@ -329,20 +360,16 @@ void RailwayWorkspace::ApplyLayout(FMakeLayout Make)
 
 bool RailwayWorkspace::ResetLayout(FText& Error)
 {
-	if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress()) Error = LOCTEXT("ResetPlaying", "The windows cannot be arranged while the game is running. Stop Play In Editor first.");
-	else if (FRailwayTrackDraft::Get().IsActive()) Error = LOCTEXT("ResetDraft", "A change of the track is not applied yet. Press Apply or Cancel first.");
-	else
-	{
-		ApplyLayout(&RailwayLayout);
-		return true;
-	}
-	return false;
+	if (!CanArrange(Error)) return false;
+	ApplyLayout(&RailwayLayout);
+	return true;
 }
 
 void RailwayWorkspace::AskToResetLayout()
 {
-	if (Ask(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("ResetAsk", "Arrange the windows of the level editor for work on routes?\n\nLeft: Route Outliner and Outliner. Right: Route Properties, Track Placement, Track Snapping and Details. Height Profile, Route Validation and Content Browser are closed and open below the viewport.\n\nYour present arrangement is replaced. To keep it, press No and save it first with Window > Save Layout. Routes, tracks and levels are not changed.")) != EAppReturnType::Yes) return;
 	FText Error;
+	if (!CanArrange(Error)) { Ask(EAppMsgType::Ok, EAppReturnType::Ok, Error); return; }
+	if (Ask(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("ResetAsk2", "Arrange the windows of the level editor for work on routes?\n\nLeft: Route Outliner and Outliner. Right: Route Properties, Track Placement, Track Snapping and Details. Height Profile, Route Validation and Content Browser are closed and open below the viewport.\n\nYour present arrangement is replaced. To keep it, press No and save it first with Window > Save Layout. Routes, tracks and levels are not changed.\n\nAll other windows are closed, also the ones for a new route, geodata and Landscape with what is typed there. Editors of saved assets open again; save new assets first.")) != EAppReturnType::Yes) return;
 	if (!ResetLayout(Error)) Ask(EAppMsgType::Ok, EAppReturnType::Ok, Error);
 }
 

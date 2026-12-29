@@ -212,7 +212,7 @@ bool FRailwayTrackDraft::Change(const TArray<TPair<FName, FChange>>& Changes, FT
 		if (!Result.IsValid())
 		{
 			Error = RailwayTrackText::Errors(Result.Issues);
-			if (Changes.Num() > 1) Error = FText::Format(LOCTEXT("DraftNone", "{0} None of the selected parts was changed."), Error);
+			if (const auto* Which = URailwayTrackEditing::Get()->Find(One.Key); Changes.Num() > 1) Error = FText::Format(LOCTEXT("DraftNone2", "'{0}': {1} None of the selected parts was changed."), Which && Which->Stored() ? Which->Stored()->DisplayName : FText(), Error);
 			return Refuse();
 		}
 		for (const auto& Issue : Result.Issues)

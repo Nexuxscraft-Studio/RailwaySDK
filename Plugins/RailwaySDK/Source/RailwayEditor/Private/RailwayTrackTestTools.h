@@ -120,7 +120,7 @@ struct FOpenGroups
 	TArray<TPair<FString, TOptional<bool>>> Before;
 	FOpenGroups()
 	{
-		for (const TCHAR* Group : {TEXT("Construction"), TEXT("Height"), TEXT("Cant"), TEXT("Connections"), TEXT("Advanced")})
+		for (const TCHAR* Group : {TEXT("Selection"), TEXT("Construction"), TEXT("Geometry"), TEXT("Height"), TEXT("Cant"), TEXT("Connections"), TEXT("Advanced")})
 		{
 			const FString Key = FString(TEXT("RailwayTrackProperties.")) + Group;
 			bool bOpen = false;
@@ -128,6 +128,8 @@ struct FOpenGroups
 			GConfig->SetBool(TEXT("DetailCategories"), *Key, true, GEditorPerProjectIni);
 		}
 	}
+	/** Rows outside of the visible part of a list do not exist, so a low window needs the others closed. For panels that are opened after this. */
+	void Only(const TCHAR* Group) const { for (const auto& One : Before) GConfig->SetBool(TEXT("DetailCategories"), *One.Key, One.Key.EndsWith(FString(TEXT(".")) + Group), GEditorPerProjectIni); }
 	~FOpenGroups()
 	{
 		for (const auto& One : Before)

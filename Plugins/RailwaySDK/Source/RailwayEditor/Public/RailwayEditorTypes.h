@@ -20,6 +20,7 @@ struct FRailwayEditorIssue
 	FText Fix;
 	FSoftObjectPath Asset;
 	TOptional<FVector> World; // cm
+	FName Track; // SegmentId, if the issue belongs to one track
 };
 
 /** Stable reference to something in a route. Id is an asset path or a data ID, never an array index. */
