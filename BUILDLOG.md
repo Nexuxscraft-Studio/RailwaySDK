@@ -868,8 +868,8 @@ Branch `feature/build006-10-editor-usability` from `master` at `de112ca`. Date: 
 - Elevation tiles are read on another thread: longest wait of the editor 0.3 ms instead of up to 0.75 s.
 - Tracks never change terrain; checked down to the files. No change of track mathematics, IDs, saved data or rendering. No new dependency.
 
-Checks, product code `ece80c2`: Development Editor and Win64 Shipping built; 213/213 with NullRHI; D3D12 one after another with official DGM1, all passed except `Railway.Editor.Change.Tour`; cook, package and Shipping run without errors.
-**`Change.Tour` is flaky.** Its automation was reworked afterwards and passed in one run; this does not prove that it is stable. It does not block the merge (decision of the owner).
+Checks, product code `ece80c2`: Development Editor and Win64 Shipping built; 213/213 with NullRHI; D3D12 one after another with official DGM1, all passed, `Railway.Editor.Change.Tour` only after a rework of the test; cook, package and Shipping run without errors.
+`Change.Tour` was flaky. Its automation was reworked afterwards and passed 8 of 8 runs, alone, in the group and with official DGM1.
 **One graphics driver reset during these tests; the computer crashed about four minutes later. Cause not known.** The tests were not stopped at once, against AGENTS.md. New rules there, and `Scripts/Invoke-GpuTest.ps1` as a lock for the whole computer: one GPU test at a time, stop after a reset.
 Three independent reviews: no critical finding, high findings fixed; the last fixes were not reviewed again.
 NOT RUN: the owner's check by hand, frame rate and GPU memory, `Selection.Restart`, other display scalings, source control.

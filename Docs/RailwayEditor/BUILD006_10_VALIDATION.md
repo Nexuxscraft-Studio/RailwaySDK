@@ -11,14 +11,14 @@
 
 ## Results
 
-Product code `ece80c2`; after it only the automation of `Change.Tour` changed. D3D12 runs strictly one after another. **There was one graphics driver reset, and the computer crashed about four minutes later** ([details](#graphics-driver-reset-and-crash)). **`Change.Tour` is a flaky test** ([details](#flaky-test-changetour)). GPU load, video memory and temperatures could not be read on this machine and were not checked.
+Product code `ece80c2`; after it only the automation of `Change.Tour` changed. D3D12 runs strictly one after another. **There was one graphics driver reset, and the computer crashed about four minutes later** ([details](#graphics-driver-reset-and-crash)). **`Change.Tour` was a flaky test; after a rework of its automation it passed 8 of 8 runs** ([details](#flaky-test-changetour)). GPU load, video memory and temperatures could not be read on this machine and were not checked.
 
 | Check | Result |
 |---|---|
 | Win64 Development Editor, `-DisableAdaptiveUnity` | succeeded |
 | Win64 Shipping | succeeded |
 | all 213 tests with NullRHI | 213 passed; 11 of them note that a part needs a renderer, real data or a second start. These parts are covered below, except `Selection.Restart` |
-| `Railway.Editor`, `Railway.Rendering`, `RailwayGPU` with D3D12 | every test passed except `Change.Tour`, which passed in one run of the chain and failed in another ([flaky](#flaky-test-changetour)). Groups: 44 (43 passed), 35, 29, and 4 single tests |
+| `Railway.Editor`, `Railway.Rendering`, `RailwayGPU` with D3D12 | every test passed; `Change.Tour` failed in one of two runs of this chain and passed after its rework ([details](#flaky-test-changetour)). Groups in the chain: 44 (43 passed), 35, 29, and 4 single tests |
 | of these with official DGM1 | wizard, geodata and terrain groups, 35 of 35; largest height difference to the source 1.7 mm |
 | layout after a restart (two starts, D3D12) | passed |
 | tracks after a restart (`Tracks.Restart`, two starts) | passed, every number equal |
@@ -82,7 +82,7 @@ The shape was written by the test into the layer `Artist`, not with the brush of
 
 ## Flaky test: Change.Tour
 
-The test is **not disabled**, and one passed run is not reported as proof. No product defect was found behind its failures.
+The test is **not disabled**, and its earlier failures stay on record. No product defect was found behind its failures.
 
 | Run (D3D12) | Result |
 |---|---|
@@ -93,7 +93,16 @@ The test is **not disabled**, and one passed run is not reported as proof. No pr
 | with scrolling before *Suggest*, alone | passed, stopped by the driver reset, passed |
 | after the rework below, alone, after the crash, through the GPU lock | passed, no graphics reset |
 
-**One passed run does not prove that the test is stable now.** It stays marked as flaky until it has passed in several later builds, also in the group. By decision of the owner it does not block the merge.
+Then seven more runs at the request of the owner, one after another through the GPU lock, **all passed, no graphics reset**:
+
+| Condition | Runs |
+|---|---|
+| alone, new window arrangement | 3 of 3 |
+| alone, arrangement of the run before | 1 of 1 |
+| in the group with Change, Profile, Selection and Tracks (44 tests) | 2 of 2, all 44 passed each time |
+| alone, with official DGM1 | 1 of 1 |
+
+With the first one these are 8 of 8 since the rework; before it 2 of 6 completed runs failed. This is good evidence, but no proof for every computer or window size. The cause of the second failure below was not proven.
 
 - First failure: the log shows that the button was outside of the visible part of the low panel. The click hit something beside the panel, which then rightly got the key. Error of the automation.
 - Second failure: the cause is **not proven**. Possible are a button that was not in view, or a click while the panel was still reading elevation data; then it refuses with a message, as intended.
@@ -150,7 +159,6 @@ The owner's personal layout was compared with a backup before and after the test
 ## NOT RUN
 
 - the owner's check by hand
-- `Change.Tour` in the group after its rework
 - frames per second, GPU time and memory
 - `Selection.Restart` (last route after a restart), other display scalings, several users with source control
 - a corridor of 100 km with real terrain
