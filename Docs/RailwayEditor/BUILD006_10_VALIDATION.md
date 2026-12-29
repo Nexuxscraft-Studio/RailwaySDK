@@ -1,6 +1,6 @@
 # Build 006.10 — validation
 
-2026-12-29, UE 5.9.0, Win64, D3D12 on an AMD RX 9070 XT. The results come from automated runs, also with real mouse and key events in the editor. **The owner's check by hand is open** ([18 steps, German](EDITOR_USER_GUIDE.md#handprüfung-für-die-abnahme)).
+2026-12-29, UE 5.9.0, Win64, D3D12 on an AMD RX 9070 XT. The results come from automated runs, also with real mouse and key events in the editor. **The owner's check by hand passed on 2026-12-29** ([details](#check-by-hand)).
 
 ## Scope
 
@@ -25,6 +25,20 @@ Product code `ece80c2`; after it only the automation of `Change.Tour` changed. D
 | cook, package, run in Shipping | passed: 596 packages cooked, 0 errors, 0 warnings. The packaged game shows a test route saved by `Change.Tour`: both tracks ready, no editor module loaded |
 
 The groups `Core`, `Definitions`, `Track` and `Geo` need no renderer and were not repeated with D3D12.
+
+## Check by hand
+
+Done by the owner in the real editor, reported as passed on 2026-12-29. Confirmed:
+
+- The new user interface and the arrangement of the windows work.
+- Laying and selecting track with the mouse works.
+- Changing heights with height points works.
+- Vertical curves and extreme gradients are shown.
+- Rails, sleepers, fasteners and ballast follow the changed geometry.
+- The terrain does not change when heights are edited.
+- *Route Validation*: 0 errors, 0 warnings, 2 expected notes about terrain coverage.
+
+The report does not name the single steps of the [list](EDITOR_USER_GUIDE.md#handprüfung-für-die-abnahme), so steps beyond these points are not recorded as checked.
 
 ## Room for the 3D viewport (W5)
 
@@ -56,7 +70,7 @@ Tiles are calculated on another thread from copies of the data. The panel says t
 
 Note: Unreal itself writes the Landscape proxies again the first time a new level is saved. This also happens without any track (checked with a control run), so the comparison starts after that.
 
-The shape was written by the test into the layer `Artist`, not with the brush of Landscape Mode; the brush is part of the check by hand.
+The shape was written by the test into the layer `Artist`, not with the brush of Landscape Mode. A check with the brush is not recorded.
 
 ## Views and sizes
 
@@ -115,7 +129,7 @@ The whole test was reviewed once, and these weaknesses were fixed together, only
 - the cant band is scrolled into view again after the panel changed
 - the keyboard focus after a click is checked and logged
 
-To be checked by hand: steps 9 to 11, 17 and 18 of the [list](EDITOR_USER_GUIDE.md#handprüfung-für-die-abnahme).
+Steps for a check by hand of the same places: 9 to 11, 17 and 18 of the [list](EDITOR_USER_GUIDE.md#handprüfung-für-die-abnahme).
 
 ## Graphics driver reset and crash
 
@@ -158,7 +172,6 @@ The owner's personal layout was compared with a backup before and after the test
 
 ## NOT RUN
 
-- the owner's check by hand
 - frames per second, GPU time and memory
 - `Selection.Restart` (last route after a restart), other display scalings, several users with source control
 - a corridor of 100 km with real terrain

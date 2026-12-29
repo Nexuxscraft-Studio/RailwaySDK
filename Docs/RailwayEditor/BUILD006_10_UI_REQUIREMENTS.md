@@ -1,6 +1,6 @@
 # Build 006.10 — requirements for the user interface
 
-Set as binding by the project owner on 2026-12-28, after the first use of Build 006.8 by hand. **Implemented in Build 006.10; the owner's check by hand is open.** [State of each requirement](#state), [validation](BUILD006_10_VALIDATION.md), [user guide (German)](EDITOR_USER_GUIDE.md).
+Set as binding by the project owner on 2026-12-28, after the first use of Build 006.8 by hand. **Implemented in Build 006.10; accepted by the owner after a check by hand on 2026-12-29.** [State of each requirement](#state), [validation](BUILD006_10_VALIDATION.md), [user guide (German)](EDITOR_USER_GUIDE.md).
 
 **Goal:** a clear route editor that needs no code, without taking away any existing function.
 
