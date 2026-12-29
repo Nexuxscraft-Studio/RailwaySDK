@@ -29,6 +29,9 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayRouteOutline.h"
 #include "RailwayWorkspace.h"
+#include "RailwayTrackTools.h"
+#include "ToolMenu.h"
+#include <algorithm>
 #include "RailwayEditorTestTools.h"
 #include "ScopedTransaction.h"
 #include "Selection.h"
@@ -409,13 +412,19 @@ bool FRailwayScreenshot::Update()
 	return true;
 }
 
+namespace
+{
+TArray<FName> EveryPanel() { TArray<FName> Ids; for (const auto& P : RailwayWorkspace::AllPanels()) Ids.Add(P.Id); return Ids; }
+}
+
 DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FRailwayCloseWorkspace, FAutomationTestBase*, Test, TArray<FName>, OpenBefore);
 bool FRailwayCloseWorkspace::Update()
 {
 	const auto Tabs = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager();
-	for (const FName Id : {RailwayWorkspace::OutlinerTab, RailwayWorkspace::PropertiesTab, RailwayWorkspace::HeightProfileTab, RailwayWorkspace::ValidationTab})
+	for (const FName Id : EveryPanel())
 	{
 		const auto Tab = Tabs->FindExistingLiveTab(Id);
+		if (!Tab && OpenBefore.Contains(Id)) RailwayWorkspace::ShowPanel(Id);
 		if (Tab && !OpenBefore.Contains(Id)) Tab->RequestCloseTab();
 	}
 	GLevelEditorModeTools().ActivateMode(FBuiltinEditorModes::EM_Default);
@@ -429,12 +438,58 @@ bool FRailwayEditorWorkspaceTest::RunTest(const FString&)
 	if (!TestTrue(TEXT("Level editor"), Tabs.IsValid())) return false;
 	const auto Test = MakeShared<FTestRoute>();
 	Test->Place();
-	const TArray<FName> Ids = {RailwayWorkspace::OutlinerTab, RailwayWorkspace::PropertiesTab, RailwayWorkspace::HeightProfileTab, RailwayWorkspace::ValidationTab};
+	const TArray<FName> Ids = EveryPanel();
 	TArray<FName> OpenBefore;
 	for (const FName Id : Ids)
 		if (Tabs->FindExistingLiveTab(Id)) OpenBefore.Add(Id);
 
+	const auto IsOpen = [&](std::initializer_list<FName> Wanted)
+	{
+		for (const FName Id : Ids) if (RailwayWorkspace::FindPanel(Id).IsValid() != (std::find(Wanted.begin(), Wanted.end(), Id) != Wanted.end())) return false;
+		return true;
+	};
+	using namespace RailwayWorkspace;
+	for (const FName Id : Ids) ClosePanel(Id);
+	TestTrue(TEXT("Every panel can be closed"), IsOpen({}));
 	RailwayWorkspace::Open(); // without a route
+	TestTrue(TEXT("The first time the usual panels open, not Height Profile and Route Validation"), IsOpen({OutlinerTab, PropertiesTab, PlacementTab, SnappingTab}));
+	ClosePanel(SnappingTab);
+	TestTrue(TEXT("Closing one leaves the others"), IsOpen({OutlinerTab, PropertiesTab, PlacementTab}));
+	RailwayWorkspace::Open();
+	BringForward(SnappingTab);
+	BringForward(HeightProfileTab);
+	TestTrue(TEXT("What the user closed stays closed"), IsOpen({OutlinerTab, PropertiesTab, PlacementTab}));
+	{
+		auto* Menu = NewObject<UToolMenu>();
+		FRailwayEditorModeToolkit::FillPanelMenu(Menu);
+		const auto* Each = Menu->FindSection("RailwayPanels");
+		if (TestTrue(TEXT("One entry for each panel"), Each && Each->Blocks.Num() == Ids.Num() && Ids.Num() == 6))
+			for (int32 I = 0; I < Ids.Num(); ++I)
+			{
+				const FUIAction Action = FRailwayEditorModeToolkit::PanelAction(Ids[I]);
+				const bool bOpen = FindPanel(Ids[I]).IsValid();
+				TestEqual(TEXT("Entry: ") + Ids[I].ToString(), Each->Blocks[I].Name, Ids[I]);
+				TestEqual(TEXT("Check mark: ") + Ids[I].ToString(), Action.GetCheckState() == ECheckBoxState::Checked, bOpen);
+				Action.Execute();
+				TestEqual(TEXT("Click changes it: ") + Ids[I].ToString(), FindPanel(Ids[I]).IsValid(), !bOpen);
+				TestEqual(TEXT("New check mark: ") + Ids[I].ToString(), Action.GetCheckState() == ECheckBoxState::Checked, !bOpen);
+				Action.Execute();
+				TestEqual(TEXT("And back: ") + Ids[I].ToString(), FindPanel(Ids[I]).IsValid(), bOpen);
+			}
+		const auto* All = Menu->FindSection("RailwayAllPanels");
+		TestTrue(TEXT("Show All and Reset Railway Layout"), All && All->Blocks.Num() == 2);
+	}
+	{
+		// Nothing gets lost: every tool is in a menu or on the toolbar, and buttons that hide say so.
+		const auto& Tools = static_cast<const FRailwayEditorExtensions&>(IRailwayEditorExtensions::Get());
+		for (const TCHAR* Id : {TEXT("Railway.NewRoute"), TEXT("Railway.OpenRoute"), TEXT("Railway.ImportGeodata"), TEXT("Railway.GenerateLandscape"), TEXT("Railway.AddEnvironment"), TEXT("Railway.CloseRoute"), TEXT("Railway.ShowTracks")})
+			TestTrue(FString(TEXT("In the menu Route: ")) + Id, Tools.FindTool(Id) && Tools.FindTool(Id)->bInMenu);
+		for (const FName Id : {RailwayTools::Lay, RailwayTools::Select, RailwayTools::Edit, FName(TEXT("Railway.Check"))})
+			TestTrue(TEXT("Always on the toolbar: ") + Id.ToString(), Tools.FindTool(Id) && !Tools.FindTool(Id)->bInMenu && !Tools.FindTool(Id)->bHideWhenOff);
+		for (const TCHAR* Id : {TEXT("Railway.FinishTrack"), TEXT("Railway.CancelPlacement")})
+			TestTrue(FString(TEXT("On the toolbar while track is laid: ")) + Id, Tools.FindTool(Id) && !Tools.FindTool(Id)->bInMenu && Tools.FindTool(Id)->bHideWhenOff);
+		for (const auto& Tool : Tools.AllTools()) TestFalse(TEXT("Tooltip: ") + Tool.Id.ToString(), Tool.Tooltip.IsEmpty() || Tool.Name.IsEmpty());
+	}
 	auto* Editor = URailwayEditorSubsystem::Get();
 	TestTrue(TEXT("Status without route"), FRailwayEditorModeToolkit::StatusText().ToString().Contains(TEXT("no route")));
 	FText Error;
@@ -442,6 +497,8 @@ bool FRailwayEditorWorkspaceTest::RunTest(const FString&)
 	Editor->Select({{RailwaySelection::Geo, Test->Geo->GetPathName()}});
 	TestTrue(TEXT("Mode is active"), GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId));
 	TestTrue(TEXT("Status names the route"), FRailwayEditorModeToolkit::StatusText().ToString().Contains(TEXT("Synthetic test route")));
+	TestTrue(TEXT("Opening and selecting a route opens no panel"), IsOpen({OutlinerTab, PropertiesTab, PlacementTab}));
+	RailwayWorkspace::ShowPanels();
 	for (const FName Id : Ids)
 	{
 		TestTrue(TEXT("Panel is open: ") + Id.ToString(), Tabs->FindExistingLiveTab(Id).IsValid());

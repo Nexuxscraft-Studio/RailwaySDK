@@ -42,6 +42,7 @@ struct FSettings
 		S.GaugeMillimeters = 1000;
 		S.ParallelCount = 1;
 		S.ParallelSpacingMeters = 4;
+		S.bProfileShowSuggest = S.bProfileShowView = true;
 		S.bSnapEndpoint = S.bSnapDirection = S.bSnapGradient = S.bAutoTransitions = S.bGaugeFromRoute = true;
 		S.SnapDistanceMeters = 3;
 		S.GridMeters = S.RadiusStep = 5;
@@ -113,6 +114,27 @@ struct FHand
 };
 
 /** Route in memory, 1000 mm, origin at 200 m. */
+/** Groups of Route Properties that are closed at first are open, as after a click of the user. The editor remembers that, so it comes back. */
+struct FOpenGroups
+{
+	TArray<TPair<FString, TOptional<bool>>> Before;
+	FOpenGroups()
+	{
+		for (const TCHAR* Group : {TEXT("Construction"), TEXT("Height"), TEXT("Cant"), TEXT("Connections"), TEXT("Advanced")})
+		{
+			const FString Key = FString(TEXT("RailwayTrackProperties.")) + Group;
+			bool bOpen = false;
+			Before.Add({Key, GConfig->GetBool(TEXT("DetailCategories"), *Key, bOpen, GEditorPerProjectIni) ? TOptional<bool>(bOpen) : TOptional<bool>()});
+			GConfig->SetBool(TEXT("DetailCategories"), *Key, true, GEditorPerProjectIni);
+		}
+	}
+	~FOpenGroups()
+	{
+		for (const auto& One : Before)
+			if (One.Value) GConfig->SetBool(TEXT("DetailCategories"), *One.Key, *One.Value, GEditorPerProjectIni);
+			else GConfig->RemoveKey(TEXT("DetailCategories"), *One.Key, GEditorPerProjectIni);
+	}
+};
 struct FBench
 {
 	RailwayEditorTest::FTestRoute Test;

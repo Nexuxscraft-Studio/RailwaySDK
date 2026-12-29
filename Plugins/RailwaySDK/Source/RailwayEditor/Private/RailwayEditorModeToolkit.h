@@ -18,6 +18,8 @@ public:
 	static FText StatusText();
 	/** One check mark for each panel, Show All and Reset Railway Layout. */
 	static void FillPanelMenu(UToolMenu* Menu);
+	/** Checked while the panel is open; a click opens or closes this one only. */
+	static FUIAction PanelAction(FName Id);
 
 private:
 	void RefreshToolbar();

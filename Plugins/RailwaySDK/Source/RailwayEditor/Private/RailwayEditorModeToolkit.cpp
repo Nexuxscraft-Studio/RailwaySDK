@@ -78,14 +78,19 @@ TAttribute<FText> TipOf(const FRailwayToolDescriptor& Tool)
 }
 }
 
+FUIAction FRailwayEditorModeToolkit::PanelAction(FName Id)
+{
+	return FUIAction(FExecuteAction::CreateLambda([Id] { if (RailwayWorkspace::FindPanel(Id)) RailwayWorkspace::ClosePanel(Id); else RailwayWorkspace::ShowPanel(Id); }),
+		FCanExecuteAction(), FIsActionChecked::CreateLambda([Id] { return RailwayWorkspace::FindPanel(Id).IsValid(); }));
+}
+
 void FRailwayEditorModeToolkit::FillPanelMenu(UToolMenu* Menu)
 {
 	FToolMenuSection& Each = Menu->AddSection("RailwayPanels", LOCTEXT("PanelsEach", "Show or Hide"));
 	for (const auto& Panel : RailwayWorkspace::AllPanels())
 	{
 		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(Panel.Id, Panel.Name, Panel.Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), Panel.Icon),
-			FUIAction(FExecuteAction::CreateLambda([Id = Panel.Id] { if (RailwayWorkspace::FindPanel(Id)) RailwayWorkspace::ClosePanel(Id); else RailwayWorkspace::ShowPanel(Id); }),
-				FCanExecuteAction(), FIsActionChecked::CreateLambda([Id = Panel.Id] { return RailwayWorkspace::FindPanel(Id).IsValid(); })),
+			PanelAction(Panel.Id),
 			EUserInterfaceActionType::ToggleButton);
 		Entry.bShouldCloseWindowAfterMenuSelection = false; // several of them are often changed together
 		Each.AddEntry(Entry);

@@ -508,6 +508,7 @@ bool FRailwayTracksConstructionPanelTest::RunTest(const FString&)
 	FText Error;
 	Editing().SetVisualRange(A, 25, 75, Steel(), Error);
 	Select({WholeOf(A)});
+	const RailwayTrackTest::FOpenGroups Groups;
 	const auto Panel = RailwayWorkspace::MakeProperties();
 	const auto Window = SNew(SWindow).ClientSize(FVector2D(420, 1600)).CreateTitleBar(false)[Panel];
 	FSlateApplication::Get().AddWindow(Window, false);
@@ -649,13 +650,21 @@ bool FRailwayTracksConstructionPanelTest::RunTest(const FString&)
 			const auto W = RailwayWizardTest::Find(Low, Tag);
 			return TestTrue(FString(TEXT("In the low panel: ")) + Tag, W.IsValid()) ? W->GetTickSpaceGeometry() : FGeometry();
 		};
-		const double Apply = Place(TEXT("Change.Apply")).GetAbsolutePosition().Y, Cancel = Place(TEXT("Change.Cancel")).GetAbsolutePosition().Y, From = Place(TEXT("Range.From")).GetAbsolutePosition().Y;
+		// Apply, Cancel and what is selected are in the window all the time, whatever is scrolled below them.
+		const auto Pinned = [&](const TCHAR* When)
+		{
+			for (const TCHAR* Tag : {TEXT("Properties.Title"), TEXT("Properties.Scope"), TEXT("Change.Apply"), TEXT("Change.Cancel")})
+			{
+				const FGeometry G = Place(Tag);
+				const double Top = G.GetAbsolutePosition().Y - Low->GetTickSpaceGeometry().GetAbsolutePosition().Y;
+				TestTrue(FString::Printf(TEXT("%s, %s: from %.0f to %.0f of 300"), When, Tag, Top, Top + G.GetLocalSize().Y), G.GetLocalSize().Y > 4 && Top >= 0 && Top + G.GetLocalSize().Y <= 300);
+			}
+		};
+		Pinned(TEXT("At the top"));
 		StaticCastSharedPtr<SScrollBox>(RailwayWizardTest::Find(Low, TEXT("Properties.Scroll")))->ScrollToEnd(); // parts outside of the window have no place
 		PaintLow();
-		const double Values = Place(TEXT("Properties.Values")).GetLocalSize().Y;
-		AddInfo(FString::Printf(TEXT("Low panel: values %.0f high, Apply at %.0f, range at %.0f"), Values, Apply, From));
-		TestTrue(TEXT("The values keep their height"), Values >= 299);
-		TestTrue(TEXT("Apply and Cancel are above the range"), Apply > 0 && Cancel > 0 && Apply < From && Cancel < From);
+		Pinned(TEXT("Scrolled to the end"));
+		TestTrue(TEXT("The values keep their height"), Place(TEXT("Properties.Values")).GetLocalSize().Y >= 299);
 		Low->DestroyWindowImmediately();
 		FRailwayTrackDraft::Get().Cancel();
 	}

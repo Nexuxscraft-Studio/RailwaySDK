@@ -34,6 +34,8 @@ public:
 	bool IsRunning(FName ToolId) const;
 	/** Ends the running tool. Not from inside of its own input. */
 	void StopTool() { CancelTool(); }
+	/** False after the engine has really ended the mode, which is later than IsModeActive says. */
+	bool HasToolkit() const { return Toolkit.IsValid(); }
 
 private:
 	void SyncTools();

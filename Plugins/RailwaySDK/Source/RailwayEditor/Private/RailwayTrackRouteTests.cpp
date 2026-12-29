@@ -16,6 +16,8 @@
 #include "GameFramework/PlayerController.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
 #include "RailwayTrackDraft.h"
+#include "RailwayDraftBar.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "RailwayTrackPanels.h"
 #include "RailwayTrackTools.h"
 #include "RenderUnreal/RailwayTrackActor.h"
@@ -954,6 +956,7 @@ FParts PartsOf(const UWorld* In, FName Track)
 
 struct FConstructionRun
 {
+	RailwayTrackTest::FOpenGroups Groups; // Track Construction is closed at first
 	FWindowRun Window;
 	FSettings Settings;
 	FRailwayRouteDraft Draft = Gernrode();
@@ -1574,6 +1577,36 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		AddInfo(Cached.IsEmpty() ? FString(TEXT("NOT RUN: no cache file of a tile found")) : FString::Printf(TEXT("%d elevation tiles: largest time from the cache %.1f ms, without it %.1f ms"), Cached.Num(), Cached.Last(), Fresh.Last()));
 	});
 	Step([this, Draft, Before] { TestTrue(TEXT("Dropped again"), Draft().Cancel() && Dump() == *Before); });
+
+	// Apply and Cancel do not need an open panel: they are in the viewport as long as something is not applied.
+	const FUser Whole{*this, []() -> TSharedPtr<SWidget> { return FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame").GetParentWindow(); }};
+	const auto Longer = [this, Draft, Id]
+	{
+		FText Error;
+		TestTrue(TEXT("Change without a panel"), Draft().Change(Id, [](const Railway::Track::FTrackAlignmentDesc& D) { Railway::Edit::FElementChange C{0}; C.Length = D.Horizontal[0].Length + 5; return Railway::Edit::ChangeElement(D, C, FRailwayTrackDraft::Rules()); }, Error));
+	};
+	const auto Closed = [this] { TestTrue(TEXT("Closed panels stay closed"), !RailwayWorkspace::FindPanel(RailwayWorkspace::PropertiesTab) && !RailwayWorkspace::FindPanel(RailwayWorkspace::HeightProfileTab)); };
+	Step([this, Before]
+	{
+		*Before = Dump();
+		TestFalse(TEXT("No bar without a change"), RailwayDraftBar::IsShown());
+		RailwayWorkspace::ClosePanel(RailwayWorkspace::PropertiesTab);
+		RailwayWorkspace::ClosePanel(RailwayWorkspace::HeightProfileTab);
+	}, .5f);
+	Step(Longer, .5f);
+	Step([this, Closed, Whole] { TestTrue(TEXT("Bar in the viewport"), RailwayDraftBar::IsShown() && Whole.Get(TEXT("DraftBar.Apply"))->IsEnabled()); Closed(); });
+	Step([User = FUser{*this, Whole.Root}] { User.Shot(TEXT("31_BarInViewport"), true); }, .1f);
+	Step([Whole] { Whole.Click(TEXT("DraftBar.Cancel")); }, .5f);
+	Step([this, Draft, Before, Closed] { TestTrue(TEXT("Cancel in the bar"), !Draft().IsActive() && !RailwayDraftBar::IsShown() && Dump() == *Before); Closed(); });
+	Step(Longer, .5f);
+	Step([Whole] { Whole.Click(TEXT("DraftBar.Apply")); }, .6f);
+	Step([this, Draft, Before, Closed]
+	{
+		TestTrue(TEXT("Apply in the bar"), !Draft().IsActive() && !RailwayDraftBar::IsShown() && Dump() != *Before);
+		TestTrue(TEXT("One undo step"), Undo() && Dump() == *Before);
+		Closed();
+		for (const FName Tab : {RailwayWorkspace::HeightProfileTab, RailwayWorkspace::PropertiesTab}) RailwayWorkspace::ShowPanel(Tab);
+	}, .8f);
 
 	// Split with S under the mouse, join and reverse with the commands.
 	Step([Before] { *Before = Dump(); });

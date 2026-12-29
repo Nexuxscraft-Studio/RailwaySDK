@@ -6,6 +6,10 @@
 #include "RailwayTerrainTestTools.h"
 #include "RailwayTrackHandles.h"
 #include "RailwayTrackPanels.h"
+#include "GeoTerrainCorridor.h"
+#include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+#include "RailwayTrackText.h"
 #include "Input/HittestGrid.h"
 #include "Rendering/DrawElements.h"
 #include "SRailwayHeightProfile.h"
@@ -119,6 +123,12 @@ bool Store(FAutomationTestBase& T, FName Id, const FTrackAlignmentDesc& D)
 	Asset->MarkChanged();
 	const auto* View = Editing().Find(Id);
 	return T.TestTrue(TEXT("Long track is valid: ") + (View ? View->Error : FString()), View && View->Track);
+}
+/** Tiles are read by another thread. */
+void ReadAll(FRailwayHeightProfile& P)
+{
+	const double End = FPlatformTime::Seconds() + 30;
+	do { P.Tick(); FPlatformProcess::Sleep(.002f); } while (P.Terrain().IsBusy() && FPlatformTime::Seconds() < End);
 }
 double Milliseconds(TFunctionRef<void()> Do) { const double T = FPlatformTime::Seconds(); Do(); return (FPlatformTime::Seconds() - T) * 1000; }
 }
@@ -448,6 +458,109 @@ bool FRailwayProfileEditTest::RunTest(const FString&)
 	return true;
 }
 
+/** Whole Track and zoom for all kinds of tracks and panels. Only the picture changes. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayProfileViewTest, "Railway.Editor.Profile.View", RailwayTrackTest::TestFlags)
+bool FRailwayProfileViewTest::RunTest(const FString&)
+{
+	FBench Bench(*this);
+	FHand Hand{*this};
+	Preview().Cancel();
+	const FName Id = LayTrack(*this, Hand, Bench.S);
+	const auto Straight = [](double L, double Grade)
+	{
+		FTrackAlignmentDesc D;
+		D.GaugeParams.Gauge = 1;
+		D.GaugeParams.CantReferenceWidth = 1.065;
+		FHorizontalElementDesc E;
+		E.Id = {1, 78};
+		E.Length = L;
+		D.Horizontal.push_back(E);
+		D.Profile = {{0, 0}, {L, Grade * L}};
+		D.Cant = {{0, 0}, {L, 0}};
+		return D;
+	};
+	struct FCase { const TCHAR* Name; FTrackAlignmentDesc Desc; };
+	for (const auto& C : {FCase{TEXT("0.5 m"), Straight(.5, 0)}, FCase{TEXT("120 m"), Straight(120, .01)}, FCase{TEXT("Steep, 450 per mille"), Straight(800, .45)}, FCase{TEXT("Falling, 450 per mille"), Straight(20000, -.45)},
+		FCase{TEXT("100 km"), LongTrack(100000, 1000)}})
+	{
+		if (!Store(*this, Id, C.Desc)) return false;
+		URailwayEditorSubsystem::Get()->Refresh();
+		URailwayEditorSubsystem::Get()->Select({All(Id)});
+		const FString Saved = Dump();
+		for (const double Exaggeration : {1., 10., 1000.})
+			for (const FVector2D Size : {FVector2D(1900, 600), FVector2D(700, 110), FVector2D(220, 90)})
+			{
+				Bench.S.VerticalExaggeration = Exaggeration;
+				FRailwayHeightProfile P;
+				P.SetSize(Size);
+				P.Update();
+				const FString Name = FString::Printf(TEXT("%s, x%.0f, %.0f x %.0f"), C.Name, Exaggeration, Size.X, Size.Y);
+				const auto IsWhole = [&]
+				{
+					double Low = 1e9, High = -1e9;
+					for (int32 I = 0; I <= 400; ++I)
+					{
+						const double At = P.Y(P.ElevationAt(P.Length() * I / 400));
+						Low = FMath::Min(Low, At);
+						High = FMath::Max(High, At);
+					}
+					return FMath::Abs(P.X(0) - P.Left()) < .01 && FMath::Abs(P.X(P.Length()) - P.Right()) < .01 && Low >= 0 && High <= P.CantBand().Top + .01;
+				};
+				TestTrue(Name + TEXT(": whole at first"), IsWhole());
+				TestTrue(Name + TEXT(": not more stretched than asked for"), P.Exaggeration() <= Exaggeration * (1 + 1e-9));
+				for (int32 I = 0; I < 60; ++I) P.Zoom(I % 3 * Size.X / 3 + 40, .6);
+				const double Shown = P.StationAt(P.Right()) - P.StationAt(P.Left());
+				TestTrue(FString::Printf(TEXT("%s: zoomed out shows %.2f lengths"), *Name, Shown / P.Length()), Shown <= P.Length() * 2.0001 && Shown >= P.Length() * 1.99);
+				TestTrue(Name + TEXT(": the track is in sight after zooming out"), P.X(0) < P.Right() && P.X(P.Length()) > P.Left() && P.X(P.Length()) - P.X(0) > (P.Right() - P.Left()) * .49);
+				for (int32 I = 0; I < 40; ++I) P.Pan(FVector2D(900, 700));
+				TestTrue(Name + TEXT(": the track cannot be moved out of sight"), P.X(0) < P.Right() && P.X(P.Length()) > P.Left());
+				for (int32 I = 0; I < 80; ++I) P.Zoom(Size.X / 2, 1.7);
+				TestTrue(Name + TEXT(": zoomed in"), FMath::IsFinite(P.StationAt(100)) && P.StationAt(P.Right()) - P.StationAt(P.Left()) <= P.Length() * 1.001);
+				for (int32 I = 0; I < 40; ++I) P.Pan(FVector2D(-5000, -5000));
+				P.Fit();
+				TestTrue(Name + TEXT(": Whole Track brings it back"), IsWhole());
+				P.SetSize(Size * .8);
+				P.Update();
+				TestTrue(Name + TEXT(": and it follows the size of the panel"), IsWhole());
+			}
+		TestTrue(FString(C.Name) + TEXT(": looking changes nothing"), Dump() == Saved && !Preview().IsActive());
+	}
+	return true;
+}
+
+/** Every reason of the geometry has words, a place and something to do; no name of a field from the code. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTrackMessagesTest, "Railway.Editor.Change.Messages", RailwayTrackTest::TestFlags)
+bool FRailwayTrackMessagesTest::RunTest(const FString&)
+{
+	TSet<FString> Different;
+	for (int32 Code = 0; Code <= int32(ETrackIssueCode::UnsupportedType); ++Code)
+	{
+		FTrackBuildReport Report;
+		Report.Issues.push_back({ETrackIssueSeverity::Error, ETrackIssueCode(Code), {}, 12.5, 0, 0, "Profile.VerticalCurveLength"});
+		const FString Text = RailwayTrackText::WhyNotBuilt(Report).ToString();
+		Different.Add(Text);
+		TestTrue(FString::Printf(TEXT("Reason %d: %s"), Code, *Text), Text.Contains(RailwayTrackText::Number(12.5, 2).ToString() + TEXT(" m")) && !Text.Contains(TEXT("Profile.")) && !Text.Contains(TEXT("VerticalCurveLength")));
+		int32 Sentences = 0;
+		for (int32 I = 0; I + 1 <= Text.Len(); ++I) Sentences += Text[I] == '.' && (I + 1 == Text.Len() || Text[I + 1] == ' ');
+		TestTrue(FString::Printf(TEXT("Reason %d says what to do"), Code), Sentences >= 2);
+	}
+	TestTrue(TEXT("Different reasons have different words"), Different.Num() >= 17);
+	TestFalse(TEXT("An unknown reason too"), RailwayTrackText::WhyNotBuilt({}).IsEmpty());
+
+	// Through the preview, as a user gets there.
+	FBench Bench(*this);
+	FHand Hand{*this};
+	Preview().Cancel();
+	const FName Id = LayTrack(*this, Hand, Bench.S);
+	const FString Before = Dump();
+	FText Error;
+	TestFalse(TEXT("Impossible gradient"), Preview().Change(Id, [](const FTrackAlignmentDesc& D) { Railway::Edit::FChanged R; R.Track = D; R.Track.Profile.back().Elevation += 1000; return R; }, Error));
+	TestTrue(TEXT("Reason: ") + Error.ToString(), Error.ToString().Contains(TEXT("500 per mille")) && !Error.ToString().Contains(TEXT("Profile.")));
+	TestTrue(TEXT("Nothing was corrected or saved"), Dump() == Before && !Preview().IsActive());
+	Preview().Cancel();
+	return true;
+}
+
 /** Limits of the specification: 1 mm at every pixel for 10 km, 30 pictures per second for 50 km. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayProfileSpeedTest, "Railway.Editor.Profile.Performance", RailwayTrackTest::TestFlags)
 bool FRailwayProfileSpeedTest::RunTest(const FString&)
@@ -557,8 +670,73 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 	FRailwayHeightProfile P;
 	P.Update();
 	TestTrue(TEXT("There are data"), P.HasTerrainData());
-	for (int32 I = 0; I < 100 && (I == 0 || P.Terrain().IsBusy()); ++I) P.Tick();
+	ReadAll(P);
 	TestTrue(TEXT("Read to the end: ") + P.Terrain().Problem(), !P.Terrain().IsBusy() && P.Terrain().Problem().IsEmpty() && P.Terrain().Samples().Num() == 501);
+
+	// Without cache files every tile is calculated. The editor goes on meanwhile, and the heights are the same.
+	{
+		TArray<FRailwayProfileTerrain::FSample> First = P.Terrain().Samples();
+		const auto* Tiles = FRailwayGeodataImport::FindManifests(FName(Made.Draft.RouteId))[0];
+		const auto Forget = [&] { for (const auto& T : Tiles->Tiles) IFileManager::Get().Delete(*(FRailwayTerrainCorridorService::CacheFolder(Tiles->RouteDefinitionId) / T.InputHash + TEXT(".tile")), false, true, true); };
+		const auto Equal = [&](const FRailwayHeightProfile& Q)
+		{
+			if (Q.Terrain().Samples().Num() != First.Num()) return false;
+			for (int32 I = 0; I < First.Num(); ++I) if (FMemory::Memcmp(&First[I], &Q.Terrain().Samples()[I], sizeof(First[I]))) return false;
+			return true;
+		};
+		Forget();
+		FRailwayHeightProfile Q;
+		Q.Update();
+		Q.Tick();
+		FText Error;
+		TestTrue(TEXT("It says that it is reading"), Q.Terrain().IsBusy());
+		TestFalse(TEXT("No suggestion with half of the heights"), Q.Suggest(Error));
+		Preview().Cancel();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); // while the other thread works
+		ReadAll(Q);
+		TestTrue(FString::Printf(TEXT("Same heights to the last bit; longest wait of the editor %.2f ms"), Q.Terrain().GetLongestStep() * 1000), Equal(Q) && Q.Terrain().Problem().IsEmpty());
+		TestTrue(TEXT("The editor does not wait for a tile"), Q.Terrain().GetLongestStep() < .1);
+		for (int32 I = 0; I < 6; ++I)
+		{ // closed while a tile is being read
+			Forget();
+			auto Short = MakeUnique<FRailwayHeightProfile>();
+			Short->Update();
+			Short->Tick();
+			FPlatformProcess::Sleep(.003f * I);
+			Short.Reset();
+		}
+		FRailwayProfileTerrain::WaitForAll();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		// A side distance typed while a tile is on its way: the heights belong to the new one.
+		Forget();
+		FRailwayHeightProfile Other;
+		Other.Update();
+		Other.Tick();
+		const double Side = Settings.S.ProfileSideMeters;
+		Settings.S.ProfileSideMeters = 9;
+		Other.Update();
+		Other.Tick();
+		Settings.S.ProfileSideMeters = Side;
+		Other.Update();
+		ReadAll(Other);
+		TestTrue(TEXT("Same heights after a change on the way"), Equal(Other));
+		// A source file that was changed since the analysis is an error, not another height.
+		Forget();
+		const FString File = Data.Folder / TEXT("heights/a.tif"), Kept = File + TEXT(".kept");
+		TArray<uint8> Bytes;
+		if (TestTrue(TEXT("Source file"), FFileHelper::LoadFileToArray(Bytes, *File)))
+		{
+			TArray<uint8> Damaged = Bytes;
+			Damaged.Last() ^= 1;
+			FFileHelper::SaveArrayToFile(Damaged, *File);
+			FRailwayHeightProfile Bad;
+			Bad.Update();
+			ReadAll(Bad);
+			TestTrue(TEXT("The reason is shown: ") + Bad.Terrain().Problem(), !Bad.Terrain().IsBusy() && Bad.Terrain().Problem().Contains(TEXT("changed since the analysis")));
+			TestTrue(TEXT("No height is made up"), Bad.Terrain().Missing() > 499);
+			FFileHelper::SaveArrayToFile(Bytes, *File);
+		}
+	}
 
 	// The same tiles, read directly: centre and both sides.
 	const auto* Manifest = FRailwayGeodataImport::FindManifests(FName(Made.Draft.RouteId))[0];
@@ -631,7 +809,7 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 	URailwayEditorSubsystem::Get()->Refresh();
 	URailwayEditorSubsystem::Get()->Select({All(Across)});
 	P.Update();
-	for (int32 I = 0; I < 100 && (I == 0 || P.Terrain().IsBusy()); ++I) P.Tick();
+	ReadAll(P);
 	TestTrue(TEXT("Profile shows the other track"), P.Track() == Across);
 	int32 Gaps = 0;
 	for (const auto& S : P.Terrain().Samples()) Gaps += !FMath::IsFinite(S.Centre);

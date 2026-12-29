@@ -1,4 +1,5 @@
 #include "RailwayWorkspace.h"
+#include "RailwayEditorLog.h"
 #include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "ContentBrowserModule.h"
@@ -252,17 +253,34 @@ TSharedRef<FTabManager::FLayout> RailwayLayout(FName Name)
 			->SetForegroundTab(PropertiesTab)));
 }
 
-/** What Window > Load Layout of the engine does. That function is not open to plugins, but its steps are. */
-void ApplyRailwayLayout()
+}
+
+namespace
+{
+/**
+ * The engine marks the area of the main window only when it saves an arrangement that is on the screen, and it ignores a saved one
+ * without that mark. The first area is the one of the main window here.
+ */
+TSharedPtr<FTabManager::FLayout> WithMainArea(const TSharedRef<FTabManager::FLayout>& Made)
+{
+	const auto Marked = FTabManager::FLayout::NewFromString(Made->ToString().Replace(TEXT("\"PrimaryAreaIndex\": -1"), TEXT("\"PrimaryAreaIndex\": 0")));
+	return Marked && Marked->GetPrimaryArea().IsValid() ? Marked : nullptr;
+}
+
+void BuildWindows(const RailwayWorkspace::FMakeLayout& Make)
 {
 	const auto Tabs = LevelTabs();
 	if (!Tabs || GEditor->PlayWorld) return;
-	const bool bMode = GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId);
-	const FName Name = Tabs->PersistLayout()->GetLayoutName();
+	const auto Layout = WithMainArea(Make(Tabs->PersistLayout()->GetLayoutName()));
+	if (!Layout)
+	{
+		UE_LOG(LogRailwayEditor, Warning, TEXT("The windows were not arranged, because the engine did not accept the arrangement."));
+		return;
+	}
 	// A panel in a window of its own is remembered elsewhere and would come back twice.
 	for (const FPanel& Panel : Panels()) RailwayWorkspace::ClosePanel(Panel.Id);
 	FGlobalTabmanager::Get()->SaveAllVisualState();
-	FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, RailwayLayout(Name));
+	FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, Layout.ToSharedRef());
 	GConfig->Flush(false, GEditorLayoutIni);
 
 	auto* Assets = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
@@ -282,8 +300,31 @@ void ApplyRailwayLayout()
 		Assets->RestorePreviouslyOpenAssets();
 		Assets->SetAutoRestoreAndDisableSavingOverride(Restore);
 	}
-	if (bMode && !GLevelEditorModeTools().IsModeActive(URailwayEditorMode::ModeId)) GLevelEditorModeTools().ActivateMode(URailwayEditorMode::ModeId);
 }
+}
+
+void RailwayWorkspace::ApplyLayout(FMakeLayout Make)
+{
+	// The parts of a mode belong to the window that is closed. The engine ends a mode one or more frames after it was asked to, and a
+	// mode that is started again before that would still use the old window. So: end it, wait, build the windows, start it again.
+	auto& Modes = GLevelEditorModeTools();
+	const TWeakObjectPtr<URailwayEditorMode> Mode = Cast<URailwayEditorMode>(Modes.GetActiveScriptableMode(URailwayEditorMode::ModeId));
+	Modes.ActivateDefaultMode();
+	Modes.DeactivateMode(URailwayEditorMode::ModeId);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Make = MoveTemp(Make), Mode, bMode = Mode.IsValid(), Frames = 0](float) mutable
+	{
+		if (IsEngineExitRequested() || !GEditor) return false;
+		const bool bEnded = !Mode.IsValid() || !Mode->HasToolkit();
+		if (++Frames < 3 || (!bEnded && Frames < 120)) return true;
+		if (bEnded) BuildWindows(Make);
+		else UE_LOG(LogRailwayEditor, Warning, TEXT("The windows were not arranged, because Railway Mode did not end."));
+		if (bMode) FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+		{
+			if (!IsEngineExitRequested() && GEditor) GLevelEditorModeTools().ActivateMode(URailwayEditorMode::ModeId);
+			return false;
+		}), .1f);
+		return false;
+	}));
 }
 
 bool RailwayWorkspace::ResetLayout(FText& Error)
@@ -292,7 +333,7 @@ bool RailwayWorkspace::ResetLayout(FText& Error)
 	else if (FRailwayTrackDraft::Get().IsActive()) Error = LOCTEXT("ResetDraft", "A change of the track is not applied yet. Press Apply or Cancel first.");
 	else
 	{
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) { if (!IsEngineExitRequested() && GEditor) ApplyRailwayLayout(); return false; }));
+		ApplyLayout(&RailwayLayout);
 		return true;
 	}
 	return false;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Framework/Docking/TabManager.h"
 
 class FLayoutExtender;
 class SWidget;
@@ -36,8 +37,12 @@ namespace RailwayWorkspace
 	TSharedPtr<class SDockTab> FindPanel(FName Id);
 	/** Asks, and then arranges the windows of the level editor for work on routes. The only way in which a saved arrangement is replaced. */
 	void AskToResetLayout();
-	/** In the next frame, because the main window is built again. False while the game is running or a preview is open. */
+	/** In the next frames, because the main window is built again. False while the game is running or a preview is open. */
 	bool ResetLayout(FText& Error);
+	/** What Window > Load Layout of the engine does. That function is not open to plugins, but its steps are. */
+	using FMakeLayout = TFunction<TSharedRef<FTabManager::FLayout>(FName LayoutName)>;
+	/** Takes a few frames, because Railway Mode has to end first and starts again in the new window. */
+	void ApplyLayout(FMakeLayout Make);
 	/** The user selected track: its values come to the front, unless the panel is closed or track is being laid. */
 	void ShowSelected();
 	/** Shows the route wizard. */
