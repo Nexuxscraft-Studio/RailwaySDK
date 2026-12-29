@@ -774,6 +774,7 @@ bool FRailwayProfileFlatTest::RunTest(const FString&)
 	FData Data;
 	FSettings Settings;
 	Preview().Cancel();
+	const auto Before = Content();
 	Data.Heights(TEXT("heights/a.tif"), 2500, 2500, 2500, 2500, true, 25832, [](double, double) { return 250.f; });
 	FMade Made;
 	if (!Made.Make(*this, Data, true) || !TestTrue(TEXT("Open"), OpenRoute(Made))) return false;
@@ -821,6 +822,8 @@ bool FRailwayProfileFlatTest::RunTest(const FString&)
 	};
 	const double Once = Drag(1), Often = Drag(20);
 	TestTrue(FString::Printf(TEXT("Same height with 1 and 20 moves: %.4f and %.4f m, before %.4f m"), Once, Often, P.Desc().Profile[0].Elevation), FMath::Abs(Once - Often) < 1e-6 && Once > P.Desc().Profile[0].Elevation);
+	P = {};
+	Made.Clean(*this, Before);
 	return true;
 }
 
