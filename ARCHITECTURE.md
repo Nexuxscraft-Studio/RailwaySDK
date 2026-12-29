@@ -111,6 +111,16 @@ The RailwayGeo architecture is specified in `Docs/RailwayGeo/` (start with [ARCH
 
 The RailwayEditor architecture is specified in `Docs/RailwayEditor/` (start with [ARCHITECTURE](Docs/RailwayEditor/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayEditor/DECISIONS.md)). Approved in principle on 2026-12-24; key points: editor modules `RailwayEditor` and `RailwayEditorImagery` that use the existing services and are never part of a game target; aerial imagery as an independent overlay on the native Landscape, without any change of materials, geometry or collision; Cesium ion as the standard imagery source, only in the optional plugin `RailwayCesium`; a new asset `URailwayTrackGeometryDefinition` in RailwayTrack as saved owner of track geometry. RailwayEditor does not depend on RailwayMap. Build numbers are in [ROADMAP](ROADMAP.md).
 
+### Build 007 RailwayTurnouts (proposed)
+
+The RailwayTurnouts architecture is specified in `Docs/RailwayTurnouts/` (start with [ARCHITECTURE](Docs/RailwayTurnouts/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayTurnouts/DECISIONS.md)). Nothing is implemented; the points below wait for the owner's approval.
+
+- A turnout is an entity of its own with ports and **paths that are normal RailwayTrack alignments**. It replaces an interval of a track. Rails, frog, blades and flangeways are calculated from the paths; the stored paths decide where the track lies.
+- New runtime module `RailwayTurnouts` (engine-free `TurnoutCore/` plus `TurnoutUnreal/`) above RailwayTrack. RailwayRendering, RailwayEditor and later RailwayPhysics read its layout and state. RailwayTrack stores the data of placed turnouts in the geometry asset (schema 3) but knows no turnout logic.
+- `URailwayTurnoutDefinition` (schema 2) stays the reusable template in RailwayDefinitions.
+- Requested position, actual mechanical position and released path are separate. The state lives outside of actors and geometry.
+- The network of Build 008 reads segments, ports and connections; nothing of it is brought forward.
+
 ### Owner decisions on authoring (2026-12-24)
 
 Binding, documented now, **not implemented**.

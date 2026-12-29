@@ -877,3 +877,17 @@ After the merge the editor was built in the owner's project from `1c00531` witho
 006.9 part B and 006.6 (Cesium) stay deferred. Next: Build 007, RailwayTurnouts, not started.
 NOT RUN: frame rate and GPU memory, `Selection.Restart`, other display scalings, source control.
 See [guide with the owner's check (German)](Docs/RailwayEditor/EDITOR_USER_GUIDE.md), [validation](Docs/RailwayEditor/BUILD006_10_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_10_REVIEW.md), [requirements](Docs/RailwayEditor/BUILD006_10_UI_REQUIREMENTS.md).
+
+## Build 007.1 — architecture and specification of RailwayTurnouts (in review)
+
+Branch `feature/build007-01-turnout-architecture` from `master` at `dbbc5d7`. Date: 2026-12-29. Documentation only: no C++, no change of existing modules, assets or settings.
+
+- Eleven documents in [Docs/RailwayTurnouts](Docs/RailwayTurnouts/ARCHITECTURE.md): architecture, mathematics, data, track integration, rendering, editor workflow, runtime state, physics interfaces, tests, sub-builds 007.2 to 007.10, [decisions](Docs/RailwayTurnouts/DECISIONS.md).
+- Proposal: a turnout is an entity of its own with ports and paths that are normal alignments; it replaces an interval of a track.
+- Formulas with synthetic reference cases and a small Python script that calculates them with two methods. No real turnout dimensions.
+- Requirements, proposals and open decisions are marked. Six decisions are needed before 007.2.
+
+Checks: `python -I Docs/RailwayTurnouts/Reference/turnout_reference.py` passed, largest difference of the two methods 7.11e-15. The stored heights of a branch in a gradient were accepted by the real `FTrackAlignmentBuilder` in a throwaway program outside the repository. All relative links and section numbers resolve.
+Two independent reviews: no critical, 7 high and 16 medium findings, all worked in; the corrections were checked again ([review](Docs/RailwayTurnouts/REVIEWS/BUILD007_01_REVIEW.md)).
+NOT RUN: Unreal compile, automation tests with NullRHI or D3D12, editor, cook, Shipping. No code was changed.
+Status: waits for the owner's approval. 007.2 is not started.
