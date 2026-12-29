@@ -230,6 +230,19 @@ struct FUser
 			if (Parent->GetType() == TEXT("SScrollBox")) StaticCastSharedPtr<SScrollBox>(Parent)->ScrollDescendantIntoView(Widget, false, EDescendantScrollDestination::Center);
 	}
 
+	/** Whether a click would hit this control: it is laid out, scrolled into view and not below something else. */
+	bool Reaches(FName Tag) const
+	{
+		const auto Panel = Root();
+		const auto Widget = Panel ? Find(Panel.ToSharedRef(), Tag) : nullptr;
+		if (!Widget || Widget->GetTickSpaceGeometry().GetLocalSize().X < 1) return false;
+		const FGeometry& Place = Widget->GetTickSpaceGeometry(); // the same point as in Click
+		const FVector2D Point = Place.LocalToAbsolute(FVector2D(FMath::Min(10., Place.GetLocalSize().X / 2), Place.GetLocalSize().Y / 2));
+		auto& Slate = FSlateApplication::Get();
+		const FWidgetPath Path = Slate.LocateWindowUnderMouse(Point, Slate.GetInteractiveTopLevelWindows(), true);
+		return Path.IsValid() && (Path.ContainsWidget(Widget.Get()) || Path.ContainsWidget(Widget->GetParentWidget().Get()));
+	}
+
 	/** Press and release in different frames, as a real hand does it. */
 	void Hold(FName Tag, bool bDown) const
 	{
