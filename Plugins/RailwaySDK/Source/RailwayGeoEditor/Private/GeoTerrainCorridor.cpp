@@ -201,9 +201,13 @@ static bool WriteCache(const FString& Path, const FRasterGrid& G)
 	FMemory::Memcpy(Out.GetData(), &Header, sizeof Header);
 	Out.SetNum(sizeof(FCacheHeader) + Size, EAllowShrinking::No);
 	const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString() + TEXT(".tmp"); // two threads may write the same tile
-	if (FFileHelper::SaveArrayToFile(Out, *Temp) && IFileManager::Get().Move(*Path, *Temp, true, true)) return true;
-	IFileManager::Get().Delete(*Temp, false, true, true);
-	return false;
+	auto& Files = IFileManager::Get();
+	bool bDone = FFileHelper::SaveArrayToFile(Out, *Temp);
+	if (bDone && !Files.Move(*Path, *Temp, true, true, false, true)) // first without waiting and without a message
+		// The name is the hash of everything the tile is made of. If another thread was faster, its file is as good; reading checks the content.
+		bDone = Files.FileExists(*Path) || Files.Move(*Path, *Temp, true, true);
+	Files.Delete(*Temp, false, true, true);
+	return bDone;
 }
 
 static void PrepareGrid(const FRailwayCorridorTile& Tile, FRasterGrid& G)

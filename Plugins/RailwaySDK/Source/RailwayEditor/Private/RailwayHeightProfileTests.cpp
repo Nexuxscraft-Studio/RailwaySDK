@@ -6,6 +6,7 @@
 #include "RailwayTerrainTestTools.h"
 #include "RailwayTrackHandles.h"
 #include "RailwayTrackPanels.h"
+#include "Async/Async.h"
 #include "GeoTerrainCorridor.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
@@ -883,6 +884,7 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); // while the other thread works
 		ReadAll(Q);
 		TestTrue(FString::Printf(TEXT("Same heights to the last bit; longest wait of the editor %.2f ms"), Q.Terrain().GetLongestStep() * 1000), Equal(Q) && Q.Terrain().Problem().IsEmpty());
+		AddInfo(FString::Printf(TEXT("Elevation tiles without cache: longest wait of the editor %.2f ms"), Q.Terrain().GetLongestStep() * 1000));
 		TestTrue(TEXT("The editor does not wait for a tile"), Q.Terrain().GetLongestStep() < .1);
 		const auto Copies = [Tiles]
 		{
@@ -903,6 +905,23 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 			Short.Reset();
 		}
 		FRailwayProfileTerrain::WaitForAll();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		{ // several threads read the same tile that is not in the cache
+			const auto* Origin = Made.Route()->Geo.LoadSynchronous();
+			const int32 WithData = Tiles->Tiles.IndexOfByPredicate([](const auto& T) { return T.ValidSamples > 0; });
+			FString Why;
+			const auto Reader = FRailwayTileReader::Make(*Tiles, *Origin, Why);
+			for (int32 Round = 0; Reader && Round < 3; ++Round)
+			{
+				Forget();
+				TArray<TFuture<bool>> Reads;
+				for (int32 I = 0; I < 4; ++I) Reads.Add(Async(EAsyncExecution::Thread, [Reader, WithData] { Railway::Geo::FRasterGrid Grid; FString E; return Reader->Load(WithData, {}, Grid, E); }));
+				for (auto& Read : Reads) TestTrue(TEXT("Read at the same time"), Read.Get());
+			}
+			TArray<FString> Left;
+			IFileManager::Get().FindFiles(Left, *(FRailwayTerrainCorridorService::CacheFolder(Tiles->RouteDefinitionId) / TEXT("*.tmp")), true, false);
+			TestTrue(TEXT("Nothing half written is left"), Reader && Left.IsEmpty());
+		}
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		// The copies that the other thread read from are gone.
 		TestEqual(TEXT("Copies that nothing deletes"), Copies().Difference(Used).Num(), 0);

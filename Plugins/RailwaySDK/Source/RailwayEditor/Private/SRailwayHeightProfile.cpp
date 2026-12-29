@@ -709,7 +709,7 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightProfile()
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 1)
 			[
 				SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(16, 0))
-				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Reading")).Text_Lambda([P] { return Reading(*P); })]
+				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Reading")).WrapTextAt_Lambda([P] { return float(P->Right()); }).Text_Lambda([P] { return Reading(*P); })]
 				+ Slot()[SNew(STextBlock).Tag(TEXT("Profile.Ground")).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text_Lambda([P] { return GroundState(*P); })]
 			]
 		], Run([P](FText& E) { return P->IsDragging() || P->Selected().IsEmpty() || P->DeleteSelected(E); }));

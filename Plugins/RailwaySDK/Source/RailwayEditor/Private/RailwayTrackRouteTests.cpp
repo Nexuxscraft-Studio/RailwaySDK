@@ -1101,6 +1101,13 @@ bool FRailwayTracksConstructionTest::RunTest(const FString&)
 		// The automation of Unreal opens its log above the viewport, where it would take the clicks.
 		if (const auto Log = FGlobalTabmanager::Get()->FindExistingLiveTab(FName(TEXT("MessageLog")))) Log->RequestCloseTab();
 	}, 1.5f);
+	Step([Run]
+	{ // Rows outside of the visible part do not exist in a low panel: like a user, close the other groups.
+		RailwayWorkspace::ClosePanel(RailwayWorkspace::PropertiesTab);
+		Run->Groups.Only(TEXT("Construction"));
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::PropertiesTab);
+		RailwayWorkspace::ShowPanel(RailwayWorkspace::PlacementTab);
+	}, .5f);
 	Expect(TEXT("Before"), {false, false, false});
 	Shot(TEXT("19_Before"));
 
@@ -1264,6 +1271,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		return true;
 	}
 	const auto Tour = MakeShared<FTrackTour>();
+	RailwayWorkspace::ClosePanel(RailwayWorkspace::HeightProfileTab); // of an older arrangement; opened again it has the groups of this test
 	const TSharedRef<FProfileHand> Profile = MakeShareable(new FProfileHand{*this});
 	auto& T = *Tour;
 	const auto Step = [this](TFunction<void()> Do, float Pause = .25f)
