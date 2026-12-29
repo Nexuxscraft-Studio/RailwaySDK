@@ -869,8 +869,8 @@ Branch `feature/build006-10-editor-usability` from `master` at `de112ca`. Date: 
 - Tracks never change terrain; checked down to the files. No change of track mathematics, IDs, saved data or rendering. No new dependency.
 
 Checks, product code `ece80c2`: Development Editor and Win64 Shipping built; 213/213 with NullRHI; D3D12 one after another with official DGM1, all passed except `Railway.Editor.Change.Tour`; cook, package and Shipping run without errors.
-**`Change.Tour` is flaky and does not count as passed.** Its automation was reworked afterwards and has not run with a renderer since.
-**One graphics driver reset during these tests; the computer crashed about four minutes later. Cause not known.** The tests were not stopped at once, against AGENTS.md. No D3D12 run since then.
+**`Change.Tour` is flaky.** Its automation was reworked afterwards and passed in one run; this does not prove that it is stable. It does not block the merge (decision of the owner).
+**One graphics driver reset during these tests; the computer crashed about four minutes later. Cause not known.** The tests were not stopped at once, against AGENTS.md. New rules there, and `Scripts/Invoke-GpuTest.ps1` as a lock for the whole computer: one GPU test at a time, stop after a reset.
 Three independent reviews: no critical finding, high findings fixed; the last fixes were not reviewed again.
 NOT RUN: the owner's check by hand, frame rate and GPU memory, `Selection.Restart`, other display scalings, source control.
 See [guide with the owner's check (German)](Docs/RailwayEditor/EDITOR_USER_GUIDE.md), [validation](Docs/RailwayEditor/BUILD006_10_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_10_REVIEW.md), [requirements](Docs/RailwayEditor/BUILD006_10_UI_REQUIREMENTS.md).

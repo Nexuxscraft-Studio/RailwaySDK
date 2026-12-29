@@ -131,6 +131,6 @@ Bitte mit einer **Kopie** der Strecke, möglichst zuerst ohne die Anleitungen ob
 | 17 | In der Ansicht ein beliebiges Objekt wählen, dann im **Height Profile** auf **Whole Track** klicken und **Entf** drücken | Das Objekt bleibt erhalten |
 | 18 | Direkt nach einer Gleisänderung **Suggest** drücken | Vorschlag, oder der Hinweis, dass die Höhen noch gelesen werden |
 
-Die Schritte 9 bis 11, 17 und 18 bitte besonders beachten: Der automatische Test dafür (`Change.Tour`) ist unzuverlässig und gilt nicht als bestanden.
+Die Schritte 9 bis 11, 17 und 18 bitte besonders beachten: Der automatische Test dafür (`Change.Tour`) war unzuverlässig. Nach der Überarbeitung lief er einmal fehlerfrei; das belegt noch nicht, dass er stabil ist.
 
 Bitte bei Auffälligkeiten die Nummer, die Meldung und ein Bildschirmfoto notieren.

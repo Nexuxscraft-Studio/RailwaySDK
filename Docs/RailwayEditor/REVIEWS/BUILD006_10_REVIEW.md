@@ -36,5 +36,5 @@ The reviewer found no way in which a track changes a Landscape, track mathematic
 | **high** | **crash** when a marked place was dropped by an undo while Route Properties opened | fixed; regression test |
 | **high** | **crash** when the layout was reset while Railway Mode was on | the reset runs in steps |
 | medium | two threads that calculate the same tile: one waited about 5 s for the file and logged an error; heights were right | first file counts; test |
-| test only | `Change.Tour` clicked controls that were not in view and depended on the size of the window | reworked, not run with a renderer since: [flaky](../BUILD006_10_VALIDATION.md#flaky-test-changetour) |
+| test only | `Change.Tour` clicked controls that were not in view and depended on the size of the window | reworked, one passed run since: still [flaky](../BUILD006_10_VALIDATION.md#flaky-test-changetour) |
 | low | the line below the height profile ran out of a narrow window | wraps |

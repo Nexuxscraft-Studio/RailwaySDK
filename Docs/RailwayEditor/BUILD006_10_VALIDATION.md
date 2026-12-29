@@ -11,7 +11,7 @@
 
 ## Results
 
-Product code `ece80c2`; after it only the automation of `Change.Tour` changed. D3D12 runs strictly one after another. **There was one graphics driver reset, and the computer crashed about four minutes later** ([details](#graphics-driver-reset-and-crash)). **`Change.Tour` is a flaky test and does not count as passed** ([details](#flaky-test-changetour)). GPU load, video memory and temperatures could not be read on this machine and were not checked.
+Product code `ece80c2`; after it only the automation of `Change.Tour` changed. D3D12 runs strictly one after another. **There was one graphics driver reset, and the computer crashed about four minutes later** ([details](#graphics-driver-reset-and-crash)). **`Change.Tour` is a flaky test** ([details](#flaky-test-changetour)). GPU load, video memory and temperatures could not be read on this machine and were not checked.
 
 | Check | Result |
 |---|---|
@@ -82,7 +82,7 @@ The shape was written by the test into the layer `Artist`, not with the brush of
 
 ## Flaky test: Change.Tour
 
-The test is **not disabled** and **not reported as passed**. No product defect was found behind its failures.
+The test is **not disabled**, and one passed run is not reported as proof. No product defect was found behind its failures.
 
 | Run (D3D12) | Result |
 |---|---|
@@ -91,7 +91,9 @@ The test is **not disabled** and **not reported as passed**. No product defect w
 | with scrolling before this click, in the group | passed |
 | the same, alone | failed: *Suggest* showed no preview |
 | with scrolling before *Suggest*, alone | passed, stopped by the driver reset, passed |
-| after the rework below | **NOT RUN with D3D12.** It compiles; without a renderer the test skips itself |
+| after the rework below, alone, after the crash, through the GPU lock | passed, no graphics reset |
+
+**One passed run does not prove that the test is stable now.** It stays marked as flaky until it has passed in several later builds, also in the group. By decision of the owner it does not block the merge.
 
 - First failure: the log shows that the button was outside of the visible part of the low panel. The click hit something beside the panel, which then rightly got the key. Error of the automation.
 - Second failure: the cause is **not proven**. Possible are a button that was not in view, or a click while the panel was still reading elevation data; then it refuses with a message, as intended.
@@ -108,7 +110,9 @@ To be checked by hand: steps 9 to 11, 17 and 18 of the [list](EDITOR_USER_GUIDE.
 
 ## Graphics driver reset and crash
 
-2026-12-29, local time, during the second of three repeated runs of `Change.Tour`. One D3D12 editor was running.
+2026-12-29, local time, during the second of three repeated runs of `Change.Tour`.
+
+**Editors at that time:** the owner reports up to four Unreal editors with D3D12 open at the same time when the computer crashed. The script of this session started one at a time, and the logs found afterwards show no other. Whether others were open, and which, is therefore not explained.
 
 | Time | Observed |
 |---|---|
@@ -118,9 +122,11 @@ To be checked by hand: steps 9 to 11, 17 and 18 of the [list](EDITOR_USER_GUIDE.
 | about 11:49 to 11:51 | Development Editor built again, one run without renderer: 32 passed, 0 failed when its log ends |
 | 11:51 | The computer went down without a normal shutdown and started again (Kernel-Power 41). No bug check code was found. |
 
-**Cause: not known**, neither of the reset nor of the crash. Driver, hardware, temperature and load are possible, and a part of the tests cannot be excluded. The [reset in Build 006.7](BUILD006_07_VALIDATION.md#graphics-driver-reset) had the same signature and driver version, at that time with several D3D12 editors.
+**Cause: not known**, neither of the reset nor of the crash. Several editors at the same time, the driver, the hardware and its temperature are possible, and a part of the tests cannot be excluded. The [reset in Build 006.7](BUILD006_07_VALIDATION.md#graphics-driver-reset) had the same signature and driver version, at that time with several D3D12 editors.
 
-**Handling was wrong.** AGENTS.md demands to stop after a reset. The loop around the test script lost its exit code, so the third run started, and later a build and a run without renderer followed. Since the crash no Unreal, no build and no test was started. D3D12 runs need the owner's approval.
+**Handling was wrong.** AGENTS.md demands to stop after a reset. The loop around the test script lost its exit code, so the third run started, and later a build and a run without renderer followed.
+
+**Since then:** the owner allowed the tests again on the same day, with stricter rules. They are in [AGENTS.md](../../AGENTS.md). `Scripts/Invoke-GpuTest.ps1` is a lock for the whole computer: one GPU test at a time, and a block after a reset. It belongs to the test scripts only. Checked without graphics, with stand-ins for Unreal: parallel starts, waiting for a foreign editor, exit code, timeout, reset, block and its removal. It does not stop a person from opening a second editor while a test runs.
 
 No files of the owner's test routes changed.
 
@@ -144,7 +150,7 @@ The owner's personal layout was compared with a backup before and after the test
 ## NOT RUN
 
 - the owner's check by hand
-- `Change.Tour` with D3D12 after its rework
+- `Change.Tour` in the group after its rework
 - frames per second, GPU time and memory
 - `Selection.Restart` (last route after a restart), other display scalings, several users with source control
 - a corridor of 100 km with real terrain
