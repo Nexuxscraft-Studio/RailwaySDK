@@ -858,9 +858,9 @@ Two independent reviews: no critical, two high findings, both fixed. The full D3
 NOT RUN: the owner's check by hand, frame rate and GPU memory, source control, direct comparison of the rebuild time while dragging.
 See [quickstart with the owner's check (German)](Docs/RailwayEditor/TRACK_VISUALS_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_09_A_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_09_A_REVIEW.md), [plan and decisions (German)](Docs/RailwayEditor/Build006_09/README.md).
 
-## Build 006.10 — user interface of RailwayEditor (implemented, in review)
+## Build 006.10 — user interface of RailwayEditor (completed)
 
-Branch `feature/build006-10-editor-usability` from `master` at `de112ca`. Date: 2026-12-29. Not merged.
+Branch `feature/build006-10-editor-usability` from `master` at `de112ca`. Date: 2026-12-29. Merged by the owner (PR 54, `1c00531`).
 
 - Every window can be opened and closed alone. New standard layout with *Reset Railway Layout*; the 3D viewport has 50 % of the window instead of about 21 %. Own arrangement and view options stay after a restart.
 - A bar in the viewport shows preview, reason, *Apply* and *Cancel*, also with all Railway windows closed.
@@ -872,5 +872,8 @@ Checks, product code `ece80c2`: Development Editor and Win64 Shipping built; 213
 `Change.Tour` was flaky. Its automation was reworked afterwards and passed 8 of 8 runs, alone, in the group and with official DGM1.
 **One graphics driver reset during these tests; the computer crashed about four minutes later. Cause not known.** The tests were not stopped at once, against AGENTS.md. New rules there, and `Scripts/Invoke-GpuTest.ps1` as a lock for the whole computer: one GPU test at a time, stop after a reset.
 Three independent reviews: no critical finding, high findings fixed; the last fixes were not reviewed again.
-NOT RUN: the owner's check by hand, frame rate and GPU memory, `Selection.Restart`, other display scalings, source control.
+Manual check: **passed**, reported by the owner on 2026-12-29 ([what was confirmed](Docs/RailwayEditor/BUILD006_10_VALIDATION.md#check-by-hand)). Route Validation: 0 errors, 0 warnings, 2 expected notes about terrain coverage.
+After the merge the editor was built in the owner's project from `1c00531` without errors.
+006.9 part B and 006.6 (Cesium) stay deferred. Next: Build 007, RailwayTurnouts, not started.
+NOT RUN: frame rate and GPU memory, `Selection.Restart`, other display scalings, source control.
 See [guide with the owner's check (German)](Docs/RailwayEditor/EDITOR_USER_GUIDE.md), [validation](Docs/RailwayEditor/BUILD006_10_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_10_REVIEW.md), [requirements](Docs/RailwayEditor/BUILD006_10_UI_REQUIREMENTS.md).

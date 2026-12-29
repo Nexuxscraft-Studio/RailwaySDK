@@ -108,7 +108,7 @@ Damm oder Einschnitt formen Sie selbst:
 
 ## Handprüfung für die Abnahme
 
-Bitte mit einer **Kopie** der Strecke, möglichst zuerst ohne die Anleitungen oben. Noch nicht ausgeführt.
+Bitte mit einer **Kopie** der Strecke, möglichst zuerst ohne die Anleitungen oben. Build 006.10 wurde am 29.12.2026 vom Projektinhaber abgenommen; [was dabei bestätigt wurde](BUILD006_10_VALIDATION.md#check-by-hand). Die Liste bleibt für spätere Prüfungen.
 
 | Nr. | Tun | Erwartung |
 |---|---|---|
