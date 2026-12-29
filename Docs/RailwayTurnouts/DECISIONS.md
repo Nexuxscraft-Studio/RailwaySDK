@@ -1,6 +1,21 @@
 # RailwayTurnouts — decisions
 
-Status: Build 007.1. **The owner has approved nothing in sections 2 to 4 yet.** The date and the answer are entered here when they are given.
+Status: Build 007.1. **Section 2 approved by the owner on 2026-12-29. Sections 3 and 4 remain open.**
+
+## Owner approvals — 2026-12-29
+
+All six decisions in section 2 were explicitly approved by the project owner:
+
+| No. | ID | Approved choice |
+|---|---|---|
+| 1 | TI-O1 | A — own turnout entity replacing a track interval, three ports; downstream local station starts at zero |
+| 2 | TO-O1 | A — separate RailwayTurnouts runtime module and proposed builds 007.2–007.10 |
+| 3 | DD-O1 | A — shared definition, hand selected at placement |
+| 4 | MAT-O1 | A — tan α = 1/n as standard |
+| 5 | MAT-O3 | A — exact common inclined plane; derived cross slope, not an arbitrary speed-related cant |
+| 6 | MAT-O2, REN-O2 | B — rotation for hinged blades, defined bending zone for flexible blades |
+
+Sections 3 and 4 remain open for their respective builds. Direct angle input and asymmetric imported components are review suggestions, not additional owner approvals. Real HSB dimensions remain unverified.
 
 ## 1. Confirmed requirements (B)
 
