@@ -19,15 +19,17 @@ Applies to Codex, Claude Code and any other contributor. The project owner sets 
 
 These rules apply to every build and every agent, including Codex, Claude Code, their subagents and future agents. They also apply to scripts that start tests.
 
-- Run Unreal tests that use D3D12 one after another: one editor or game instance at a time, also across separate project copies and agents. Before a start, check that no other test instance is using the GPU.
-- Start several GPU-intensive Unreal instances at the same time only after explicit approval by the project owner. An approval covers the named run only.
+- **At most one D3D12 instance on the whole computer**, including Codex, Claude Code, the Unreal Editor and Shipping applications, also across project copies. Run all GPU tests strictly one after another.
+- Start every GPU test through `Scripts/Invoke-GpuTest.ps1`. It is the shared lock for all agents: it waits while another test holds it or an Unreal program with rendering runs, also one of the owner, and returns only after the program has ended completely. Never end a program that you did not start.
+- A chain of tests must check the exit code of every step and stop at 8 (blocked) and 9 (graphics reset). Do not hide it, for example behind a pipe.
 - Before and during long or resource-intensive tests, consider CPU, RAM, GPU load, VRAM and temperatures. Free memory alone is not sufficient. If a value cannot be read, say so; do not assume that it is fine.
 - Inform the project owner before unusually high system load: what will run, how many processes and roughly how long. The machine is also the owner's desktop.
-- After a GPU or driver reset (for example `DXGI_ERROR_DEVICE_RESET`, `DXGI_ERROR_DEVICE_REMOVED` or a Windows TDR), stop all affected test runs, including the remaining steps of scripts. Save the available diagnostics first: Unreal logs, crash reports, and Windows event log and error reporting entries with times and driver version. Report the reset to the owner. Do not start an immediate parallel repeat; repeat later, one run at a time, and record both the reset and the repeat.
-- Tests with NullRHI and C++ compilation may still run in parallel within the available resources. Keep separate project copies for tests that write assets.
+- After `DXGI_ERROR_DEVICE_RESET`, `DXGI_ERROR_DEVICE_REMOVED` or a timeout of the graphics driver (Windows TDR), stop the **whole** chain of tests at once, on all agents. **No automatic repeats.** The script then blocks further GPU tests; only the project owner allows them again (`Scripts/Invoke-GpuTest.ps1 -Unblock`). Save the available diagnostics: Unreal logs, crash reports, and Windows event log and error reporting entries with times and driver version. Report the reset to the owner, and record both the reset and a later repeat.
+- Tests with NullRHI and C++ compilation may run in parallel, limited to the available resources. Keep separate project copies for tests that write assets.
+- Do not repeat checks that have passed without a reason, such as changed code.
 - Never state an unproven cause of a crash as fact.
 
-Reason: the driver timeouts during Build 006.7, see [Docs/RailwayEditor/BUILD006_07_VALIDATION.md](Docs/RailwayEditor/BUILD006_07_VALIDATION.md#graphics-driver-reset).
+Reason: the driver timeouts during [Build 006.7](Docs/RailwayEditor/BUILD006_07_VALIDATION.md#graphics-driver-reset) and [Build 006.10](Docs/RailwayEditor/BUILD006_10_VALIDATION.md#graphics-driver-reset-and-crash), the second one followed by a crash of the computer.
 
 ## Technical rules
 
