@@ -10,6 +10,11 @@
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "RailwayTrackText.h"
+#include "EngineUtils.h"
+#include "FileHelpers.h"
+#include "GeoLandscapeWriter.h"
+#include "Landscape.h"
+#include "Materials/Material.h"
 #include "Input/HittestGrid.h"
 #include "Rendering/DrawElements.h"
 #include "SRailwayHeightProfile.h"
@@ -504,7 +509,7 @@ bool FRailwayProfileViewTest::RunTest(const FString&)
 						Low = FMath::Min(Low, At);
 						High = FMath::Max(High, At);
 					}
-					return FMath::Abs(P.X(0) - P.Left()) < .01 && FMath::Abs(P.X(P.Length()) - P.Right()) < .01 && Low >= 0 && High <= P.CantBand().Top + .01;
+					return FMath::Abs(P.X(0) - P.Left()) < .01 && FMath::Abs(P.X(P.Length()) - P.Right()) < .01 && Low >= 0 && High <= P.Bottom() + .01;
 				};
 				TestTrue(Name + TEXT(": whole at first"), IsWhole());
 				TestTrue(Name + TEXT(": not more stretched than asked for"), P.Exaggeration() <= Exaggeration * (1 + 1e-9));
@@ -636,6 +641,127 @@ bool FRailwayProfileSpeedTest::RunTest(const FString&)
 		if (Drags[15] > 33) AddWarning(Name + TEXT(": a drag is slower than 30 steps per second"));
 		Preview().Cancel();
 	}
+	return true;
+}
+
+/** Tracks above and below the terrain: laying, changing and saving them never changes a Landscape, its layers or its material. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTracksLeaveTerrainTest, "Railway.Editor.Terrain.TracksLeaveIt", RailwayTrackTest::TestFlags)
+bool FRailwayTracksLeaveTerrainTest::RunTest(const FString&)
+{
+	using namespace RailwayTerrainTest;
+	FScope Scope;
+	FData Data;
+	FSettings Settings;
+	Preview().Cancel();
+	Source(Data, 2500);
+	const auto Clean = Content();
+	FMade Made;
+	FText Error;
+	if (!Made.Make(*this, Data) || !TestTrue(TEXT("Open"), OpenRoute(Made))) return false;
+	auto Build = FRailwayTerrainBuild::Start(*Made.Route(), World(), FRailwayTerrainBuild::SettingsFor(*Made.Route(), World()), Error);
+	if (!TestTrue(TEXT("Terrain: ") + Error.ToString(), Build.IsValid())) return false;
+	while (Build->Step()) {}
+	if (!TestTrue(TEXT("Four Landscapes: ") + Build->GetError().ToString(), Build->Succeeded() && Blocks(Made).Num() == 4)) return false;
+
+	// The user shapes one of them by hand in the layer Artist and gives it another material.
+	auto& Writer = IRailwayLandscapeWriter::Get();
+	FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks(Made));
+	const FString Shaped = Blocks(Made)[0]->GetPackage()->GetName();
+	{
+		ALandscape* L = Blocks(Made)[0];
+		const FIntPoint Size = Writer.Resolution(*L);
+		TArray<double> Z;
+		FString Why;
+		Z.Init(L->GetActorLocation().Z, Size.X * Size.Y);
+		for (int32 J = 40; J < 80; ++J) for (int32 I = 40; I < 80; ++I) Z[J * Size.X + I] += 300;
+		TestTrue(TEXT("Shape: ") + Why, Writer.Write(*L, FRailwayLandscapeGenerator::ArtistLayer, Z, Why));
+		L->LandscapeMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+		L->MarkPackageDirty();
+		TestTrue(TEXT("Save the shape: ") + Why, FRailwayLandscapeGenerator::SaveBlocks(World(), {L}, false, Why));
+	}
+	// Unreal writes the proxies again the first time the level itself is saved, with or without a track. Not part of the comparison.
+	World()->GetPackage()->MarkPackageDirty();
+	TestTrue(TEXT("Save the level"), UEditorLoadingAndSavingUtils::SavePackages(RailwayWizard::UnsavedLevelPackages(), true));
+	struct FState { TArray<double> Layers[3]; FString Material; };
+	const auto Read = [&]
+	{
+		TMap<FString, FState> All;
+		FRailwayLandscapeGenerator::LoadBlocks(World(), Blocks(Made));
+		for (ALandscape* L : Blocks(Made))
+		{
+			auto& One = All.Add(L->GetPackage()->GetName());
+			const FName Names[] = {FRailwayLandscapeGenerator::GeneratedLayer, FRailwayLandscapeGenerator::ConformanceLayer, FRailwayLandscapeGenerator::ArtistLayer};
+			FString Why;
+			for (int32 I = 0; I < 3; ++I) TestTrue(TEXT("Layer ") + Names[I].ToString() + Why, Writer.Read(*L, Names[I], One.Layers[I], Why) && One.Layers[I].Num() > 1000);
+			One.Material = GetPathNameSafe(L->LandscapeMaterial);
+		}
+		return All;
+	};
+	const auto Files = [&]
+	{
+		TMap<FString, FString> All;
+		const auto Everything = Content();
+		for (TActorIterator<ALandscapeProxy> It(World()); It; ++It)
+			for (const auto& File : Everything)
+				if (File.Key.Contains(FPackageName::GetShortName(It->GetPackage()))) All.Add(File.Key, File.Value);
+		return All;
+	};
+	const auto Before = Read();
+	const auto FilesBefore = Files();
+	TestTrue(FString::Printf(TEXT("%d files of Landscapes"), FilesBefore.Num()), FilesBefore.Num() >= 4);
+	double Highest = 0;
+	for (const double Z : Before[Shaped].Layers[2]) Highest = FMath::Max(Highest, Z);
+	const auto Check = [&](const TCHAR* When)
+	{
+		const auto Now = Read();
+		TestEqual(FString(When) + TEXT(": Landscapes"), Now.Num(), Before.Num());
+		for (const auto& One : Before)
+		{
+			const auto* Same = Now.Find(One.Key);
+			if (!TestNotNull(FString(When) + TEXT(": ") + One.Key, Same)) continue;
+			for (int32 I = 0; I < 3; ++I) TestTrue(FString::Printf(TEXT("%s: layer %d is the same to the last bit"), When, I), Same->Layers[I] == One.Value.Layers[I]);
+			TestEqual(FString(When) + TEXT(": material"), Same->Material, One.Value.Material);
+		}
+		for (TActorIterator<ALandscapeProxy> It(World()); It; ++It) TestFalse(FString(When) + TEXT(": marked as changed ") + It->GetName(), It->GetPackage()->IsDirty());
+	};
+
+	FHand Hand{*this};
+	const FName Id = LayTrack(*this, Hand, Settings.S, 40);
+	Check(TEXT("After laying"));
+	URailwayEditorSubsystem::Get()->Refresh();
+	URailwayEditorSubsystem::Get()->Select({All(Id)});
+	const auto Heights = [&](double Above)
+	{ // the whole track above or below the terrain
+		FRailwayHeightProfile P;
+		P.Update();
+		ReadAll(P);
+		const auto Ground = P.Terrain().At(0);
+		if (!TestTrue(TEXT("Height of the terrain ") + P.Terrain().Problem(), Ground.IsSet())) return;
+		TArray<int32> Points;
+		for (int32 I = 0; I < int32(P.Desc().Profile.size()); ++I) Points.Add(I);
+		P.Select(EPoints::Heights, Points);
+		TestTrue(TEXT("Raise: ") + Error.ToString(), P.Raise(*Ground + Above - P.Desc().Profile[0].Elevation, Error));
+		TestTrue(TEXT("Apply: ") + Error.ToString(), Preview().Apply(Error));
+		P.Update();
+		TestTrue(TEXT("Where it should be"), FMath::Abs(P.ElevationAt(0) - *Ground - Above) < 1e-6);
+	};
+	Heights(6);
+	Check(TEXT("Track 6 m above the terrain"));
+	Heights(-6);
+	Check(TEXT("Track 6 m below the terrain"));
+	TestTrue(TEXT("Undo"), Undo());
+	Check(TEXT("After undo"));
+
+	TArray<UPackage*> Packages = RailwayWizard::UnsavedLevelPackages();
+	for (const auto& Asset : Editing().Assets()) Packages.AddUnique(Asset->GetPackage());
+	TestTrue(TEXT("Save All"), UEditorLoadingAndSavingUtils::SavePackages(Packages, true));
+	if (!Made.Reload(*this) || !TestTrue(TEXT("Open again"), OpenRoute(Made))) return false;
+	Check(TEXT("After saving and opening again"));
+	TestTrue(TEXT("The shape is still there"), Highest > Before[Shaped].Layers[2][0] + 299 && Before[Shaped].Material == GetPathNameSafe(UMaterial::GetDefaultMaterial(MD_Surface)));
+	const auto FilesAfter = Content(); // also of proxies that are not loaded now
+	for (const auto& File : FilesBefore) TestTrue(TEXT("File is the same: ") + File.Key, FilesAfter.FindRef(File.Key) == File.Value);
+	TestTrue(TEXT("The track is there"), Editing().Tracks().Num() == 1);
+	Made.Clean(*this, Clean);
 	return true;
 }
 

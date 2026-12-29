@@ -1402,7 +1402,10 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 	Pull(EHandle::End, FVector(6, 0, 0));
 	Step([this, Draft] { TestTrue(TEXT("A straight between fixed ends is refused with a reason"), Draft().IsRefused() && Draft().Has(ERailwayIssueSeverity::Error)); });
 	Shot(TEXT("23_DragRefused"));
-	Step([Tour] { Tour->Mouse->Button(false); Tour->Mouse->Press(EKeys::Escape); Tour->S().Hold = ERailwayHold::Start; Tour->S().Changed(); });
+	Step([Tour] { Tour->Mouse->Button(false); }, .4f);
+	Step([this, Draft] { TestTrue(TEXT("The reason stays in the viewport after the mouse is released"), !Draft().IsActive() && Draft().Has(ERailwayIssueSeverity::Error) && RailwayDraftBar::IsShown()); });
+	Step([User] { User.Shot(TEXT("23_RefusedInBar"), true); }, .1f);
+	Step([Tour] { Tour->Mouse->Press(EKeys::Escape); Tour->S().Hold = ERailwayHold::Start; Tour->S().Changed(); });
 	Step([this, Before] { TestEqual(TEXT("Nothing changed"), Dump(), *Before); });
 
 	// Height profile: drag a point, type values, add cant. Both ways of the cursor.
