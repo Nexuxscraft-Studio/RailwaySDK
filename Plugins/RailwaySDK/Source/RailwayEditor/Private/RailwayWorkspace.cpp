@@ -283,6 +283,10 @@ bool CanArrange(FText& Error)
 {
 	if (GEditor->PlayWorld || GEditor->IsPlaySessionInProgress()) Error = LOCTEXT("ResetPlaying", "The windows cannot be arranged while the game is running. Stop Play In Editor first.");
 	else if (FRailwayTrackDraft::Get().IsActive()) Error = LOCTEXT("ResetDraft", "A change of the track is not applied yet. Press Apply or Cancel first.");
+	// Their windows would be closed without their questions, also while they create, import or roll back.
+	else if (SRailwayRouteWizard::Current()) Error = LOCTEXT("ResetWizard", "The window New Route is open. Finish there or close it, then arrange the windows.");
+	else if (SRailwayGeodataWindow::Current()) Error = LOCTEXT("ResetGeodata", "The window Import Geodata is open. Finish there or close it, then arrange the windows.");
+	else if (SRailwayLandscapeWindow::Current()) Error = LOCTEXT("ResetLandscape", "The window Generate Landscape is open. Finish there or close it, then arrange the windows.");
 	else return true;
 	return false;
 }
@@ -369,7 +373,7 @@ void RailwayWorkspace::AskToResetLayout()
 {
 	FText Error;
 	if (!CanArrange(Error)) { Ask(EAppMsgType::Ok, EAppReturnType::Ok, Error); return; }
-	if (Ask(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("ResetAsk2", "Arrange the windows of the level editor for work on routes?\n\nLeft: Route Outliner and Outliner. Right: Route Properties, Track Placement, Track Snapping and Details. Height Profile, Route Validation and Content Browser are closed and open below the viewport.\n\nYour present arrangement is replaced. To keep it, press No and save it first with Window > Save Layout. Routes, tracks and levels are not changed.\n\nAll other windows are closed, also the ones for a new route, geodata and Landscape with what is typed there. Editors of saved assets open again; save new assets first.")) != EAppReturnType::Yes) return;
+	if (Ask(EAppMsgType::YesNo, EAppReturnType::No, LOCTEXT("ResetAsk3", "Arrange the windows of the level editor for work on routes?\n\nLeft: Route Outliner and Outliner. Right: Route Properties, Track Placement, Track Snapping and Details. Height Profile, Route Validation and Content Browser are closed and open below the viewport.\n\nYour present arrangement is replaced. To keep it, press No and save it first with Window > Save Layout. Routes, tracks and levels are not changed.\n\nAll other windows are closed. Editors of saved assets open again; save new assets first.")) != EAppReturnType::Yes) return;
 	if (!ResetLayout(Error)) Ask(EAppMsgType::Ok, EAppReturnType::Ok, Error);
 }
 

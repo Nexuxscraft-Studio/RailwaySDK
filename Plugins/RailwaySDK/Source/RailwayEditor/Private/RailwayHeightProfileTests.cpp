@@ -812,6 +812,7 @@ bool FRailwayProfileFlatTest::RunTest(const FString&)
 		TestTrue(TEXT("Drag"), Q.BeginDrag(*Hit, From));
 		for (int32 I = 1; I <= Moves; ++I)
 		{
+			if (Moves > 1) Q.SetSize({900, I % 2 ? 480. : 500.}); // a text beside it wraps
 			Q.DragTo(From + FVector2D(0, -60. * I / Moves), true, Error);
 			Q.Update();
 		}
@@ -822,7 +823,6 @@ bool FRailwayProfileFlatTest::RunTest(const FString&)
 	};
 	const double Once = Drag(1), Often = Drag(20);
 	TestTrue(FString::Printf(TEXT("Same height with 1 and 20 moves: %.4f and %.4f m, before %.4f m"), Once, Often, P.Desc().Profile[0].Elevation), FMath::Abs(Once - Often) < 1e-6 && Once > P.Desc().Profile[0].Elevation);
-	P = {};
 	Made.Clean(*this, Before);
 	return true;
 }
@@ -884,6 +884,15 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 		ReadAll(Q);
 		TestTrue(FString::Printf(TEXT("Same heights to the last bit; longest wait of the editor %.2f ms"), Q.Terrain().GetLongestStep() * 1000), Equal(Q) && Q.Terrain().Problem().IsEmpty());
 		TestTrue(TEXT("The editor does not wait for a tile"), Q.Terrain().GetLongestStep() < .1);
+		const auto Copies = [Tiles]
+		{
+			TSet<const URailwayTerrainCorridorAsset*> All;
+			for (TObjectIterator<URailwayTerrainCorridorAsset> It; It; ++It) if (It->GetOutermost() == GetTransientPackage() && It->RouteDefinitionId == Tiles->RouteDefinitionId) All.Add(*It);
+			return All;
+		};
+		FRailwayProfileTerrain::WaitForAll();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		const auto Used = Copies(); // by the profiles above
 		for (int32 I = 0; I < 6; ++I)
 		{ // closed while a tile is being read
 			Forget();
@@ -896,9 +905,7 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 		FRailwayProfileTerrain::WaitForAll();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		// The copies that the other thread read from are gone.
-		int32 Copies = 0;
-		for (TObjectIterator<URailwayTerrainCorridorAsset> It; It; ++It) Copies += It->GetOutermost() == GetTransientPackage() && It->RouteDefinitionId == Tiles->RouteDefinitionId && It->HasAnyFlags(RF_Standalone);
-		TestEqual(TEXT("Copies that nothing deletes"), Copies, 0);
+		TestEqual(TEXT("Copies that nothing deletes"), Copies().Difference(Used).Num(), 0);
 		// A side distance typed while a tile is on its way: the heights belong to the new one.
 		Forget();
 		FRailwayHeightProfile Other;
@@ -927,6 +934,10 @@ bool FRailwayProfileTerrainTest::RunTest(const FString&)
 			TestTrue(TEXT("The reason is shown: ") + Bad.Terrain().Problem(), !Bad.Terrain().IsBusy() && Bad.Terrain().Problem().Contains(TEXT("changed since the analysis")));
 			TestTrue(TEXT("No height is made up"), Bad.Terrain().Missing() > 499);
 			FFileHelper::SaveArrayToFile(Bytes, *File);
+			IFileManager::Get().SetTimeStamp(*File, FDateTime::UtcNow() + FTimespan::FromSeconds(5)); // Unreal reads whole seconds
+			Bad.Update();
+			ReadAll(Bad);
+			TestTrue(TEXT("Read again after the file is restored: ") + Bad.Terrain().Problem(), Equal(Bad) && Bad.Terrain().Problem().IsEmpty());
 		}
 	}
 

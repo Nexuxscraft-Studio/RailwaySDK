@@ -17,6 +17,7 @@ public:
 
 	FRailwayHeightProfile();
 	~FRailwayHeightProfile();
+	UE_NONCOPYABLE(FRailwayHeightProfile); // it is registered with the asset registry
 
 	// What is shown
 	/** Follows selection, saved data and draft. False: there is no track. */

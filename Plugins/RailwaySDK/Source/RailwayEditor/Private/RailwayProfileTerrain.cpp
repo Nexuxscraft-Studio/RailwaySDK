@@ -6,6 +6,7 @@
 #include "RailwayTerrainCorridor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "GeoDataSettings.h"
+#include "HAL/FileManager.h"
 #include <atomic>
 
 using namespace Railway::Track;
@@ -29,6 +30,7 @@ uint32 StateOf(const URailwayTerrainCorridorAsset& M)
 	for (const auto& Tile : M.Tiles) State = HashCombineFast(State, HashCombineFast(GetTypeHash(Tile.InputHash), GetTypeHash(Tile.ContentHash)));
 	return State;
 }
+/** Folders of the sources and the state of the files in them: after an error the user corrects one or the other. */
 FString FoldersOf(const URailwayTerrainCorridorAsset& M)
 {
 	TArray<FName> Names;
@@ -39,6 +41,11 @@ FString FoldersOf(const URailwayTerrainCorridorAsset& M)
 			Names.Add(FName(File.DataRoot));
 			All += URailwayGeoDataSettings::ResolveDataRoot(File.DataRoot) + TEXT("|");
 		}
+	for (const auto& File : M.Files)
+	{
+		const auto State = IFileManager::Get().GetStatData(*(URailwayGeoDataSettings::ResolveDataRoot(File.DataRoot) / File.Entry.RelativePath));
+		All += FString::Printf(TEXT("%lld %lld|"), State.FileSize, State.ModificationTime.GetTicks());
+	}
 	return All;
 }
 std::atomic<int32> TilesInWork = 0;
@@ -70,7 +77,7 @@ void FRailwayProfileTerrain::Follow(FName Route, const URailwayTerrainCorridorAs
 		if (Side >= 0) Reset();
 		return;
 	}
-	const FString NewSource = Route.ToString() + TEXT("|") + InManifest->OriginGroupHash + InManifest->PlanHash + InManifest->SourcesHash + FString::Printf(TEXT("|%u"), StateOf(*InManifest));
+	const FString NewSource = Route.ToString() + TEXT("|") + InManifest->OriginGroupHash + InManifest->PlanHash + InManifest->SourcesHash + TEXT("|") + InGeo->ComputeOriginGroupHash() + FString::Printf(TEXT("|%u"), StateOf(*InManifest));
 	// After an error the folders are compared too, because the user may have corrected them in the settings.
 	const bool bCorrected = !Error.IsEmpty() && InManifest == Manifest.Get() && FoldersOf(*InManifest) != Folders;
 	if (!bCorrected && InManifest == Manifest.Get() && InGeo == Geo.Get() && NewSource == Source && InSide == Side && IsSamePlan(Desc, Plan)) return;

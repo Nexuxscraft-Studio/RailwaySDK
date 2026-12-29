@@ -13,6 +13,7 @@
 #include "RailwayTrackTestTools.h"
 #include "RailwayWizardTestTools.h"
 #include "RailwayWorkspace.h"
+#include "SRailwayRouteWizard.h"
 #include "SLevelViewport.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SWindow.h"
@@ -88,6 +89,13 @@ bool FRailwayLayoutMeasureTest::RunTest(const FString&)
 	FText Error;
 	URailwayEditorSubsystem::Get()->OpenRoute(Route->Route.Get(), Error);
 	RailwayWorkspace::Open();
+	Step([this]
+	{
+		FText Why;
+		SRailwayRouteWizard::Open();
+		TestTrue(TEXT("Not while a window with work of its own is open"), !ResetLayout(Why) && Why.ToString().Contains(TEXT("New Route")));
+		SRailwayRouteWizard::CloseNow();
+	}, .5f);
 	Step([this] { FText Why; TestTrue(TEXT("Reset: ") + Why.ToString(), ResetLayout(Why)); }, 4);
 	Step([this]
 	{

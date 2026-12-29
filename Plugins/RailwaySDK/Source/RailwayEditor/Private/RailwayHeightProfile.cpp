@@ -115,7 +115,8 @@ double FRailwayHeightProfile::GradeAt(double S) const { return Geometry ? Geomet
 
 void FRailwayHeightProfile::SetSize(const FVector2D& NewSize)
 {
-	if (Size.Equals(NewSize, 0.01)) return;
+	// A text beside the drawing may wrap while a point is held. The point stays below the mouse; the new size counts afterwards.
+	if (Held || Size.Equals(NewSize, 0.01)) return;
 	Size = NewSize;
 	if (bFit) Fit();
 	else LimitView();

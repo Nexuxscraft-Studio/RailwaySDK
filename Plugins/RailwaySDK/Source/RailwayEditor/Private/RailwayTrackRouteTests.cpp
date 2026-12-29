@@ -1264,7 +1264,7 @@ bool FRailwayChangeTourTest::RunTest(const FString&)
 		return true;
 	}
 	const auto Tour = MakeShared<FTrackTour>();
-	const auto Profile = MakeShared<FProfileHand>(FProfileHand{*this});
+	const TSharedRef<FProfileHand> Profile = MakeShareable(new FProfileHand{*this});
 	auto& T = *Tour;
 	const auto Step = [this](TFunction<void()> Do, float Pause = .25f)
 	{
