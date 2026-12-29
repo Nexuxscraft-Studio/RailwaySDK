@@ -4,6 +4,7 @@
 #include "Editor/TransBuffer.h"
 #include "EngineUtils.h"
 #include "RailwayEditorTestTools.h"
+#include "RailwayTrackConstruction.h"
 #include "RailwayTrackLaying.h"
 #include "RailwayTrackProperties.h"
 #include "RailwayTrackSettings.h"
@@ -132,6 +133,27 @@ struct FBench
 		return Count;
 	}
 };
+/** Like the field Track Construction for these selected items: both objects get the value, then each of them its event. Returns what the field shows. */
+inline TArray<TStrongObjectPtr<URailwayConstructionChoice>> ChooseConstruction(const TArray<FRailwaySelectionItem>& Items, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual)
+{
+	TArray<TStrongObjectPtr<URailwayConstructionChoice>> Pair;
+	TArray<const UObject*> Objects;
+	for (int32 I = 0; I < 2; ++I)
+	{
+		Pair.Emplace_GetRef(NewObject<URailwayConstructionChoice>())->Items = Items;
+		Objects.Add(Pair[I].Get());
+	}
+	URailwayConstructionChoice::Read(Pair, RailwayTrackConstruction::Find(Items));
+	auto* Property = URailwayConstructionChoice::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URailwayConstructionChoice, Visual));
+	for (const auto& One : Pair) One->PreEditChange(Property);
+	for (const auto& One : Pair) One->Visual = Visual;
+	for (const auto& One : Pair)
+	{
+		FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet, Objects);
+		One->PostEditChangeProperty(Event);
+	}
+	return Pair;
+}
 inline bool Undo() { return GEditor->UndoTransaction(); }
 inline bool Redo() { return GEditor->RedoTransaction(); }
 inline bool HasTrackIssue(FName Code)

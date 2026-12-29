@@ -819,9 +819,9 @@ Cook, Win64 Shipping package and run of an invented route: 574 packages, 0 error
 NOT RUN: package with terrain and track together, source control, view from above, memory and long tracks.
 See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_PLACEMENT_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_07_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_07_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_PLACEMENT_MATHEMATICS.md).
 
-## Build 006.8 — RailwayEditor track geometry and profile editing (implemented and accepted by the owner, not merged)
+## Build 006.8 — RailwayEditor track geometry and profile editing (accepted by the owner, merged in PR 52)
 
-Branch `feature/build006-08-track-geometry-profile-editing` from `master` at `b0d0bb5`. Date: 2026-12-27. Not merged.
+Branch `feature/build006-08-track-geometry-profile-editing` from `master` at `b0d0bb5`. Date: 2026-12-27. Merged as `8921f6f`.
 
 - Laid track can be changed without laying it again: numbers in Route Properties, handles in the viewport, and the new window Height Profile with heights, vertical curves, cant, plan and terrain. One unsaved preview for all of them; Apply is one undo step.
 - Start, end or both ends stay; heights or gradients are kept. Connected track never moves; a change that would open a connection is refused.
@@ -837,3 +837,23 @@ Dragging in a track with 10,000 segments takes about 49 ms per step. An elevatio
 Manual check: **passed**, reported by the owner on 2026-12-28. The findings about the user interface are [binding for 006.10](Docs/RailwayEditor/BUILD006_10_UI_REQUIREMENTS.md).
 NOT RUN: Play with a player character, view from above, GPU time and memory, source control.
 See [quickstart with the owner's check](Docs/RailwayEditor/TRACK_GEOMETRY_EDITING_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_08_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_08_REVIEW.md), [mathematics](Docs/RailwayEditor/TRACK_EDITING_MATHEMATICS.md), [requirements for later builds](Docs/RailwayEditor/FUTURE_TRACK_REFERENCES.md).
+
+## Build 006.9 — track visuals and terrain integration (part A implemented, in review; part B not started)
+
+Branch `feature/build006-09-track-visuals-terrain-integration` from `master` at `8921f6f`. Date: 2026-12-28. Not merged.
+
+Planning: inventory, proposals and decisions, approved by the owner on 2026-12-28 for part A.
+
+**Part A, track visuals**
+
+- Several constructions on one track, with a soft transition between two ballast beds. Geometry, IDs and connections do not change. They follow Split, Join, Reverse and changes of length.
+- Defects at joints of connected tracks reproduced and fixed: sleepers in the same place, open trackbeds.
+- Simple trackbeds (ballast, solid slab), stated gauge with refusal, synthetic steel sleeper.
+- Range, construction, transition and own copies in Route Properties and Height Profile; no new window.
+- Track asset, visual and trackbed definitions: schema 2. Routes of 006.8 open unchanged. 006.8 shows files of 006.9 but refuses to change them ([details](Docs/RailwayEditor/Build006_09/SCHEMA_AND_DOWNGRADE.md)).
+- Join accepts tracks with different constructions. No new dependency.
+
+Checks on `95f389d`: Development Editor (`-DisableAdaptiveUnity`) and Win64 Shipping built; 127/127 with D3D12 and official DGM1, one after another, and 110/110 with NullRHI, 2 of them only note a missing switch; restart in two processes; cook, package and Shipping run with two connected tracks and several constructions: 600 packages, 0 errors, 0 warnings. Files exchanged with a real build of 006.8 in both directions. No graphics reset.
+Two independent reviews: no critical, two high findings, both fixed. The full D3D12 run then showed a crash when the deletion of a track is undone; fixed, with a test. The fixes and the editor panel were not reviewed again.
+NOT RUN: the owner's check by hand, frame rate and GPU memory, source control, direct comparison of the rebuild time while dragging.
+See [quickstart with the owner's check (German)](Docs/RailwayEditor/TRACK_VISUALS_QUICKSTART.md), [validation](Docs/RailwayEditor/BUILD006_09_A_VALIDATION.md), [review](Docs/RailwayEditor/REVIEWS/BUILD006_09_A_REVIEW.md), [plan and decisions (German)](Docs/RailwayEditor/Build006_09/README.md).

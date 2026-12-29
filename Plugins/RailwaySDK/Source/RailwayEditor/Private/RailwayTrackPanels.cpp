@@ -4,6 +4,7 @@
 #include "PropertyEditorModule.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayTrackProperties.h"
+#include "RailwayTrackRange.h"
 #include "RailwayTrackSettings.h"
 #include "RailwayTrackText.h"
 #include "RailwayTrackTools.h"
@@ -339,6 +340,52 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeHeightsRule()
 		+ SSegmentedControl<ERailwayChangeHeights>::Slot(ERailwayChangeHeights::KeepGradients).Text(LOCTEXT("KeepGradients", "Keep Gradients"));
 }
 
+TSharedRef<SWidget> RailwayTrackPanels::MakeRange()
+{
+	// Stations as in Marked Place and in the height profile: of the track that is shown. The range itself keeps saved stations.
+	const auto Shown = [](bool bFrom) -> TOptional<double>
+	{
+		const auto Range = FRailwayTrackRange::Get().Now();
+		if (!Range) return {};
+		return FMath::GridSnap(FRailwayTrackDraft::Get().ToShown(Range->Track, bFrom ? Range->From : Range->To), 1e-4);
+	};
+	const auto OneTrack = [] { return !FRailwayTrackRange::Get().SelectedTrack().IsNone(); };
+	const auto Field = [Shown](bool bFrom, FName Tag, const FText& Empty, const FText& Tip)
+	{
+		return SNew(SNumericEntryBox<double>).Tag(Tag).MinDesiredValueWidth(70).UndeterminedString(Empty).ToolTipText(Tip)
+			.Value_Lambda([=] { return Shown(bFrom); })
+			.OnValueCommitted_Lambda([=](double Value, ETextCommit::Type How)
+			{
+				if (How == ETextCommit::OnCleared) return;
+				if (const auto Old = Shown(bFrom); Old && FMath::Abs(Value - *Old) < 1e-6) return; // only left the field
+				auto& Range = FRailwayTrackRange::Get();
+				FText Error;
+				if (!Range.Type(bFrom, FRailwayTrackDraft::Get().ToSaved(Range.SelectedTrack(), Value), Error)) RailwayTrackSelection::Tell(Error);
+			});
+	};
+	const auto Slot = []
+	{
+		auto New = SWrapBox::Slot();
+		New.VAlign(VAlign_Center);
+		return New;
+	};
+	const TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 4))
+		.ToolTipText_Lambda([OneTrack] { return OneTrack() ? FText() : LOCTEXT("RangeOneTrack", "A range belongs to one track. Select only one track to use it."); })
+		+ Slot()[SNew(STextBlock).Text(LOCTEXT("RangeLabel", "Range (m)")).ToolTipText(LOCTEXT("RangeTip", "Part of the selected track that Track Construction applies to. Empty: the whole track. Select neighbouring segments, enter stations, or drag in the row of stations of the Height Profile."))]
+		+ Slot()[Field(true, TEXT("Range.From"), LOCTEXT("RangeFromEmpty", "start"), LOCTEXT("RangeFromTip", "From: station in metres from the start of the track. Behind the end of the range, the range goes on to the end of the track."))]
+		+ Slot()[SNew(STextBlock).Text(LOCTEXT("RangeTo", "to"))]
+		+ Slot()[Field(false, TEXT("Range.To"), LOCTEXT("RangeToEmpty", "end"), LOCTEXT("RangeToTip", "To: station in metres from the start of the track. Before the start of the range, the range begins at the start of the track."))]
+		+ Slot()[RailwayUi::Button(TEXT("Range.Whole"), LOCTEXT("RangeWhole", "Whole Track"), [] { FRailwayTrackRange::Get().Clear(); }, false, LOCTEXT("RangeWholeTip", "Remove the range. Track Construction applies to the whole track again. The track does not change."),
+			TAttribute<bool>::CreateLambda([] { return FRailwayTrackRange::Get().Now().IsSet(); }))]
+		+ Slot()[RailwayUi::Button(TEXT("Range.Selected"), LOCTEXT("RangeSelected", "Selected Segments"), []
+		{
+			FText Error;
+			if (!FRailwayTrackRange::Get().SetFromSelection(Error)) RailwayTrackSelection::Tell(Error);
+		}, false, LOCTEXT("RangeSelectedTip", "Take the selected segments or sections as range. Several neighbouring ones are taken without this button; one alone stands for its whole track."), TAttribute<bool>::CreateLambda(OneTrack))];
+	Row->SetEnabled(TAttribute<bool>::CreateLambda(OneTrack));
+	return Row;
+}
+
 TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
 {
 	const auto Save = [] { URailwayTrackSettings::Get().SaveConfig(); URailwayTrackSettings::Get().Changed(); };
@@ -404,7 +451,9 @@ TSharedRef<SWidget> RailwayTrackPanels::MakeChange()
 			SNew(STextBlock).Tag(TEXT("Track.JoinState")).AutoWrapText(true).Text_Static(&RailwayTrackCommands::DescribeJoin)
 			.Visibility_Lambda([] { return RailwayTrackCommands::DescribeJoin().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)[MakeDraft()];
+		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)[MakeDraft()]
+		// Below the draft, so that Apply and Cancel stay where they are in a low panel.
+		+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)[MakeRange()];
 }
 
 #undef LOCTEXT_NAMESPACE

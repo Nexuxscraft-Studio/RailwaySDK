@@ -28,9 +28,10 @@ const FName RailwayGeneratedTag(TEXT("RailwayGenerated"));
 struct FRailwayChunkJob
 {
 	Railway::Rendering::FChunkRange Range;
-	Railway::Rendering::FCompiledTrackVisualPtr Visual;
+	std::shared_ptr<const Railway::Rendering::FConstructionPlan> Plan;
 	std::shared_ptr<const Railway::Track::FTrackAlignment> Track;
 	uint64 Generation = 0;
+	bool Meshes = true; // false: only sleepers and fasteners
 	bool Rails = false, Bed = false, Instances = false, Fasteners = false, Collect = false, Success = false;
 	std::atomic<bool> Cancel{false};
 	double Submitted = 0, QueueMs = 0, WorkerMs = 0, PlacementMs = 0;
@@ -42,17 +43,20 @@ struct FRailwayChunkJob
 	TArray<FMeshDescription> Descriptions;
 	TArray<FText> ConversionErrors;
 
+	const Railway::Rendering::FConstructionRange& Part() const { return Plan->Ranges[Range.Construction]; }
+
 	void Run()
 	{
 		using namespace Railway::Rendering;
+		const auto* Visual = Part().Visual.get();
 		const double Start = FPlatformTime::Seconds();
 		QueueMs = (Start - Submitted) * 1000;
-		Levels.resize(Visual->Settings.Lods.size());
+		Levels.resize(Meshes ? Visual->Settings.Lods.size() : 0);
 		Descriptions.SetNum(int32(Levels.size()));
 		for (int32 L = 0; L < int32(Levels.size()); ++L)
 		{
 			FSamplingStats Stats;
-			FChunkMeshRequest Request{&Range, L, Rails, Bed, Collect && !L ? &Cuts : nullptr};
+			FChunkMeshRequest Request{&Range, L, Rails, Bed, Collect && !L ? &Cuts : nullptr, Plan->Blends};
 			FRenderReport Issues;
 			const auto Status = BuildChunkMesh(*Track, *Visual, Request, Levels[L], Stats, Issues, &Cancel);
 			Local.Issues.insert(Local.Issues.end(), Issues.Issues.begin(), Issues.Issues.end());
@@ -60,7 +64,7 @@ struct FRailwayChunkJob
 			if (!Railway::Rendering::Unreal::ToMeshDescription(Levels[L], Descriptions[L], ConversionErrors)) return;
 		}
 		const double Placement = FPlatformTime::Seconds();
-		if (Instances && (PlaceSleepers(*Track, *Visual, Range, Sleepers, Local) != ERenderStatus::Ok ||
+		if (Instances && (PlaceSleepers(*Track, *Visual, Range, Sleepers, Local, &Part().Sleepers) != ERenderStatus::Ok ||
 			(Fasteners && PlaceFasteners(*Visual, Sleepers, Clips, Local) != ERenderStatus::Ok))) return;
 		const double Finish = FPlatformTime::Seconds();
 		PlacementMs = (Finish - Placement) * 1000;
@@ -81,9 +85,11 @@ struct FRailwayStreamState
 	};
 	struct FSlot
 	{
-		uint64 Hash = 0;
+		uint64 MeshHash = 0, InstanceHash = 0;
+		int32 Construction = INDEX_NONE; // index in the resolved assets
 		FBox Bounds{ForceInit};
-		bool Wanted = false, Dirty = true, Failed = false, Previewed = false;
+		// Dirty: something has to be built; MeshDirty: also rails and trackbed.
+		bool Wanted = false, Dirty = true, MeshDirty = true, Failed = false, Previewed = false;
 		uint32 Vertices = 0, Triangles = 0, Instances = 0;
 		Railway::Rendering::FRenderReport Issues;
 		FString Error;
@@ -91,11 +97,17 @@ struct FRailwayStreamState
 	};
 	TArray<FSlot> Slots;
 	TArray<FPending> Pending;
-	Railway::Rendering::FCompiledTrackVisualPtr Visual;
+	TArray<FRailwayTrackConstruction> Constructions; // as requested
+	Railway::Rendering::FTrackSurroundings Around;
+	/** Constructions with the values of this track and component. */
+	struct FPrepared { Railway::Rendering::FCompiledTrackVisualPtr Given, Visual; };
+	TArray<FPrepared> Prepared;
+	FVector4d PreparedFor{0, 0, 0, 0};
+	std::shared_ptr<const Railway::Rendering::FConstructionPlan> Plan;
 	std::shared_ptr<const Railway::Track::FTrackAlignment> Committed;
 	FRailwayPreviewOptions Preview;
 	TArray<FRailwayStationRange> Highlights;
-	uint32 Cancelled = 0, Stale = 0, Regenerated = 0;
+	uint32 Cancelled = 0, Stale = 0, RebuiltMeshes = 0, RebuiltInstances = 0;
 	uint8 Flags = 0;
 	Railway::Rendering::FRenderReport BaseReport;
 	bool Rebuilding = false;
@@ -129,7 +141,8 @@ void URailwayTrackRenderComponent::Reconcile(bool bClear)
 	{
 		Stream.reset();
 		HighlightMaterial = nullptr;
-		ResolvedAssets = {};
+		ResolvedAssets.Reset();
+		GivenAssets.Reset();
 		PreviewMaterial = nullptr;
 		for (UStaticMeshComponent* Part : ChunkMeshComponents)
 		{
@@ -158,18 +171,22 @@ void URailwayTrackRenderComponent::Reconcile(bool bClear)
 }
 
 #if WITH_EDITOR
-void URailwayTrackRenderComponent::WatchDefinitions(URailwayTrackVisualDefinition* Definition)
+void URailwayTrackRenderComponent::WatchDefinitions(TConstArrayView<URailwayTrackVisualDefinition*> Definitions)
 {
 	Watched.Reset();
 	bDefinitionChanged = false;
-	if (!Definition) return;
-	Watched.Add(Definition);
 	auto Watch = [this](const auto& Ref) { if (auto* Object = Ref.Get()) Watched.Add(Object); };
-	Watch(Definition->RailMesh);
-	Watch(Definition->RailProfile);
-	Watch(Definition->Sleeper);
-	Watch(Definition->Trackbed);
-	for (const auto& Clip : Definition->Fasteners) Watch(Clip);
+	for (auto* Definition : Definitions)
+	{
+		if (!Definition) continue;
+		Watched.Add(Definition);
+		Watch(Definition->RailMesh);
+		Watch(Definition->RailProfile);
+		Watch(Definition->Sleeper);
+		Watch(Definition->Trackbed);
+		for (const auto& Clip : Definition->Fasteners) Watch(Clip);
+	}
+	if (Watched.IsEmpty()) return;
 	if (!PropertyHandle.IsValid())
 	{
 		PropertyHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddWeakLambda(this,
@@ -240,9 +257,33 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 	const Railway::Rendering::FCompiledTrackVisual* Compiled, const Railway::Rendering::FRenderReport* Diagnostics,
 	const FRailwayResolvedVisualAssets* Assets)
 {
-	using namespace Railway::Rendering;
+	TArray<FRailwayTrackConstruction> One;
+	auto& Only = One.AddDefaulted_GetRef();
+	if (Compiled) Only.Visual = std::make_shared<const Railway::Rendering::FCompiledTrackVisual>(*Compiled);
+	if (Assets) Only.Assets = *Assets;
+	RequestRebuild(MoveTemp(One), {}, Diagnostics);
+}
+
+void URailwayTrackRenderComponent::RequestRebuild(TArray<FRailwayTrackConstruction>&& Constructions,
+	Railway::Rendering::FTrackSurroundings Around, const Railway::Rendering::FRenderReport* Diagnostics)
+{
 	check(IsInGameThread());
 	if (IsRunningCommandlet() || IsTemplate() || (Stream && Stream->Rebuilding)) return;
+	if (!Stream)
+	{
+		Reconcile(true); // undo can bring back a deleted component that still lists its old parts
+		Stream = std::make_shared<FRailwayStreamState>();
+	}
+	GivenAssets.Reset();
+	for (auto& Part : Constructions) GivenAssets.Add(MoveTemp(Part.Assets)); // where the garbage collector sees them
+	Stream->Constructions = MoveTemp(Constructions);
+	Stream->Around = MoveTemp(Around);
+	Rebuild(Diagnostics);
+}
+
+void URailwayTrackRenderComponent::Rebuild(const Railway::Rendering::FRenderReport* Diagnostics)
+{
+	using namespace Railway::Rendering;
 #if WITH_EDITOR
 	TGuardValue<ITransaction*> Guard(GUndo, nullptr);
 #endif
@@ -257,67 +298,150 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 	RenderState = ERailwayRenderState::Building;
 	Report.Issues.clear();
 	LastError.Reset();
-	FCompiledTrackVisual Visual;
-	if (Compiled) Visual = *Compiled;
-	if (Source)
-	{
-		Visual.Gauge = {Source->GaugeMeters, Source->GaugeMeasurementDepthMeters, Source->CantReferenceWidthMeters};
-	}
-	if (Visual.Sleepers && SleeperSpacingOverrideMeters != 0)
-		Visual.Sleepers->Spacing = SleeperSpacingOverrideMeters;
-	Visual.Settings.PositionScale = 100;
-	Visual.Settings.Lods[0] = {Settings.ChordError, FMath::DegreesToRadians(Settings.FrameAngle),
-		Settings.MaxSpacing, Settings.MinSpacing, Settings.MaxDepth};
-	std::vector<FChunkRange> Ranges;
-	if (PartitionVisualAlignment(*Input, Visual, Ranges, Report) != ERenderStatus::Ok || Ranges.empty())
-	{
-		Fail(TEXT("Cannot partition alignment into rail chunks."));
-		return;
-	}
-	if (!Stream) Stream = std::make_shared<FRailwayStreamState>();
+	Rejected.Reset();
 	auto& State = *Stream;
+
+	// The same construction is prepared once, however often it is used, and kept while only the track changes.
+	const auto Prepare = [&](const FCompiledTrackVisualPtr& Given)
+	{
+		FCompiledTrackVisual Visual;
+		if (Given) Visual = *Given;
+		if (Source)
+		{
+			Visual.Gauge = {Source->GaugeMeters, Source->GaugeMeasurementDepthMeters, Source->CantReferenceWidthMeters};
+		}
+		if (Visual.Sleepers && SleeperSpacingOverrideMeters != 0)
+			Visual.Sleepers->Spacing = SleeperSpacingOverrideMeters;
+		Visual.Settings.PositionScale = 100;
+		Visual.Settings.Lods[0] = {Settings.ChordError, FMath::DegreesToRadians(Settings.FrameAngle),
+			Settings.MaxSpacing, Settings.MinSpacing, Settings.MaxDepth};
+		return std::make_shared<const FCompiledTrackVisual>(MoveTemp(Visual));
+	};
+	const FVector4d Common(Source ? Source->GaugeMeters : -1, Source ? Source->GaugeMeasurementDepthMeters : 0,
+		Source ? Source->CantReferenceWidthMeters : 0, SleeperSpacingOverrideMeters);
+	if (State.PreparedFor != Common || !(BuiltSettings == Settings)) State.Prepared.Reset();
+	State.PreparedFor = Common;
+	TArray<FRailwayStreamState::FPrepared> Prepared;
+	const auto Find = [&](const FCompiledTrackVisualPtr& Given)
+	{
+		const auto Same = [&](const auto& P) { return P.Given == Given; };
+		if (const auto* Known = Prepared.FindByPredicate(Same)) return Known->Visual;
+		const auto* Old = State.Prepared.FindByPredicate(Same);
+		return Prepared.Add_GetRef({Given, Old ? Old->Visual : Prepare(Given)}).Visual;
+	};
+	const double Length = Input->GetHorizontalLength();
+	std::vector<FVisualSpan> Spans;
+	TArray<FRailwayResolvedVisualAssets> NewAssets;
+	for (const auto& Part : State.Constructions)
+	{
+		if (!Spans.empty() && Part.StartMeters >= Length) break; // a temporary track can be shorter
+		Spans.push_back({Part.StartMeters, Part.BlendMeters, Find(Part.Visual)});
+		NewAssets.Add(GivenAssets[NewAssets.Num()]);
+	}
+	const auto Plan = std::make_shared<FConstructionPlan>();
+	while (PlanConstructions(*Input, Spans, State.Around, *Plan, Report) != ERenderStatus::Ok)
+	{
+		const int32 Bad = Plan->Rejected;
+		if (Bad < 0 || State.Constructions[Bad].Name.IsEmpty() || !State.Constructions[Bad].Visual || Spans[Bad].Visual == Find(nullptr))
+		{
+			Fail(TEXT("Cannot partition alignment into rail chunks."));
+			return;
+		}
+		// Only its own part of the track changes to simple rails.
+		Rejected.AddUnique(State.Constructions[Bad].Name);
+		for (int32 I = 0; I < NewAssets.Num(); ++I)
+			if (State.Constructions[I].Visual == State.Constructions[Bad].Visual)
+			{
+				Spans[I].Visual = Find(nullptr);
+				NewAssets[I] = {};
+			}
+	}
+	State.Prepared = MoveTemp(Prepared);
 	State.Abort();
-	State.Regenerated = 0;
-	const int32 N = int32(Ranges.size());
-	for (int32 I = N; I < Chunks.Num(); ++I) ReleaseChunk(I);
-	ChunkMeshComponents.SetNum(N);
-	State.Slots.SetNum(N);
-	Chunks.Reset(N);
+	State.RebuiltMeshes = State.RebuiltInstances = 0;
+	const int32 N = int32(Plan->Chunks.size());
 	const uint8 Flags = int32(bShowRails) | (bShowTrackbed << 1) | (bShowSleepers << 2) |
 		(bShowFasteners << 3) | (bUseHISM << 4)
 #if !UE_BUILD_SHIPPING
 		| (bCollectSamplerCuts << 5)
 #endif
 		;
-	const FRailwayResolvedVisualAssets Empty;
-	const auto& NewAssets = Assets ? *Assets : Empty;
-	const bool CommonChange = !State.Visual || Flags != State.Flags ||
-		ResolvedAssets.Meshes != NewAssets.Meshes || ResolvedAssets.LodScreenSizes != NewAssets.LodScreenSizes ||
-		(Visual.Sleepers && (!State.Visual->Sleepers || State.Visual->Sleepers->Spacing != Visual.Sleepers->Spacing)) ||
-		ResolvedAssets.FastenerOverrides.Num() != NewAssets.FastenerOverrides.Num() ||
-		[&]() {
-			for (const auto& Pair : NewAssets.FastenerOverrides)
+	const bool CommonChange = !State.Plan || Flags != State.Flags;
+
+	// A border that moves changes the number of chunks. Those with the same content keep their components; the others
+	// keep showing what is there until their new meshes are ready.
+	TArray<int32> From;
+	From.Init(INDEX_NONE, N);
+	{
+		TArray<int32> Left, Open;
+		TMultiMap<uint64, int32> ByHash;
+		for (int32 I = 0; I < State.Slots.Num(); ++I)
+			if (I < N && State.Slots[I].MeshHash == Plan->MeshHashes[I]) From[I] = I;
+			else ByHash.Add(State.Slots[I].MeshHash, I);
+		for (int32 I = 0; I < N; ++I)
+		{
+			if (From[I] != INDEX_NONE) continue;
+			if (const int32* Old = ByHash.Find(Plan->MeshHashes[I]))
 			{
-				const auto* Old = ResolvedAssets.FastenerOverrides.Find(Pair.Key);
-				if (!Old || !Old->OrderIndependentCompareEqual(Pair.Value)) return true;
+				From[I] = *Old;
+				ByHash.RemoveSingle(Plan->MeshHashes[I], From[I]);
 			}
-			return false;
-		}();
-	const bool MaterialsChanged = ResolvedAssets.Materials != NewAssets.Materials;
+			else Open.Add(I);
+		}
+		ByHash.GenerateValueArray(Left);
+		Left.Sort();
+		for (int32 I = 0; I < Left.Num(); ++I)
+			if (I < Open.Num()) From[Open[I]] = Left[I];
+			else ReleaseChunk(Left[I]);
+	}
+	TArray<int32> To;
+	To.Init(INDEX_NONE, State.Slots.Num());
+	TArray<FRailwayStreamState::FSlot> Slots;
+	TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+	Slots.SetNum(N);
+	Parts.SetNum(N);
+	for (int32 I = 0; I < N; ++I)
+		if (const int32 Old = From[I]; Old != INDEX_NONE)
+		{
+			Slots[I] = MoveTemp(State.Slots[Old]);
+			Parts[I] = ChunkMeshComponents[Old];
+			To[Old] = I;
+		}
+	State.Slots = MoveTemp(Slots);
+	ChunkMeshComponents = MoveTemp(Parts);
+	for (int32& Index : InstanceChunkIndices) Index = To[Index];
+
+	Chunks.Reset(N);
+	const auto SameOverrides = [](const FRailwayResolvedVisualAssets& A, const FRailwayResolvedVisualAssets& B)
+	{
+		if (A.FastenerOverrides.Num() != B.FastenerOverrides.Num()) return false;
+		for (const auto& Pair : B.FastenerOverrides)
+		{
+			const auto* Old = A.FastenerOverrides.Find(Pair.Key);
+			if (!Old || !Old->OrderIndependentCompareEqual(Pair.Value)) return false;
+		}
+		return true;
+	};
 	bool Changed = CommonChange;
-	for (const auto& Range : Ranges)
+	TArray<bool> NewMaterials;
+	NewMaterials.Init(false, N);
+	for (const auto& Range : Plan->Chunks)
 	{
 		const int32 Index = Chunks.Add(Range);
 		auto& Slot = State.Slots[Index];
-		const uint64 Hash = HashChunk(Range, Visual, 0);
+		const auto& Assets = NewAssets[Range.Construction];
+		const auto* Before = ResolvedAssets.IsValidIndex(Slot.Construction) ? &ResolvedAssets[Slot.Construction] : nullptr;
 		auto* Part = ChunkMeshComponents[Index].Get();
 		const auto& Window = State.Preview.StationWindow;
 		const bool Previewing = State.Committed && (Window.S1Meters <= Window.S0Meters ||
 			(Range.S1.Value >= Window.S0Meters && Range.S0.Value <= Window.S1Meters));
-		Slot.Dirty |= Previewing || Slot.Previewed || Slot.Failed || CommonChange || Slot.Hash != Hash || !IsValid(Part) || Part->GetAttachParent() != this ||
+		Slot.MeshDirty |= Previewing || Slot.Previewed || Slot.Failed || CommonChange || !Before || Slot.MeshHash != Plan->MeshHashes[Index] ||
+			Before->LodScreenSizes != Assets.LodScreenSizes || !IsValid(Part) || Part->GetAttachParent() != this ||
 			!Part->IsRegistered() || !IsValid(Part->GetStaticMesh());
+		Slot.Dirty |= Slot.MeshDirty || Slot.InstanceHash != Plan->InstanceHashes[Index] || Before->Meshes != Assets.Meshes || !SameOverrides(*Before, Assets);
+		NewMaterials[Index] = !Before || Before->Materials != Assets.Materials;
 		Slot.Failed = false;
-		if (Slot.Dirty)
+		if (Slot.MeshDirty)
 		{
 			Slot.Issues.Issues.clear();
 			Slot.Error.Reset();
@@ -325,14 +449,16 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 				ReleaseChunk(Index);
 		}
 		Changed |= Slot.Dirty;
-		Slot.Hash = Hash;
-		if (!Slot.Dirty && (MaterialsChanged || (bBuiltWithVisual && !State.Committed)))
+		Slot.MeshHash = Plan->MeshHashes[Index];
+		Slot.InstanceHash = Plan->InstanceHashes[Index];
+		Slot.Construction = Range.Construction;
+		if (!Slot.MeshDirty && (NewMaterials[Index] || (bBuiltWithVisual && !State.Committed)))
 		{
 			Part->EmptyOverrideMaterials();
 			for (int32 M = 0; M < Part->GetStaticMesh()->GetStaticMaterials().Num(); ++M)
 			{
-				auto* Material = NewAssets.Materials.IsValidIndex(M) ? NewAssets.Materials[M].Get() : nullptr;
-				if (MaterialsChanged)
+				auto* Material = Assets.Materials.IsValidIndex(M) ? Assets.Materials[M].Get() : nullptr;
+				if (NewMaterials[Index])
 				{
 					auto* Surface = Material ? Material : UMaterial::GetDefaultMaterial(MD_Surface);
 					Part->GetStaticMesh()->GetStaticMaterials()[M].MaterialInterface = Surface;
@@ -341,7 +467,7 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 			}
 			++MeshRevision;
 		}
-		if (!Slot.Dirty) continue;
+		if (!Slot.MeshDirty) continue;
 		// Every centreline point lies in the ellipsoid with the two
 		// endpoints as foci and total path length as major diameter.
 		const auto Begin = Input->EvaluateTrackFrame(Range.S0);
@@ -354,28 +480,28 @@ void URailwayTrackRenderComponent::RequestRebuild(ERailwayRebuildMode,
 		// Include a provisional 5 m visual margin until precise component bounds exist.
 		Slot.Bounds = FBox(A.ComponentMin(B), A.ComponentMax(B)).ExpandBy(Minor + 500.);
 	}
-	if (MaterialsChanged && !CommonChange)
+	for (int32 I = 0; I < InstanceComponents.Num(); ++I)
 	{
-		for (int32 I = 0; I < InstanceComponents.Num(); ++I)
+		const int32 Index = InstanceChunkIndices[I];
+		if (!NewMaterials[Index] || State.Slots[Index].Dirty) continue;
+		const auto& Assets = NewAssets[Chunks[Index].Construction];
+		auto* Batch = InstanceComponents[I].Get();
+		if (!IsValid(Batch)) { State.Slots[Index].Dirty = true; continue; }
+		Batch->EmptyOverrideMaterials();
+		if (Batch->ComponentHasTag(TEXT("RailwaySleeper")))
 		{
-			auto* Batch = InstanceComponents[I].Get();
-			if (!IsValid(Batch)) { State.Slots[InstanceChunkIndices[I]].Dirty = true; continue; }
-			Batch->EmptyOverrideMaterials();
-			if (Batch->ComponentHasTag(TEXT("RailwaySleeper")))
-			{
-				if (NewAssets.Materials.IsValidIndex(NewAssets.SleeperMaterialIndex))
-					for (int32 M = 0; M < Batch->GetStaticMesh()->GetStaticMaterials().Num(); ++M)
-						Batch->SetMaterial(M, NewAssets.Materials[NewAssets.SleeperMaterialIndex]);
-			}
-			else if (auto* Map = NewAssets.FastenerOverrides.Find(InstancePolicies[I]))
-				for (const auto& Pair : *Map) Batch->SetMaterial(Pair.Key, NewAssets.Materials[Pair.Value]);
+			if (Assets.Materials.IsValidIndex(Assets.SleeperMaterialIndex))
+				for (int32 M = 0; M < Batch->GetStaticMesh()->GetStaticMaterials().Num(); ++M)
+					Batch->SetMaterial(M, Assets.Materials[Assets.SleeperMaterialIndex]);
 		}
+		else if (auto* Map = Assets.FastenerOverrides.Find(InstancePolicies[I]))
+			for (const auto& Pair : *Map) Batch->SetMaterial(Pair.Key, Assets.Materials[Pair.Value]);
 	}
-	ResolvedAssets = NewAssets;
-	State.Visual = std::make_shared<const FCompiledTrackVisual>(MoveTemp(Visual));
+	ResolvedAssets = MoveTemp(NewAssets);
+	State.Plan = Plan;
 	State.Flags = Flags;
 	BuiltSettings = Settings;
-	bBuiltWithVisual = Compiled != nullptr;
+	bBuiltWithVisual = State.Constructions.ContainsByPredicate([](const auto& Part) { return Part.Visual != nullptr; });
 	if (Diagnostics && Diagnostics != &Report)
 		Report.Issues.insert(Report.Issues.end(), Diagnostics->Issues.begin(), Diagnostics->Issues.end());
 	State.BaseReport = Report;
@@ -387,8 +513,8 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job, UStaticM
 {
 	using namespace Railway::Rendering;
 	const auto& Range = Job.Range;
-	const auto& Visual = *Job.Visual;
-	const auto* Assets = &ResolvedAssets;
+	const auto& Visual = *Job.Part().Visual;
+	const auto* Assets = &ResolvedAssets[Range.Construction];
 	const auto& Settings = BuiltSettings;
 	const bool bDrawBed = Job.Bed;
 	{
@@ -415,60 +541,70 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job, UStaticM
 		}
 
 		[[maybe_unused]] const double FinalizeStart = FPlatformTime::Seconds();
-		auto& Buffers = Job.Levels[0];
-		TArray<FText> Errors;
-		TArray<const FMeshDescription*> Lods;
-		const int32 Count = Job.Descriptions.Num();
-		int32 SlotCount = 1;
-		for (int32 Level = 0; Level < Count; ++Level)
+		auto* Part = ChunkMeshComponents[Range.Index].Get();
+		if (!Job.Meshes)
 		{
-			Lods.Add(&Job.Descriptions[Level]);
-			for (const auto& Section : Job.Levels[Level].Sections)
-				SlotCount = FMath::Max(SlotCount, int32(Section.MaterialSlot) + 1);
+			if (!IsValid(Part)) return SkipChunk(TEXT("The rails of the chunk are missing."));
+			ReleaseInstances(Range.Index);
+			++MeshRevision;
 		}
-		TArray<UMaterialInterface*> Materials;
-		Materials.Init(UMaterial::GetDefaultMaterial(MD_Surface), SlotCount);
-		if (Assets)
+		else
 		{
-			for (int32 Slot = 0; Slot < SlotCount && Assets->Materials.IsValidIndex(Slot); ++Slot)
-				if (Assets->Materials[Slot]) Materials[Slot] = Assets->Materials[Slot].Get();
-		}
-		UStaticMesh* Mesh = Prepared ? Prepared : Railway::Rendering::Unreal::BuildTransientStaticMesh(GetTransientPackage(), Lods, Materials, Settings, Errors);
-		if (!Mesh)
-		{
-			SkipChunk(Errors[0].ToString());
-			return;
-		}
-
-		if (Assets && Assets->LodScreenSizes.Num() == Count)
+			auto& Buffers = Job.Levels[0];
+			TArray<FText> Errors;
+			TArray<const FMeshDescription*> Lods;
+			const int32 Count = Job.Descriptions.Num();
+			int32 SlotCount = 1;
 			for (int32 Level = 0; Level < Count; ++Level)
-				Mesh->GetRenderData()->ScreenSize[Level].Default = Assets->LodScreenSizes[Level];
+			{
+				Lods.Add(&Job.Descriptions[Level]);
+				for (const auto& Section : Job.Levels[Level].Sections)
+					SlotCount = FMath::Max(SlotCount, int32(Section.MaterialSlot) + 1);
+			}
+			TArray<UMaterialInterface*> Materials;
+			Materials.Init(UMaterial::GetDefaultMaterial(MD_Surface), SlotCount);
+			if (Assets)
+			{
+				for (int32 Slot = 0; Slot < SlotCount && Assets->Materials.IsValidIndex(Slot); ++Slot)
+					if (Assets->Materials[Slot]) Materials[Slot] = Assets->Materials[Slot].Get();
+			}
+			UStaticMesh* Mesh = Prepared ? Prepared : Railway::Rendering::Unreal::BuildTransientStaticMesh(GetTransientPackage(), Lods, Materials, Settings, Errors);
+			if (!Mesh)
+			{
+				SkipChunk(Errors[0].ToString());
+				return;
+			}
 
-		SCOPE_CYCLE_COUNTER(STAT_RRRegistration);
-		auto* Part = NewObject<UStaticMeshComponent>(GetOwner(), NAME_None,
-			RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
-		Part->ClearFlags(RF_Transactional);
-		Part->ComponentTags.Add(RailwayGeneratedTag);
-		Part->ComponentTags.Add(FName(*FString::Printf(TEXT("RailwayGeneration_%llu"), GenerationId)));
-		Part->SetupAttachment(this);
-		Part->SetMobility(GetMobility());
-		Part->SetCanEverAffectNavigation(false);
-		Part->bEnableAutoLODGeneration = false;
-		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Part->SetGenerateOverlapEvents(false);
-		Part->SetRelativeLocation(Railway::Track::Unreal::ToUnrealPosition(Buffers.Origin));
-		Part->SetStaticMesh(Mesh);
-		Part->SetVisibility(bShowRails || bDrawBed);
-		Part->RegisterComponent();
-		if (!Part->IsRegistered())
-		{
-			Part->DestroyComponent();
-			SkipChunk(TEXT("Failed to register generated rail mesh component."));
-			return;
+			if (Assets && Assets->LodScreenSizes.Num() == Count)
+				for (int32 Level = 0; Level < Count; ++Level)
+					Mesh->GetRenderData()->ScreenSize[Level].Default = Assets->LodScreenSizes[Level];
+
+			SCOPE_CYCLE_COUNTER(STAT_RRRegistration);
+			Part = NewObject<UStaticMeshComponent>(GetOwner(), NAME_None,
+				RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+			Part->ClearFlags(RF_Transactional);
+			Part->ComponentTags.Add(RailwayGeneratedTag);
+			Part->ComponentTags.Add(FName(*FString::Printf(TEXT("RailwayGeneration_%llu"), GenerationId)));
+			Part->SetupAttachment(this);
+			Part->SetMobility(GetMobility());
+			Part->SetCanEverAffectNavigation(false);
+			Part->bEnableAutoLODGeneration = false;
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->SetGenerateOverlapEvents(false);
+			Part->SetRelativeLocation(Railway::Track::Unreal::ToUnrealPosition(Buffers.Origin));
+			Part->SetStaticMesh(Mesh);
+			Part->SetVisibility(bShowRails || bDrawBed);
+			Part->RegisterComponent();
+			if (!Part->IsRegistered())
+			{
+				Part->DestroyComponent();
+				SkipChunk(TEXT("Failed to register generated rail mesh component."));
+				return;
+			}
+			ReleaseChunk(Range.Index);
+			ChunkMeshComponents[Range.Index] = Part;
+			++MeshRevision;
 		}
-		ReleaseChunk(Range.Index);
-		ChunkMeshComponents[Range.Index] = Part;
-		++MeshRevision;
 		if (!Visual.Sleepers || (!bShowSleepers && !bShowFasteners)) return;
 
 		[[maybe_unused]] const int32 FirstBatch = InstanceComponents.Num();
@@ -510,8 +646,7 @@ void URailwayTrackRenderComponent::FinalizeChunk(FRailwayChunkJob& Job, UStaticM
 					? int32(Item.AssetSlot) : INDEX_NONE;
 				const FBatchKey Key(SourceMesh, Policy);
 				Groups.FindOrAdd(Key).Emplace(Rotation, Location);
-				const auto& Grid = *Visual.Sleepers;
-				Distances.FindOrAdd(Key).Add(float(Grid.GridOffset + double(Item.GridIndex) * Grid.Spacing - Range.D0.Value));
+				Distances.FindOrAdd(Key).Add(float(Item.Distance - Range.D0.Value));
 			}
 			for (auto& Group : Groups)
 			{
@@ -612,6 +747,11 @@ void URailwayTrackRenderComponent::ReleaseChunk(int32 Index)
 	auto& Part = ChunkMeshComponents[Index];
 	if (IsValid(Part)) { Part->DestroyComponent(); ++MeshRevision; }
 	Part = nullptr;
+	ReleaseInstances(Index);
+}
+
+void URailwayTrackRenderComponent::ReleaseInstances(int32 Index)
+{
 	for (int32 I = InstanceComponents.Num() - 1; I >= 0; --I)
 	{
 		if (InstanceChunkIndices[I] != Index) continue;
@@ -639,6 +779,9 @@ int32 URailwayTrackRenderComponent::GetActiveChunkCount() const
 	return Count;
 }
 
+int32 URailwayTrackRenderComponent::GetRebuiltMeshCount() const { return Stream ? int32(Stream->RebuiltMeshes) : 0; }
+int32 URailwayTrackRenderComponent::GetRebuiltInstanceCount() const { return Stream ? int32(Stream->RebuiltInstances) : 0; }
+
 int32 URailwayTrackRenderComponent::GetRunningJobCount() const
 {
 	return Stream ? Stream->Pending.Num() : 0;
@@ -648,7 +791,7 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 {
 	check(IsInGameThread());
 	StreamingViewLocation = WorldViewLocation;
-	if (!Stream || Stream->Rebuilding || !Input || !IsRegistered() || !GetWorld() ||
+	if (!Stream || Stream->Rebuilding || !Stream->Plan || !Input || !IsRegistered() || !GetWorld() ||
 		GetWorld()->bIsTearingDown || RenderState == ERailwayRenderState::Empty) return;
 #if WITH_EDITOR
 	TGuardValue<ITransaction*> Guard(GUndo, nullptr);
@@ -685,7 +828,7 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 				{
 					ReleaseChunk(I);
 					Slot.Cuts.clear();
-					Slot.Dirty = true;
+					Slot.Dirty = Slot.MeshDirty = true;
 					Slot.Issues.Issues.clear();
 					Slot.Error.Reset();
 					++Actions;
@@ -707,16 +850,20 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 		Report.Issues.clear();
 		LastError.Reset();
 		FinalizeChunk(Job, Prepared);
-		Slot.Issues = MoveTemp(Report);
+		if (Job.Meshes) Slot.Issues = MoveTemp(Report);
+		else Slot.Issues.Issues.insert(Slot.Issues.Issues.end(), Report.Issues.begin(), Report.Issues.end());
 		Slot.Error = MoveTemp(LastError);
 		++Actions;
 		Slot.Failed = MeshRevision == Revision || !Slot.Error.IsEmpty();
-		Slot.Dirty = false;
+		Slot.Dirty = Slot.MeshDirty = false;
 		if (Slot.Failed) { ReleaseChunk(Index); return; }
-		++State.Regenerated;
-		Slot.Previewed = State.Committed != nullptr;
-		Slot.Cuts = MoveTemp(Job.Cuts);
-		Slot.Vertices = Slot.Triangles = 0;
+		++(Job.Meshes ? State.RebuiltMeshes : State.RebuiltInstances);
+		if (Job.Meshes)
+		{
+			Slot.Previewed = State.Committed != nullptr;
+			Slot.Cuts = MoveTemp(Job.Cuts);
+			Slot.Vertices = Slot.Triangles = 0;
+		}
 		for (const auto& L : Job.Levels)
 		{
 			Slot.Vertices += L.VertexCount();
@@ -729,7 +876,7 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 			if (InstanceChunkIndices[I] == Index)
 				Slot.Bounds += InstanceComponents[I]->CalcBounds(InstanceComponents[I]->GetRelativeTransform()).GetBox();
 		if (bStreaming && Distance(Index) > FMath::Square(100. * Unload)) More = true;
-		if (State.Committed)
+		if (State.Committed && Job.Meshes)
 		{
 			Part->SetForcedLodModel(FMath::Clamp(State.Preview.Lod + 1, 1, int32(Job.Levels.size())));
 			if (PreviewMaterial)
@@ -773,7 +920,8 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 						Slots = FMath::Max(Slots, int32(Section.MaterialSlot) + 1);
 				for (int32 M = 0; M < Slots; ++M)
 				{
-					auto* Mat = ResolvedAssets.Materials.IsValidIndex(M) ? ResolvedAssets.Materials[M].Get() : nullptr;
+					const auto& Materials = ResolvedAssets[Job.Range.Construction].Materials;
+					auto* Mat = Materials.IsValidIndex(M) ? Materials[M].Get() : nullptr;
 					P.Mesh->GetStaticMaterials().Emplace(Mat ? Mat : UMaterial::GetDefaultMaterial(MD_Surface),
 						FName(*FString::Printf(TEXT("RailwaySlot_%d"), M)));
 				}
@@ -832,10 +980,12 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 		Job->Range = Chunks[Index];
 		Job->Generation = GenerationId;
 		Job->Track = Input;
-		Job->Visual = State.Visual;
-		Job->Bed = bShowTrackbed && State.Visual->Trackbed.has_value();
+		Job->Plan = State.Plan;
+		Job->Meshes = State.Slots[Index].MeshDirty;
+		const auto& Visual = *Job->Part().Visual;
+		Job->Bed = bShowTrackbed && Visual.Trackbed.has_value();
 		Job->Rails = bShowRails || !Job->Bed;
-		Job->Instances = State.Visual->Sleepers && (bShowSleepers || bShowFasteners);
+		Job->Instances = Visual.Sleepers && (bShowSleepers || bShowFasteners);
 		Job->Fasteners = bShowFasteners;
 #if !UE_BUILD_SHIPPING
 		Job->Collect = bCollectSamplerCuts;
@@ -878,7 +1028,7 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 	SET_DWORD_STAT(STAT_RRTriangles, Triangles);
 	SET_DWORD_STAT(STAT_RRInstances, Instances);
 	SET_DWORD_STAT(STAT_RREstimatedBytes, Vertices * 64u + Triangles * 12u + Instances * 64u);
-	SET_DWORD_STAT(STAT_RRRegenerated, State.Regenerated);
+	SET_DWORD_STAT(STAT_RRRegenerated, State.RebuiltMeshes + State.RebuiltInstances);
 	[[maybe_unused]] const double PumpMs = (FPlatformTime::Seconds() - Start) * 1000;
 	SET_FLOAT_STAT(STAT_RRGameMs, PumpMs);
 #if WITH_EDITOR
@@ -904,13 +1054,13 @@ void URailwayTrackRenderComponent::PumpStreaming(FVector WorldViewLocation)
 void URailwayTrackRenderComponent::InvalidateStationRange(double S0Meters, double S1Meters)
 {
 	if (!Stream || !FMath::IsFinite(S0Meters) || !FMath::IsFinite(S1Meters) || S1Meters < S0Meters) return;
-	Stream->Regenerated = 0;
+	Stream->RebuiltMeshes = Stream->RebuiltInstances = 0;
 	for (const auto& Range : Chunks)
 	{
 		if (Range.S1.Value < S0Meters || Range.S0.Value > S1Meters) continue;
 		Stream->Abort(Range.Index);
 		auto& Slot = Stream->Slots[Range.Index];
-		Slot.Dirty = true;
+		Slot.Dirty = Slot.MeshDirty = true;
 		Slot.Failed = false;
 	}
 	PumpStreaming(StreamingViewLocation);
@@ -918,13 +1068,13 @@ void URailwayTrackRenderComponent::InvalidateStationRange(double S0Meters, doubl
 
 void URailwayTrackRenderComponent::RefreshPreview()
 {
-	RequestRebuild(ERailwayRebuildMode::Immediate, Stream->Visual.get(), nullptr, &ResolvedAssets);
+	if (!IsRunningCommandlet() && !IsTemplate() && !Stream->Rebuilding) Rebuild(nullptr);
 }
 
 void URailwayTrackRenderComponent::SetPreviewOverride(
 	std::shared_ptr<const Railway::Track::FTrackAlignment> Temporary, const FRailwayPreviewOptions& Options)
 {
-	if (!Temporary || !Stream) return;
+	if (!Temporary || !Stream || !Stream->Plan) return;
 	if (!Stream->Committed) Stream->Committed = Input;
 	Input = MoveTemp(Temporary);
 	Stream->Preview = Options;

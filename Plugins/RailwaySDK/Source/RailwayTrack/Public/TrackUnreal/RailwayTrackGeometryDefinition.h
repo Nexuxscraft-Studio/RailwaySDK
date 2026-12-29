@@ -30,6 +30,34 @@ struct RAILWAYTRACK_API FRailwayTrackSection
 	FGuid LastElement;
 };
 
+/** From here on a track looks different. Only the look changes, never the geometry. */
+USTRUCT()
+struct RAILWAYTRACK_API FRailwayVisualChange
+{
+	GENERATED_BODY()
+
+	/** Station of the change in metres, between the ends of the track. */
+	UPROPERTY(EditAnywhere, Category = "Change", meta = (Units = "m"))
+	double StationMeters = 0;
+
+	/** Construction from here to the next change or to the end. Empty: simple rails. */
+	UPROPERTY(EditAnywhere, Category = "Change")
+	TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
+
+	/** 0: a real change of the construction. Larger: the ballast changes its shape over this length, half before and half behind the station. */
+	UPROPERTY(EditAnywhere, Category = "Change", meta = (Units = "m", ClampMin = "0"))
+	double BlendMeters = 0;
+};
+
+/** Part of a track with one construction. */
+struct FRailwayVisualRange
+{
+	double FromMeters = 0, ToMeters = 0;
+	TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
+	/** Length of the transition at FromMeters, 0 at the start of the track. */
+	double BlendMeters = 0;
+};
+
 /** One continuous track without branches. */
 USTRUCT()
 struct RAILWAYTRACK_API FRailwayStoredTrack
@@ -43,9 +71,13 @@ struct RAILWAYTRACK_API FRailwayStoredTrack
 	UPROPERTY(VisibleAnywhere, Category = "Track")
 	FRailwayAlignmentData Data;
 
-	/** How the track looks. Optional; the geometry does not depend on it. */
+	/** How the track looks, from its start to the first change. Optional; the geometry does not depend on it. */
 	UPROPERTY(EditAnywhere, Category = "Track")
 	TSoftObjectPtr<URailwayTrackVisualDefinition> Visual;
+
+	/** Further constructions, ordered by station. Empty: Visual is valid for the whole track. */
+	UPROPERTY(VisibleAnywhere, Category = "Track")
+	TArray<FRailwayVisualChange> VisualChanges;
 
 	UPROPERTY(VisibleAnywhere, Category = "Track")
 	TArray<FRailwayTrackSection> Sections;
@@ -57,6 +89,15 @@ struct RAILWAYTRACK_API FRailwayStoredTrack
 	/** Lateral place in its group in metres, positive to the right in the direction in which the group was laid, also after a track was reversed; 0: the track that was laid by hand. */
 	UPROPERTY(VisibleAnywhere, Category = "Track")
 	double ParallelOffsetMeters = 0;
+
+	/** Construction at one end. Track that is laid on from there continues with it. */
+	const TSoftObjectPtr<URailwayTrackVisualDefinition>& VisualAt(ERailwayTrackEnd End) const { return End == ERailwayTrackEnd::Start || VisualChanges.IsEmpty() ? Visual : VisualChanges.Last().Visual; }
+	/** All constructions of a track with this length, at least one, without gaps. */
+	TArray<FRailwayVisualRange> GetVisualRanges(double LengthMeters) const;
+	/** Empty if the changes are valid for this length, otherwise the reason. */
+	FString CheckVisualChanges(double LengthMeters) const;
+	/** Smallest distance of a change to the ends, to other changes and transitions, and to other places in the track, in metres. */
+	static constexpr double MinVisualDistance = 0.001;
 
 	int32 FindElement(const FGuid& Id) const { return Data.HorizontalElements.IndexOfByPredicate([&Id](const auto& E) { return E.ElementId == Id; }); }
 };
@@ -142,7 +183,10 @@ public:
 	/** Call after changing data in native code. */
 	void MarkChanged() { ++Revision; }
 
-	virtual int32 GetCurrentSchemaVersion() const override { return 1; }
+	URailwayTrackGeometryDefinition();
+
+	/** Schema 2 added VisualChanges. */
+	virtual int32 GetCurrentSchemaVersion() const override { return 2; }
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR

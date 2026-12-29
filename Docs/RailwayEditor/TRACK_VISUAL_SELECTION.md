@@ -1,6 +1,6 @@
 # RailwayEditor — track visuals
 
-Status: specification for 006.9. Since 006.7 a construction can be chosen while laying and for selected tracks; it is stored directly in `FRailwayStoredTrack::Visual`, without a `URailwayTrackDefinition` (rules 4 and 5 do not apply). The sleeper is compared with the gauge as a stopgap for ED-O17.
+Status: early specification, replaced by [Build006_09/TRACK_VISUALS](Build006_09/TRACK_VISUALS.md), which is built. Gauge field and several constructions on one track exist since 006.9. Since 006.7 a construction can be chosen while laying and for selected tracks; it is stored directly in `FRailwayStoredTrack::Visual`, without a `URailwayTrackDefinition` (rules 4 and 5 do not apply). The sleeper is compared with the gauge as a stopgap for ED-O17.
 
 ## 1. Today
 

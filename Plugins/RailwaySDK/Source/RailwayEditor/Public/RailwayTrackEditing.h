@@ -90,7 +90,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FRailwayStationsChanged, const TArray<FRailw
 /** What joining two tracks would do. */
 struct FRailwayJoinPlan
 {
-	FName Kept, Added; // the joined track has the ID, name and construction of Kept
+	FName Kept, Added; // the joined track has the ID and name of Kept; both parts keep their constructions
 	bool bReverse = false; // Added is turned around first
 	bool bAddedFirst = false; // Added lies before the start of Kept
 	Railway::Edit::FJoin Join;
@@ -159,7 +159,7 @@ public:
 	bool Disconnect(const TArray<FName>& Tracks, FText& Error);
 	/** Removes whole tracks and the segments of sections and segments. A track that is cut becomes several tracks. */
 	bool Delete(const TArray<FRailwaySelectionItem>& Items, FText& Error);
-	/** Writes changed geometry, all of it or nothing. IDs, sections, connections and construction stay. */
+	/** Writes changed geometry, all of it or nothing. IDs, sections and connections stay; the constructions go along with the stations. */
 	bool Apply(const TArray<FRailwayTrackChange>& Changes, const FText& Text, FText& Error);
 	/** Two connected tracks in the same place. The first keeps the ID; a section across the cut continues in both. */
 	bool Split(FName Track, double Station, FText& Error, FName* OutSecond = nullptr);
@@ -173,8 +173,22 @@ public:
 	/** Only the grouping; the track stays. */
 	bool RemoveSections(const TArray<FRailwaySelectionItem>& Items, FText& Error);
 	bool SetName(const FRailwaySelectionItem& Item, const FText& Name, FText& Error);
-	/** Construction of whole tracks. Refused if it does not fit the gauge of one of them. */
+
+	// Constructions. They never change geometry, and no change of the geometry is refused because of them.
+	/** One construction for whole tracks; other ones inside of them go. Refused if it does not fit the gauge of one of them. */
 	bool SetVisual(const TArray<FName>& Tracks, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, FText& Error);
+	/**
+	 * Construction between two stations of the saved track, in any order; places outside of the track count as its ends. A place closer than
+	 * FRailwayStoredTrack::MinVisualDistance to an end or to another change is moved there. From end to end no change remains.
+	 * True without an undo step if the range looks like that already.
+	 */
+	bool SetVisualRange(FName Track, double From, double To, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, FText& Error);
+	/** Length of the ballast transition at a change, counted as in VisualChanges and centred on its station. 0 or less than MinVisualDistance: a change in one place, always possible. */
+	bool SetVisualBlend(FName Track, int32 Change, double Meters, FText& Error);
+	/** Largest length that SetVisualBlend accepts. 0 with a reason if no transition is possible between these constructions, 0 without one if there is no room. */
+	double LargestVisualBlend(FName Track, int32 Change, FText& WhyNot);
+	/** What the last change did besides what was asked for, and warnings about it. Already shown to the user as messages; empty after a refusal. */
+	const TArray<FText>& LastNotes() const { return Notes; }
 	/** Every track gets its actor in the open level, once; actors without track are removed. */
 	bool RestoreActors(FText& Error);
 	bool ActorsAreComplete();
@@ -198,7 +212,9 @@ public:
 private:
 	struct FEdit;
 	int32 Changing = 0;
+	TArray<FText> Notes;
 	bool CanChange(FText& WhyNot);
+	static bool CanLook(const FRailwayTrackView& View, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, TArray<FText>& Warnings, FText& Error);
 	bool ShowTracks(float);
 	void Update();
 	void Evaluate(FRailwayTrackView& View, const FRailwayStoredTrack& Stored);

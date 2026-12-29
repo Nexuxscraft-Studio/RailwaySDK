@@ -229,7 +229,7 @@ bool FRailwayTracksUndoTest::RunTest(const FString&)
 	Hand.Lay.Finish();
 	TestTrue(TEXT("Laid with construction"), Editing().Tracks().Last().Stored()->Visual == Visual);
 	TestEqual(TEXT("Rail distance"), Editing().Tracks().Last().Data.CantReferenceWidthMeters, 1.05, 1e-6);
-	{ // Constructions do not name their gauge (ED-O17); the length of the sleeper is the only hint.
+	{ // This construction does not state its gauge, so the length of the sleeper is the only hint.
 		const TStrongObjectPtr<URailwayTrackVisualDefinition> Copy(DuplicateObject(Visual.LoadSynchronous(), GetTransientPackage()));
 		const TStrongObjectPtr<URailwaySleeperDefinition> Tie(DuplicateObject(Copy->Sleeper.LoadSynchronous(), GetTransientPackage()));
 		Copy->Sleeper = Tie.Get();
@@ -726,6 +726,30 @@ bool FRailwayTracksValidationTest::RunTest(const FString&)
 	Break(TEXT("Same track twice"), TEXT("Track.Data"), [&] { Asset->Tracks.Add(FRailwayStoredTrack(Asset->Tracks[0])); });
 	Break(TEXT("Connection to nothing"), TEXT("Track.Connection"), [&] { Asset->Connections[0].TrackB = TEXT("Gone"); });
 	Break(TEXT("Connection of ends that moved"), TEXT("Track.Connection"), [&] { Asset->Tracks[1].Data.StartPositionMeters.Y += 1; });
+	{
+		// Connected tracks of two assets are allowed, but their joint is not fitted.
+		TestFalse(TEXT("One asset"), HasTrackIssue(TEXT("Track.ConnectionAssets")));
+		const TStrongObjectPtr<URailwayTrackGeometryDefinition> Other(DuplicateObject(Asset, Asset->GetOuter()));
+		Other->Connections.Reset();
+		Other->Tracks.RemoveAt(0);
+		const auto Moved = Asset->Tracks[1];
+		Asset->Tracks.RemoveAt(1);
+		Asset->MarkChanged();
+		Other->MarkChanged();
+		URailwayEditorSubsystem::Get()->Refresh();
+		Editing().Reread();
+		TestTrue(TEXT("Two assets"), Editing().Assets().Num() == 2 && HasTrackIssue(TEXT("Track.ConnectionAssets")) && !HasTrackIssue(TEXT("Track.Connection")));
+		Asset->Tracks.Add(Moved);
+		Asset->MarkChanged();
+		Other->Route.Reset();
+		Other->Tracks.Reset();
+		Other->ClearFlags(RF_Public | RF_Standalone);
+		Other->Rename(nullptr, GetTransientPackage());
+		Other->MarkAsGarbage();
+		URailwayEditorSubsystem::Get()->Refresh();
+		Editing().Reread();
+		TestTrue(TEXT("One asset again"), Editing().Assets().Num() == 1 && Editing().Tracks().Num() == 2);
+	}
 	AddExpectedError(TEXT("DA_Missing"), EAutomationExpectedErrorFlags::Contains, -1);
 	Break(TEXT("Missing construction"), TEXT("Track.Construction"), [&] { Asset->Tracks[0].Visual = FSoftObjectPath(TEXT("/Game/DA_Missing.DA_Missing")); });
 
@@ -972,20 +996,9 @@ bool FRailwayTracksReviewTest::RunTest(const FString&)
 		Asset->Tracks[1].Data.CantReferenceWidthMeters = 2.065;
 		Asset->MarkChanged();
 		const FString Before = Dump();
-		TArray<TStrongObjectPtr<URailwayTrackProperties>> Both;
-		TArray<const UObject*> Objects;
-		for (int32 I = 0; I < 2; ++I)
-		{
-			Both.Emplace(NewObject<URailwayTrackProperties>());
-			Both[I]->Read({RailwaySelection::Track, Asset->Tracks[I].Data.SegmentId.ToString()});
-			Both[I]->Visual = FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast"));
-			Objects.Add(Both[I].Get());
-		}
-		for (int32 I = 0; I < 2; ++I)
-		{
-			FPropertyChangedEvent Event(URailwayTrackProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual)), EPropertyChangeType::ValueSet, Objects);
-			Both[I]->PostEditChangeProperty(Event);
-		}
+		TArray<FRailwaySelectionItem> Items;
+		for (int32 I = 0; I < 2; ++I) Items.Add({RailwaySelection::Track, Asset->Tracks[I].Data.SegmentId.ToString()});
+		const auto Both = ChooseConstruction(Items, TSoftObjectPtr<URailwayTrackVisualDefinition>(FSoftObjectPath(TEXT("/RailwaySDK/Examples/Track/Visuals/DA_SYNTH_TrackVisual_1000_Ballast.DA_SYNTH_TrackVisual_1000_Ballast"))));
 		TestEqual(TEXT("None of them was changed"), Dump(), Before);
 		TestTrue(TEXT("The refused value is gone"), Both[0]->Visual.IsNull() && Both[1]->Visual.IsNull());
 		Asset->Tracks = Saved;

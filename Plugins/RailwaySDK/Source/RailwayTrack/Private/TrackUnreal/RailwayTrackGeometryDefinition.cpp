@@ -10,7 +10,51 @@ struct FRailwayTrackGeometryVersion
 	static inline const FGuid Guid{0x8c41f2a7, 0x1d5e4f60, 0xb37a90e2, 0x4417c9d3};
 	static constexpr int32 First = 1;
 };
+// Own GUID: the engine refuses a file with a higher version of a GUID it knows, so older builds of the SDK would lose sight of the tracks.
+// An unknown GUID is only a warning. They open the file, see SchemaVersion and refuse to change it.
+struct FRailwayTrackConstructionsVersion
+{
+	static inline const FGuid Guid{0x6e2f94b1, 0x47c08d3a, 0x91be56f7, 0x2ad3c805};
+	static constexpr int32 VisualChanges = 1;
+};
 FCustomVersionRegistration RegisterTrackGeometryVersion(FRailwayTrackGeometryVersion::Guid, FRailwayTrackGeometryVersion::First, TEXT("RailwayTrackGeometryDefinition"));
+FCustomVersionRegistration RegisterTrackConstructionsVersion(FRailwayTrackConstructionsVersion::Guid, FRailwayTrackConstructionsVersion::VisualChanges, TEXT("RailwayTrackGeometryConstructions"));
+}
+
+TArray<FRailwayVisualRange> FRailwayStoredTrack::GetVisualRanges(double LengthMeters) const
+{
+	TArray<FRailwayVisualRange> Result{{0, LengthMeters, Visual, 0}};
+	for (const auto& Change : VisualChanges)
+	{
+		Result.Last().ToMeters = Change.StationMeters;
+		Result.Add({Change.StationMeters, LengthMeters, Change.Visual, Change.BlendMeters});
+	}
+	return Result;
+}
+
+FString FRailwayStoredTrack::CheckVisualChanges(double LengthMeters) const
+{
+	// A sum of stations may be a rounding error away from the limit.
+	constexpr double Slack = 1e-9;
+	double Used = 0; // end of the transition before
+	double Free = 0; // from here a transition can begin. Same rule as in front of a change, so that turned track stays valid.
+	for (const auto& Change : VisualChanges)
+	{
+		const double S = Change.StationMeters, Half = Change.BlendMeters / 2;
+		if (!FMath::IsFinite(S) || !FMath::IsFinite(Half) || Half < 0) return TEXT("a change of the construction has no valid station or length");
+		if ((Half > 0 && S - Half < Free - Slack) || S < Used + MinVisualDistance - Slack)
+			return FString::Printf(TEXT("the change of the construction at %.3f m is too close to the one before or to the start"), S);
+		if (S + FMath::Max(Half, MinVisualDistance) > LengthMeters + Slack)
+			return FString::Printf(TEXT("the change of the construction at %.3f m is too close to the end"), S);
+		Used = S + Half;
+		Free = FMath::Max(Used, S + MinVisualDistance);
+	}
+	return {};
+}
+
+URailwayTrackGeometryDefinition::URailwayTrackGeometryDefinition()
+{
+	SchemaVersion = 2;
 }
 
 FName URailwayTrackGeometryDefinition::NewTrackId()
@@ -44,6 +88,7 @@ std::shared_ptr<const Railway::Track::FTrackAlignment> URailwayTrackGeometryDefi
 void URailwayTrackGeometryDefinition::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FRailwayTrackGeometryVersion::Guid);
+	Ar.UsingCustomVersion(FRailwayTrackConstructionsVersion::Guid);
 #if WITH_EDITOR
 	// SchemaVersion must be on disk although it equals the default, see URailwayRouteDefinition.
 	if (Ar.IsSaving() && Ar.IsPersistent() && !Ar.IsCooking() && !Ar.IsTransacting() && Ar.DoDelta())
@@ -60,6 +105,8 @@ void URailwayTrackGeometryDefinition::Serialize(FArchive& Ar)
 void URailwayTrackGeometryDefinition::PostLoad()
 {
 	Super::PostLoad();
+	// Schema 1 knows one construction for each track. The list stays empty, which means the same; the file changes only when the user saves.
+	if (GetLinkerCustomVersion(FRailwayTrackConstructionsVersion::Guid) < FRailwayTrackConstructionsVersion::VisualChanges) SchemaVersion = 2;
 	MarkChanged();
 }
 
@@ -95,7 +142,9 @@ void URailwayTrackGeometryDefinition::ValidateFields(TArray<FText>& Errors) cons
 			if (bUsed) Fail(FString::Printf(TEXT("Track %s: a segment ID is used twice."), *Name));
 		}
 		if (!Track.Data.bDeriveStartPoses) Fail(FString::Printf(TEXT("Track %s: segments with own start poses are not supported in this asset."), *Name));
-		if (FString Error; !BuildTrack(Track.Data, Error)) Fail(FString::Printf(TEXT("Track %s: %s."), *Name, *Error));
+		FString Error;
+		if (const auto Built = BuildTrack(Track.Data, Error); !Built) Fail(FString::Printf(TEXT("Track %s: %s."), *Name, *Error));
+		else if (const FString Why = Track.CheckVisualChanges(Built->GetHorizontalLength()); !Why.IsEmpty()) Fail(FString::Printf(TEXT("Track %s: %s."), *Name, *Why));
 		TArray<TPair<int32, int32>> Ranges;
 		for (const auto& Section : Track.Sections)
 		{

@@ -6,6 +6,7 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayTrackDraft.h"
 #include "RailwayTrackLaying.h"
+#include "RailwayTrackRange.h"
 #include "RailwayTrackSettings.h"
 #include "RailwayTrackText.h"
 #include "RailwayVisualDefinitions.h"
@@ -19,7 +20,7 @@ using namespace Railway::Track;
 namespace
 {
 // Different brightness as well as different hue, for people who do not see all colours.
-const FLinearColor ValidColor(0.05f, 1.f, 0.15f), WarningColor(1.f, 0.85f, 0.f), InvalidColor(1.f, 0.03f, 0.02f), SelectedColor(0.05f, 0.35f, 1.f), SnapColor(1.f, 1.f, 1.f);
+const FLinearColor ValidColor(0.05f, 1.f, 0.15f), WarningColor(1.f, 0.85f, 0.f), InvalidColor(1.f, 0.03f, 0.02f), SelectedColor(0.05f, 0.35f, 1.f), SnapColor(1.f, 1.f, 1.f), RangeColor(0.f, 0.9f, 1.f);
 
 FRailwaySelectionItem SegmentItem(const FRailwayTrackView& View, int32 Element)
 {
@@ -236,6 +237,22 @@ void RailwayTrackSelection::DrawDraft(FPrimitiveDrawInterface& PDI)
 		PDI.DrawLine(World->TransformPosition(P - R), World->TransformPosition(P + R), Tint, SDPG_Foreground, Thickness, 0, true);
 		PDI.DrawLine(World->TransformPosition(P), World->TransformPosition(P + FVector(0, 0, 250)), Tint, SDPG_Foreground, Thickness, 0, true);
 	};
+	if (const auto Range = FRailwayTrackRange::Get().Now())
+	{
+		// On the saved track, because a construction is written to it.
+		const auto* View = Editing.Find(Range->Track);
+		TArray<FVector> Points;
+		const auto At = [&](double S) { const auto P = View->Track->EvaluateReferencePosition(FStation(S)).Value; Points.Emplace(P.X, P.Y, P.Z); };
+		if (View && View->Track)
+		{
+			At(Range->From);
+			for (int32 I = Algo::UpperBound(View->Stations, Range->From + 1e-3); I < View->Points.Num() && View->Stations[I] < Range->To - 1e-3; ++I) Points.Add(View->Points[I]);
+			At(Range->To);
+			DrawPath(PDI, *World, Points, RangeColor, 3, 14);
+			DrawPlace(FRailwayTrackPlace{Range->Track, Draft.ToShown(Range->Track, Range->From)}, RangeColor, 3);
+			DrawPlace(FRailwayTrackPlace{Range->Track, Draft.ToShown(Range->Track, Range->To)}, RangeColor, 3);
+		}
+	}
 	DrawPlace(Draft.Marked(), SnapColor, 4);
 	DrawPlace(Draft.Hover(), WarningColor, 2);
 }
@@ -274,7 +291,6 @@ bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
 	Item = InItem;
 	Id = InItem.Id;
 	Track = Stored->DisplayName;
-	Visual = Stored->Visual;
 	// A change that is not applied yet is shown as well.
 	const auto* Changed = FRailwayTrackDraft::Get().Find(View->Id);
 	const FRailwayAlignmentData& Data = Changed ? Changed->Data : Stored->Data;
@@ -435,17 +451,6 @@ void URailwayTrackProperties::PostEditChangeProperty(FPropertyChangedEvent& Even
 		return All;
 	};
 	if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Name)) Editing.SetName(Item, Name, Error);
-	else if (Member == GET_MEMBER_NAME_CHECKED(URailwayTrackProperties, Visual))
-	{
-		const auto All = Edited(Event);
-		if (All.Last() != this) return;
-		TArray<FName> Ids;
-		for (const auto* Other : All)
-			if (const auto* Of = Editing.FindOwner(Other->Item, First, Last); Of && Of->Stored()->Visual != Visual) Ids.AddUnique(Of->Id);
-		if (!Ids.IsEmpty() && !Editing.SetVisual(Ids, Visual, Error)) RailwayTrackSelection::Tell(Error);
-		for (auto* Other : All) Other->Read(FRailwaySelectionItem(Other->Item));
-		return;
-	}
 	else if (FName Of; ChangeFor(Member, Of))
 	{
 		const auto All = Edited(Event);

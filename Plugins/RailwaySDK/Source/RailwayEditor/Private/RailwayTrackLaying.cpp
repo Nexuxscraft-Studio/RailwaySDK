@@ -261,7 +261,7 @@ bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLin
 		if (OutLines[0].Track.IsNone() && !bDirection) Out.Say(Info, LOCTEXT("StartFree", "Track Direction is off, so the new track will not continue in the direction of this end."));
 		if (bAdopt)
 		{
-			S.Visual = Stored->Visual;
+			S.Visual = Stored->VisualAt(Held->End);
 			if (bGrade && !S.bGradientLock) S.GradientPermille = Leaving.Grade * 1000;
 		}
 	}
@@ -430,7 +430,7 @@ void FRailwayTrackLaying::PreviewSegment()
 	if (GaugeOfSettings() != GaugeSetting)
 		Now.Say(Info, LOCTEXT("GaugeLater", "The changed gauge takes effect with the next track. Finish this one first."));
 	const auto* Goes = Editing.Find(Lines[0].Track);
-	if (!Goes || !Goes->Stored() || Goes->Stored()->Visual != S.Visual)
+	if (!Goes || !Goes->Stored() || Goes->Stored()->VisualAt(ERailwayTrackEnd::End) != S.Visual)
 	{
 		// This part begins a new track, so its construction has to fit.
 		double Width;
@@ -590,7 +590,7 @@ bool FRailwayTrackLaying::Click(FText& Error)
 	{
 		FName Extend = Lines[I].Track;
 		// Another construction begins a new track, which is connected with the old one.
-		if (const auto* View = Editing.Find(Extend); View && View->Stored()->Visual != Set().Visual) Extend = NAME_None;
+		if (const auto* View = Editing.Find(Extend); View && View->Stored()->VisualAt(ERailwayTrackEnd::End) != Set().Visual) Extend = NAME_None;
 		bNew |= Extend.IsNone();
 		Commit.Lines.Add({Extend, Now.Parts[I], Lines[I].Offset});
 	}
