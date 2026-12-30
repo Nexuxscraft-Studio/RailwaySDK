@@ -58,6 +58,10 @@ Used as recommended by 007.2, without objection so far: DD-O4, MAT-O4, MAT-O5, P
 
 **Decided by the owner on 2026-12-30 (TO-O4):** in Build 007 the layout of `TurnoutCore` describes the simple turnout only, with one frog and two paths. Other types (three-way turnout, crossings) are not excluded, but need another interface in a later build. The general crossing search can be used for them.
 
+**Decided by the owner on 2026-12-30 (DD-O5):** the new SDK always saves schema 3, also for routes without turnouts. 006.10 then shows such a route but refuses to change it; the way back is a backup or Git.
+
+Used as recommended by 007.3, without objection so far and not confirmed: DD-O2, DD-O3, TI-O4, PI-O1, RS-O6, REN-O1, REN-O3, REN-O6 (fields only), VT-O1, VT-O4.
+
 | ID | Question | Recommendation | Build |
 |---|---|---|---|
 | DD-O2 | side of the drive | field of the placed turnout | 007.3 |

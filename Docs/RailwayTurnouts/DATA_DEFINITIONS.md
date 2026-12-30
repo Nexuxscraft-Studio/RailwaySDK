@@ -1,6 +1,6 @@
 # RailwayTurnouts — definitions and stored data
 
-Status: Build 007.1, specification. **Nothing here is implemented.** All structs are sketches of a proposal. B, P and O as in [ARCHITECTURE](ARCHITECTURE.md). Existing behaviour was read in the code; file and function are named.
+Status: specification of Build 007.1, **implemented in 007.3** apart from the differences listed in [BUILD007_03_IMPLEMENTATION §3](BUILD007_03_IMPLEMENTATION.md). Structs below are the sketches of 007.1; the headers decide. B, P and O as in [ARCHITECTURE](ARCHITECTURE.md). Existing behaviour was read in the code; file and function are named.
 
 This document contains no real dimensions. Values come from the user with their source. Examples and tests must be marked as synthetic.
 
@@ -232,7 +232,7 @@ Same procedure as in 006.9 (`RailwayTrackGeometryDefinition.cpp`, [SCHEMA_AND_DO
 | schema 3 saved in the asset window of an old SDK | turnouts and their connections are lost; the tracks remain in pieces. Cannot be prevented; must be in the release notes |
 | route without turnouts, saved by the new SDK | also schema 3, so also blocked in 006.9 |
 
-There is no command that writes the old format. The Content Browser of an older SDK may not list the asset before it is loaded, as measured in 006.9. The behaviour of schema 3 is **expected from the pattern, NOT RUN**; it needs a test with files of a real older build.
+There is no command that writes the old format. The Content Browser of an older SDK may not list the asset before it is loaded, as measured in 006.9. Measured in 007.3 with a real 006.10: tracks visible with equal values, change refused, turnouts lost if the file is saved by hand there. 006.9 was not tried.
 
 ## 6. Checks
 

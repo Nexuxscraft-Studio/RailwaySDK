@@ -2,6 +2,7 @@
 
 #include "TurnoutBladeTests.inl"
 #include "TurnoutFrogTests.inl"
+#include "TurnoutRailTests.inl"
 #include "TurnoutSlopeTests.inl"
 #include "TurnoutValidationTests.inl"
 
@@ -32,6 +33,7 @@ inline constexpr FTurnoutTest K_Tests[] = {
 	{"Slope.StoredInRoute", StoredInRoute},
 	{"Slope.RigidMotion", RigidMotion},
 	{"Slope.ReadStoredPaths", ReadStoredPaths},
+	{"Rail.Section", RailSection},
 	{"Validation.SyntheticErrors", SyntheticErrors},
 	{"Validation.FurtherCodes", FurtherCodes},
 	{"Validation.NonFinite", NonFiniteFields},

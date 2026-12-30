@@ -1,4 +1,5 @@
 #include "RailwayDefinitions.h"
+#include "RailwayTurnoutDefinition.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -188,15 +189,93 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTurnoutDefinitionTest, "Railway.Definit
 
 bool FRailwayTurnoutDefinitionTest::RunTest(const FString&)
 {
+	const auto Findings = [](const URailwayTurnoutDefinition* Asset) { FRailwayFindings F; Asset->Check(F); return F; };
+	// A new asset has no dimensions, and every missing one is named.
 	auto* Asset = MakeDefinition<URailwayTurnoutDefinition>();
-	Asset->TurnoutType = TEXT("Test");
-	Asset->LengthMeters = 2.0;
-	Asset->RadiusMeters = 7.0;
-	Asset->AngleRadians = 0.25;
+	TestEqual(TEXT("Schema"), Asset->SchemaVersion, 2);
+	const TCHAR* Required[] = {TEXT("GaugeMeters"), TEXT("LeadLengthMeters"), TEXT("RadiusMeters"), TEXT("AngleRadians"), TEXT("ThroughLengthMeters"), TEXT("DivergingLegMeters"),
+		TEXT("BladeLengthMeters"), TEXT("HeelLengthMeters"), TEXT("TipThicknessMeters"), TEXT("ThrowMeters"), TEXT("BladeFlangewayMeters"), TEXT("FrogBluntWidthMeters"), TEXT("FrogFlangewayMeters"),
+		TEXT("CheckFlangewayMeters"), TEXT("FlangewayDepthMeters"), TEXT("WingRail.LengthAfterMeters"), TEXT("CheckRailThrough.LengthBeforeMeters"), TEXT("CheckRailDiverging.FlareWidthMeters"), TEXT("TimberOverhangMeters")};
+	const auto Empty = Findings(Asset);
+	for (const TCHAR* Field : Required) TestTrue(FString(TEXT("Reported as not set: ")) + Field, Empty.Has(TEXT("NotSet"), Field));
+
+	// Synthetic dimensions.
+	Asset->GaugeMeters = 1;
+	Asset->LeadLengthMeters = 1;
+	Asset->RadiusMeters = 100;
+	Asset->AngleRadians = 0.12;
+	Asset->ThroughLengthMeters = 20;
+	Asset->DivergingLegMeters = 8;
+	Asset->BladeLengthMeters = 5;
+	Asset->HeelLengthMeters = 1;
+	Asset->TipThicknessMeters = 0.003;
+	Asset->ThrowMeters = 0.1;
+	Asset->BladeFlangewayMeters = 0.04;
+	Asset->FrogBluntWidthMeters = 0.01;
+	Asset->FrogFlangewayMeters = 0.045;
+	Asset->CheckFlangewayMeters = 0.04;
+	Asset->FlangewayDepthMeters = 0.04;
+	Asset->WingRail = {0.6, 0.2, 0.03};
+	Asset->CheckRailThrough = {1, 0.6, 0.3, 0.03};
+	Asset->CheckRailDiverging = {1.1, 0.7, 0.4, 0.02};
+	Asset->TimberOverhangMeters = 0.45;
+	Asset->Timbers.Add({3, 0.1, -0.02, 2.1, 0.22, 0.14});
+	Asset->Drive.FurtherRodStationsMeters = {2.5};
+	Asset->Materials.Add(TEXT("Rail"), TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Test/Rail.Rail"))));
 	CheckRoundTrip(*this, Asset);
 
-	Asset->AngleRadians = 0.0;
-	CheckRejected(*this, Asset, TEXT("Angle"));
+	// What is optional is named, but no error; a model whose dimensions nobody compared never looks as if it had passed.
+	auto Good = Findings(Asset);
+	TestTrue(TEXT("Optional values are named"), !Good.HasErrors() && Good.Has(TEXT("NoConstruction"), TEXT("Construction")) && Good.Has(TEXT("Derived"), TEXT("HeadWidthMeters")));
+	TestEqual(TEXT("Nothing is left out without models"), Good.Num(ERailwayCheckKind::NotChecked), 0);
+	auto& Mesh = Asset->Meshes.AddDefaulted_GetRef();
+	Mesh.Component = TEXT("Frog");
+	Mesh.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Test/Frog.Frog")));
+	Good = Findings(Asset);
+	TestTrue(TEXT("Model is not checked"), !Good.HasErrors() && Good.Num(ERailwayCheckKind::NotChecked) == 1 && Good.Has(TEXT("MeshDimensions"), TEXT("Meshes[0].Mesh")));
+	Asset->Meshes.Add(FRailwayTurnoutMesh(Asset->Meshes[0]));
+	CheckRejected(*this, Asset, TEXT("Meshes[1].Component"));
+	Asset->Meshes.Reset();
+
+	const auto Reject = [this, Asset](double& Value, const TCHAR* Field, std::initializer_list<double> Bad)
+	{
+		const double Before = Value;
+		for (const double B : Bad)
+		{
+			Value = B;
+			CheckRejected(*this, Asset, Field);
+		}
+		Value = Before;
+	};
+	const double NaN = std::numeric_limits<double>::quiet_NaN(), Inf = std::numeric_limits<double>::infinity();
+	Reject(Asset->AngleRadians, TEXT("AngleRadians"), {0, -0.1, 1.6, NaN, Inf});
+	Reject(Asset->GaugeMeters, TEXT("GaugeMeters"), {0, -1, NaN});
+	Reject(Asset->LeadLengthMeters, TEXT("LeadLengthMeters"), {-1, -0.5, NaN});
+	Reject(Asset->HeadWidthMeters, TEXT("HeadWidthMeters"), {-0.06, NaN});
+	Reject(Asset->BladeTopDrop.DepthMeters, TEXT("BladeTopDrop.DepthMeters"), {-0.01, Inf});
+	Reject(Asset->CheckRailRaiseMeters, TEXT("CheckRailRaiseMeters"), {NaN});
+	Reject(Asset->Timbers[0].LengthMeters, TEXT("Timbers[0].LengthMeters"), {0, NaN});
+	Reject(Asset->CheckRailDiverging.FlareLengthMeters, TEXT("CheckRailDiverging.FlareLengthMeters"), {-1, -2});
+	Asset->LeadLengthMeters = Asset->DivergingLegMeters = 0;
+	CheckRoundTrip(*this, Asset); // 0 is a real length
+
+	// A pivoted blade needs no bending zone.
+	Asset->HeelLengthMeters = 0;
+	CheckRejected(*this, Asset, TEXT("HeelLengthMeters"));
+	Asset->HeelType = ERailwayBladeHeel::Pivoted;
+	CheckRoundTrip(*this, Asset);
+
+	// Names of a newer SDK are loaded as numbers behind the last value.
+	Asset->Kind = static_cast<ERailwayTurnoutKind>(1);
+	TestTrue(TEXT("Unknown kind is not supported"), Findings(Asset).Num(ERailwayCheckKind::Unsupported) == 1);
+	CheckRejected(*this, Asset, TEXT("Kind"));
+	Asset->Kind = ERailwayTurnoutKind::Simple;
+
+	Asset->Provenance.bSynthetic = false;
+	CheckRejected(*this, Asset, TEXT("Provenance.Source"));
+	Asset->Provenance.bSynthetic = true;
+	Asset->SchemaVersion = 3;
+	CheckRejected(*this, Asset, TEXT("SchemaVersion"));
 	return true;
 }
 

@@ -906,3 +906,18 @@ Review of the source by the owner: two hints, one confirmed as a low fault (a ra
 NOT RUN: NullRHI automation after this correction; editor window, Shipping, cook, D3D12.
 See [implementation and tests](Docs/RailwayTurnouts/BUILD007_02_IMPLEMENTATION.md), [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_02_REVIEW.md).
 Status: draft pull request, waits for the owner's approval. 007.3 is not started.
+
+## Build 007.3 — definitions and saved data of turnouts (in review)
+
+Branch `feature/build007-03-turnout-definitions` from `master` at `197986b` (007.2 merged, PR 57). Date: 2026-12-30. All dimensions are synthetic.
+
+- First step: test files saved by a real 006.10 (`1c00531`), committed before any class changed.
+- `URailwayTurnoutDefinition` schema 2 in its own header; geometry asset schema 3 with placed turnouts and their connections; `JointAt` as the one answer to "what is connected here?"; conversion between assets and TurnoutCore; checks with the kinds invalid, unsupported, warning, information and not checked.
+- Old files open unchanged; missing values are named and never guessed. The new SDK always saves schema 3 (DD-O5, decided by the owner): a real 006.10 shows such routes and refuses to change them.
+- Until 007.4 no tool changes a route that contains turnouts, because the tools do not know ports. No tool of this build can create one.
+- No track cutting, meshes, editor tools, movement or network.
+
+Checks: `Scripts/Test-TurnoutCore.ps1` 29 of 29; `Scripts/Test-TrackCore.ps1` 0 failures; `RailwaySDKEditor Win64 Development` compiled with `-DisableAdaptiveUnity`; targeted NullRHI tests, last runs: 28 of 28 (turnouts, definitions, validators), 94 of 94 (track, TurnoutCore, rendering), 30 of 30, 7 of 7 and 3 of 3 (track editing); new files in a real build of 006.10: 860 of 860 values of the tracks equal, changes refused. One fault found by the tests and one by the author's review are corrected. Two existing tests were changed because of the schemas.
+NOT RUN: Shipping, cook, package, D3D12, editor window, performance, the other historic regression tests.
+See [implementation and tests](Docs/RailwayTurnouts/BUILD007_03_IMPLEMENTATION.md), [review of the author](Docs/RailwayTurnouts/REVIEWS/BUILD007_03_REVIEW.md); an independent review is still missing.
+Status: draft pull request, waits for the owner's approval. 007.4 is not started.

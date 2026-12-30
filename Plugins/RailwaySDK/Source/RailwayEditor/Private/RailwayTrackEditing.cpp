@@ -24,6 +24,8 @@
 #include "RailwayTrackText.h"
 #include "RenderUnreal/RailwayTrackActor.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
+#include "TrackUnreal/RailwayTrackJoints.h"
+#include "TurnoutUnreal/RailwayTurnoutConversion.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
@@ -573,6 +575,13 @@ bool URailwayTrackEditing::CanShow(FText& WhyNot)
 bool URailwayTrackEditing::CanEdit(FText& WhyNot)
 {
 	if (!CanShow(WhyNot)) return false;
+	// Undo steps, Split, Delete and the check of neighbours do not know ports before Build 007.4. A change could tear a joint.
+	for (const auto& Asset : Assets())
+		if (Asset.IsValid() && (!Asset->Turnouts.IsEmpty() || !Asset->TurnoutConnections.IsEmpty()))
+		{
+			WhyNot = FText::Format(LOCTEXT("TracksTurnouts", "{0} contains turnouts. This version of the RailwaySDK keeps them but cannot change a route that contains them."), FText::FromString(Asset->GetName()));
+			return false;
+		}
 	if (Protected.IsEmpty()) return true;
 	WhyNot = FText::Format(LOCTEXT("TracksReadOnly", "The file of the tracks is write-protected: {0}. Check it out or remove the protection."), FText::FromString(Protected));
 	return false;
@@ -1212,6 +1221,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		}
 		for (const auto& Track : Asset->Tracks) Ids.Add(Track.Data.SegmentId);
 	}
+	ValidateTurnouts(Issues);
 	for (const auto& View : Tracks())
 	{
 		const auto* Stored = View.Stored();
@@ -1268,6 +1278,146 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 			if (!It->Geometry.Get() && !It->Geometry.LoadSynchronous())
 				Issues.Add({Error, TEXT("Track.AssetMissing"), FText::Format(LOCTEXT("TrackAssetGone", "The geometry of '{0}' could not be loaded: {1}."), FText::FromString(It->GetActorLabel()), FText::FromString(It->Geometry.ToString())),
 					LOCTEXT("TrackAssetGoneFix", "Restore the asset, or delete the actor in the level."), {}, It->GetActorLocation()});
+}
+
+/** Turnouts of all assets of the route together: IDs, definitions and joints. One asset alone is checked by its Validate. */
+void URailwayTrackEditing::ValidateTurnouts(TArray<FRailwayEditorIssue>& Issues)
+{
+	using namespace Railway::Track::Unreal;
+	TArray<const URailwayTrackGeometryDefinition*> All;
+	bool bAny = false;
+	for (const auto& Asset : Assets())
+		if (Asset.IsValid())
+		{
+			All.Add(Asset.Get());
+			bAny |= !Asset->Turnouts.IsEmpty() || !Asset->TurnoutConnections.IsEmpty();
+		}
+	if (!bAny) return;
+
+	const auto Transform = RouteToWorld();
+	const auto Report = [&](ERailwayIssueSeverity Severity, FName Code, const FText& What, const FText& Fix, const UObject* Asset, const FTrackVec3* At = nullptr)
+	{
+		Issues.Add({Severity, Code, What, Fix, FSoftObjectPath(Asset), At && Transform ? TOptional<FVector>(Transform->TransformPosition(FVector(At->X, At->Y, At->Z) * 100)) : TOptional<FVector>()});
+	};
+	const auto NameOf = [](const FRailwayStoredTurnout& T) { return T.DisplayName.IsEmpty() ? FText::FromName(T.TurnoutId) : T.DisplayName; };
+	const FText Restore = LOCTEXT("TurnoutDataFix", "Use an earlier version of the file. The track around is not affected.");
+
+	TMap<FName, const URailwayTrackGeometryDefinition*> Ids;
+	for (const auto* Asset : All)
+	{
+		TArray<FName> Own;
+		for (const auto& T : Asset->Tracks) Own.Add(T.Data.SegmentId);
+		const int32 Tracks = Own.Num();
+		for (const auto& T : Asset->Turnouts)
+		{
+			Own.Add(T.TurnoutId);
+			for (const auto& P : T.Paths) Own.Add(P.Data.SegmentId);
+		}
+		for (int32 I = 0; I < Own.Num(); ++I)
+		{
+			const auto* const* Other = Ids.Find(Own[I]);
+			if (!Other) Ids.Add(Own[I], Asset);
+			else if (*Other != Asset && (I >= Tracks || !(*Other)->FindTrack(Own[I]))) // two tracks are reported with the tracks
+				Report(ERailwayIssueSeverity::Error, TEXT("Turnout.TwoAssets"), FText::Format(LOCTEXT("TurnoutTwice", "The assets {0} and {1} contain the same turnout or path ({2}), for example after copying one."), FText::FromString((*Other)->GetName()), FText::FromString(Asset->GetName()), FText::FromName(Own[I])),
+					LOCTEXT("TurnoutTwiceFix", "Delete the copy."), Asset);
+		}
+	}
+
+	/** What is at an end or a port: one state for each path. Empty if it does not exist or cannot be built. */
+	struct FPlace { TArray<FRailwayPortState> States; const URailwayTrackGeometryDefinition* Asset = nullptr; FText Name; };
+	const auto Look = [&](const FRailwayJointEnd& End)
+	{
+		FPlace Place;
+		if (!End.IsPort())
+		{
+			if (const auto* View = Find(End.Track); View && View->Track)
+			{
+				Place.States.Add({View->Id, View->Leaving(End.End), View->Data.GaugeMeters, View->Data.CantReferenceWidthMeters, View->Data.CantPivot});
+				Place.Asset = View->Asset.Get();
+				Place.Name = View->Stored()->DisplayName;
+			}
+			return Place;
+		}
+		for (const auto* Asset : All)
+			if (const auto* Turnout = Asset->FindTurnout(End.Port.Turnout))
+			{
+				Place.States = PortStates(*Turnout, End.Port.Port);
+				Place.Asset = Asset;
+				Place.Name = FText::Format(LOCTEXT("PortName", "{0}, port {1}"), NameOf(*Turnout), FText::FromName(End.Port.Port));
+				break;
+			}
+		return Place;
+	};
+
+	TMap<FString, int32> Uses; // of ends and ports, over all assets
+	const auto Use = [&Uses](const FRailwayJointEnd& End) { ++Uses.FindOrAdd(End.ToString()); };
+	for (const auto* Asset : All)
+	{
+		for (const auto& C : Asset->Connections)
+		{
+			Use({C.TrackA, C.EndA});
+			Use({C.TrackB, C.EndB});
+		}
+		for (const auto& C : Asset->TurnoutConnections)
+		{
+			Use(C.A);
+			if (!C.Track.IsNone()) Use({C.Track, C.End});
+			else if (C.B.IsSet()) Use(C.B);
+		}
+	}
+
+	for (const auto* Asset : All)
+	{
+		for (const auto& Turnout : Asset->Turnouts)
+		{
+			const auto Toe = Turnout.Paths.IsEmpty() ? TArray<FRailwayPortState>() : PortStates(Turnout, Turnout.Paths[0].FromPort);
+			const FTrackVec3 At = Toe.IsEmpty() ? FTrackVec3{} : FTrackVec3{Toe[0].Leaving.Position.X, Toe[0].Leaving.Position.Y, Toe[0].Leaving.Elevation};
+			FRailwayFindings Findings;
+			Railway::Turnouts::Unreal::CheckTurnout(Turnout, Findings);
+			for (const auto& F : Findings.Items)
+			{
+				const bool bError = F.Kind <= ERailwayCheckKind::Unsupported;
+				const FText What = FText::Format(F.Kind == ERailwayCheckKind::NotChecked ? LOCTEXT("TurnoutNotChecked", "{0}: not checked. {1}") : LOCTEXT("TurnoutSays", "{0}: {1}"), NameOf(Turnout), F.Message);
+				Report(bError ? ERailwayIssueSeverity::Error : F.Kind == ERailwayCheckKind::Warning ? ERailwayIssueSeverity::Warning : ERailwayIssueSeverity::Info, bError ? TEXT("Turnout.Data") : FName(TEXT("Turnout.Check")), What,
+					LOCTEXT("TurnoutCheckFix", "Check the values of the turnout definition. The saved paths and the track around stay as they are."), Asset, Toe.IsEmpty() ? nullptr : &At);
+			}
+			TArray<FName> Ports;
+			for (const auto& P : Turnout.Paths) { Ports.AddUnique(P.FromPort); Ports.AddUnique(P.ToPort); }
+			for (const FName Port : Ports)
+				if (!Port.IsNone() && !JointAt(All, FRailwayTurnoutPort{Turnout.TurnoutId, Port}))
+					Report(ERailwayIssueSeverity::Info, TEXT("Turnout.OpenPort"), FText::Format(LOCTEXT("OpenPort", "{0}: no track is connected at the port {1}."), NameOf(Turnout), FText::FromName(Port)),
+						LOCTEXT("OpenPortFix", "This is allowed, like an open end of a track."), Asset, Toe.IsEmpty() ? nullptr : &At);
+		}
+		for (const auto& C : Asset->TurnoutConnections)
+		{
+			if (C.Track.IsNone() == !C.B.IsSet()) continue; // reported by the asset
+			const FPlace A = Look(C.A), B = Look(C.Track.IsNone() ? FRailwayJointEnd(C.B) : FRailwayJointEnd(C.Track, C.End));
+			FText Why;
+			if (A.States.IsEmpty() || B.States.IsEmpty()) Why = LOCTEXT("JointMissing", "One of them does not exist or is not valid.");
+			bool bStep = true;
+			for (const auto& X : A.States)
+				for (const auto& Y : B.States)
+				{
+					if (Why.IsEmpty()) Why = WhyNotFitting(X.Leaving, Y.Leaving, X.GaugeMeters, Y.GaugeMeters);
+					if (Why.IsEmpty() && (X.Leaving.Cant != 0 || Y.Leaving.Cant != 0) && (X.CantPivot != Y.CantPivot || FMath::Abs(X.CantReferenceWidthMeters - Y.CantReferenceWidthMeters) > 1e-6))
+						Why = LOCTEXT("JointCantReference", "The cant does not refer to the same width and pivot, so the rails have different heights.");
+					// The step of a branch that begins with its arc comes from the definition. Only a joint without any smooth way is worth a warning.
+					bStep &= Compare(X.Leaving, Y.Leaving).HasCurvatureStep();
+				}
+			const FTrackVec3 At = A.States.IsEmpty() ? FTrackVec3{} : FTrackVec3{A.States[0].Leaving.Position.X, A.States[0].Leaving.Position.Y, A.States[0].Leaving.Elevation};
+			const auto* Place = A.States.IsEmpty() ? nullptr : &At;
+			if (!Why.IsEmpty())
+				Report(ERailwayIssueSeverity::Error, TEXT("Turnout.Connection"), FText::Format(LOCTEXT("JointBroken", "The connection at the port {0} of the turnout {1} is not valid. {2}"), FText::FromName(C.A.Port), FText::FromName(C.A.Turnout), Why), Restore, Asset, Place);
+			else
+			{
+				if (bStep) Report(ERailwayIssueSeverity::Warning, TEXT("Turnout.CurvatureStep"), FText::Format(LOCTEXT("JointStep", "The curvature changes suddenly between '{0}' and '{1}'."), A.Name, B.Name), LOCTEXT("JointStepFix", "A transition curve in the track avoids this."), Asset, Place);
+				if (A.Asset != B.Asset) Report(ERailwayIssueSeverity::Info, TEXT("Turnout.ConnectionAssets"), FText::Format(LOCTEXT("JointAssets", "'{0}' and '{1}' are connected but belong to different geometry assets."), A.Name, B.Name), LOCTEXT("JointAssetsFix", "The geometry is correct."), Asset, Place);
+			}
+		}
+	}
+	for (const auto& [End, Count] : Uses)
+		if (Count > 1)
+			Report(ERailwayIssueSeverity::Error, TEXT("Turnout.UsedTwice"), FText::Format(LOCTEXT("JointTwice", "{0} is connected {1} times."), FText::FromString(End), Count), Restore, nullptr);
 }
 
 #undef LOCTEXT_NAMESPACE

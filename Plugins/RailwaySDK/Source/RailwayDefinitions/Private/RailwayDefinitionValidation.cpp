@@ -187,15 +187,6 @@ void URailwayTrackNetworkDefinition::ValidateFields(TArray<FText>& Errors) const
 	Check.Ids(TEXT("SegmentIds"), SegmentIds);
 }
 
-void URailwayTurnoutDefinition::ValidateFields(TArray<FText>& Errors) const
-{
-	const FDefinitionChecks Check{Errors};
-	Check.Name(TEXT("TurnoutType"), TurnoutType);
-	Check.Positive(TEXT("LengthMeters"), FMeters(LengthMeters));
-	Check.Positive(TEXT("RadiusMeters"), FMeters(RadiusMeters));
-	Check.Require(AngleRadians > 0 && AngleRadians < UE_DOUBLE_PI, TEXT("AngleRadians must be between zero and pi (exclusive)."));
-}
-
 void URailwayStationDefinition::ValidateFields(TArray<FText>& Errors) const
 {
 	const FDefinitionChecks Check{Errors};
