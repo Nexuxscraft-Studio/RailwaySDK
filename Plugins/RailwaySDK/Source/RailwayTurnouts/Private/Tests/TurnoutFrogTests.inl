@@ -114,6 +114,20 @@ inline void CrossingsSpecial(FReporter& Out)
 		Found = bSwap ? FindRailCrossings(LongArc, 0, Short, 0) : FindRailCrossings(Short, 0, LongArc, 0);
 		Out.True("common arc", Found.Status == ECrossingStatus::Ok && Found.bCommonRail && Found.Crossings.empty() && Found.Touches.empty());
 	}
+	// Beside the centre of an arc its offset rail shrinks to a point. Touching a line there is no common rail; closer than the
+	// limit the rail is refused. The very short arc keeps the whole rail below the rounding of the search.
+	for (const double Turning : {0.2, 1e-7})
+		for (const double Ratio : {2e-6, 0.5e-6, 1e-12, 0x1p-53})
+			for (const double FirstX : {-5.0, 0.0})
+				for (const bool bSwap : {false, true})
+				{
+					const double Offset = 1 - Ratio;
+					const FPlanPath Tiny = MakePath({{1, Turning}}), Through = MakePath({{0, 10}}, {FirstX, Offset});
+					Found = bSwap ? FindRailCrossings(Tiny, Offset, Through, 0) : FindRailCrossings(Through, 0, Tiny, Offset);
+					const bool bRefused = Ratio < 1e-6;
+					Out.True("rail shrunk to a point, ratio " + std::to_string(Ratio * 1e6) + "e-6", !Found.bCommonRail && Found.Crossings.empty()
+						&& Found.Status == (bRefused ? ECrossingStatus::IrregularOffset : ECrossingStatus::Ok) && Found.Touches.size() == (bRefused ? 0u : 1u));
+				}
 	// Common part in the middle of one long element.
 	Found = FindRailCrossings(MakePath({{0, 5}}, {40, 0}), 0, Line, 0);
 	Out.True("common rail inside a long element", Found.bCommonRail && Found.Crossings.empty() && Found.Touches.empty());

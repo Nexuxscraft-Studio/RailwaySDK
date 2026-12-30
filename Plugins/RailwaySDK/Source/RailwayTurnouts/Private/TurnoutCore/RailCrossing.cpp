@@ -62,7 +62,7 @@ void SortAndMerge(std::vector<FRailCrossing>& Items)
 bool IsRegular(const FPlanPath& Path, double Offset)
 {
 	return std::all_of(Path.GetSegments().begin(), Path.GetSegments().end(),
-		[Offset](const FPlanSegment& E) { return 1 - E.Curvature * Offset > 0; });
+		[Offset](const FPlanSegment& E) { return 1 - E.Curvature * Offset >= K_SmallestRailRatio; });
 }
 }
 
@@ -117,8 +117,12 @@ FCrossingResult FindRailCrossings(const FPlanPath& A, double OffsetA, const FPla
 					const auto NearCentre = [&](double Station)
 						{ return Circle == 0 ? Station : Station - Circle * std::round((Station - Centre.Foot.Station) / Circle); };
 					const double Start = NearCentre(First.Foot.Station), Change = NearCentre(Last.Foot.Station) - Start;
+					// A rail hardly longer than the path margin is no common rail. If its path is longer, the rail has shrunk to
+					// nearly a point beside the centre of an arc: the search below then decides between crossing and touch.
+					const bool bLongEnough = std::abs(Change) > 4 * Margin;
 					for (const double Shift : {0.0, Circle, -Circle})
 					{
+						if (!bLongEnough) break;
 						const double AtStart = (Shift - Start) / Change, AtEnd = (Shift + ElementA.Length - Start) / Change;
 						const double From = (std::max)(0.0, (std::min)(AtStart, AtEnd)), To = (std::min)(1.0, (std::max)(AtStart, AtEnd));
 						if ((To - From) * (High - Low) > 4 * Margin)
@@ -128,7 +132,7 @@ FCrossingResult FindRailCrossings(const FPlanPath& A, double OffsetA, const FPla
 						}
 						if (Circle == 0) break;
 					}
-					continue;
+					if (bLongEnough || High - Low <= 4 * Margin) continue;
 				}
 
 				const auto Solve = [&](double From, double To)

@@ -292,6 +292,22 @@ inline void ReadStoredPaths(FReporter& Out)
 	S = Make(0);
 	S.Diverging.Horizontal.clear();
 	Read("path without elements", S, "PathsInvalid");
+	// The builder refuses these before their first point is read.
+	for (const std::size_t Points : {0u, 1u})
+		for (const int Which : {1, 2, 3})
+		{
+			S = Make(0);
+			if (Which & 1) S.Through.Profile.resize(Points);
+			if (Which & 2) S.Diverging.Profile.resize(Points);
+			Read("profile without enough points", S, "PathsInvalid");
+			S = Make(0.04);
+			if (Which & 1) S.Through.Cant.resize(Points);
+			if (Which & 2) S.Diverging.Cant.resize(Points);
+			Read("cant without enough points", S, "PathsInvalid");
+		}
+	Read("empty description", {}, "PathsInvalid");
+	S = Make(0);
+	S.Diverging.Horizontal.clear();
 	FTurnoutReport Broken;
 	FTurnoutPathReports Causes;
 	Out.True("cause of the builder is handed on", !ReadAlignments(S, Broken, &Causes) && !Causes.Diverging.Issues.empty() && Causes.Through.Issues.empty());

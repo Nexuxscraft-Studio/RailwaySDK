@@ -41,6 +41,17 @@ Two remarks on comments (curvature of the free width, bound of the heights) were
 
 Signs for both hands, crossing search, frog and limit angle, knees, guard faces, all wheelset inequalities, blade points, smallest flangeway of normal turnouts, common plane with the sign of the cant in all four cases, and **the corrected rotation of the blade** ([D1](../BUILD007_02_IMPLEMENTATION.md)).
 
+## Review of the owner
+
+The owner read the source before the merge and gave two hints. Both were tried in a throwaway program outside the repository.
+
+| | Hint | Result |
+|---|---|---|
+| O-1 | `FindRailCrossings` divides by the change of station along the other rail, which can go to zero | **confirmed, low**: a rail shrunk to nearly a point beside the centre of an arc was reported as a common rail; with the paths exchanged as a touch, and below about 1e-15 not at all. No effect on the simple turnouts tried. Now such a rail is refused below `K_SmallestRailRatio`, and a common rail needs a length. Without the check of the length the new test fails |
+| O-2 | `ReadAlignments` reads the first profile point; are empty profiles refused before? | **no fault**: the builder requires two points, so the function returns `PathsInvalid` earlier. About 60 faulty inputs were refused without a crash. Tests for profiles and cant with no or one point added |
+
+The limit was first set to 1e-9. A new test showed that a touch could still be lost at 2e-9, because the station on such a small rail is rounded by about 1e-15 m divided by the ratio. It is therefore 1e-6. A test that expected `RadiusInvalid` for R = G/2 + 1e-12 had a wrong expectation: this turnout does not use the shrunk rail and stays valid. No tolerance of a test was changed. No agent has reviewed this correction.
+
 ## Second look
 
 Reviewer B checked the corrections of B-M1, B-M2 and B-L1 to B-L4 again: fixed, and no valid straight – arc – straight turnout is refused by the new condition. One new low finding: a common rail on an arc could be reported as a contact, because the station on a circle starts again. Corrected with a test; **this last correction was not reviewed again**. It has no effect on turnouts, whose through path is straight.

@@ -18,7 +18,7 @@ enum class ECrossingStatus : std::uint8_t
 {
 	Ok,
 	InvalidInput,    // not finite, or an empty path
-	IrregularOffset, // 1 - curvature * offset <= 0: the offset curve turns back
+	IrregularOffset, // 1 - curvature * offset < K_SmallestRailRatio: the offset curve is only a point or turns back
 	NotConverged     // limit of steps, or a residual above K_CrossingResidual
 };
 

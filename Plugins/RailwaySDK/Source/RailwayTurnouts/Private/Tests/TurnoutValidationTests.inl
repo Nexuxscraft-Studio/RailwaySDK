@@ -120,6 +120,7 @@ inline void FurtherCodes(FReporter& Out)
 	Expect(Out, "R just below 1 m", "RadiusInvalid", [](FInput& I) { I.V.Radius = 1 - 1e-9; I.V.DivergingLeg = 20; });
 	Expect(Out, "R = 1 m", "", [](FInput& I) { I.V.Radius = 1; I.V.DivergingLeg = 20; });
 	Expect(Out, "R just above G/2", "", [](FInput& I) { I.V.Gauge = 3; I.V.Radius = 1.5 + 1e-6; I.V.ThroughLength = I.V.DivergingLeg = 60; });
+	Expect(Out, "R above G/2 by 1e-12, the blades use other rails", "", [](FInput& I) { I.V.Gauge = 3; I.V.Radius = 1.5 + 1e-12; I.V.ThroughLength = I.V.DivergingLeg = 60; });
 	Expect(Out, "f_w + f_c just below G", "", [](FInput& I) { I.P.FrogFlangeway = 0.5; I.P.CheckFlangeway = 0.5 - 1e-9; });
 	Expect(Out, "t = W", "BladeTipInvalid", [](FInput& I) { I.P.TipThickness = I.P.HeadWidth; });
 	Expect(Out, "t just below W", "", [](FInput& I) { I.P.TipThickness = I.P.HeadWidth - 1e-9; });

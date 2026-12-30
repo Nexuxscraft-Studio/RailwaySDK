@@ -183,7 +183,7 @@ The calculation runs in the turnout frame, near the origin, so large route coord
 - If `0 < θ < π` on an interval, φ is monotone and there is **at most one** crossing. It exists exactly if φ has different signs at the ends.
 - A simple turnout has θ = 0 only up to L0 and then `0 < θ ≤ α < π/2`. So there is one frog, provided both legs are long enough.
 - With a reverse curve several roots are possible (SYN-M1). In a simple turnout the first is the frog; a second one inside the same turnout is an error (`FrogNotUnique`).
-- φ ≡ 0 over an interval is a common rail, not a crossing. This is the region before the blades. Rails that only touch have no sign change and are refused.
+- φ ≡ 0 over an interval is a common rail, not a crossing. This is the region before the blades. Rails that only touch have no sign change and are refused. A rail that has shrunk to nearly a point beside the centre of an arc is no common rail; with 1 − κ·offset below 1e-6 it is refused as irregular.
 
 **Conditioning.** A lateral error δ moves the point by `δ / sin θ` along the rail: factor 8.35 for SYN-T1. A crossing with `sin θ < 1e-3` is refused as `CrossingTooFlat`; this is a numerical limit (P), not a railway rule.
 
