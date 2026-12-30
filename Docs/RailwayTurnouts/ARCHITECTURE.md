@@ -1,6 +1,6 @@
 # RailwayTurnouts — architecture
 
-Status: Build 007.1, specification for the owner's approval. **Nothing here is implemented.** Class and field names are proposals.
+Status: Build 007.1, specification for the owner's approval. **Only the mathematical part `TurnoutCore` is implemented (007.2, [report](BUILD007_02_IMPLEMENTATION.md)); no assets, picture, editor or state.** Class and field names are proposals.
 
 | Mark | Meaning |
 |---|---|

@@ -1,6 +1,6 @@
 # RailwayTurnouts — mathematics
 
-Status: Build 007.1, specification. **Nothing here is implemented.** B, P, O as in [ARCHITECTURE](ARCHITECTURE.md); its frame, hand and names are used here. Signs follow [COORDINATE_SYSTEM](../RailwayTrack/COORDINATE_SYSTEM.md). Reference values come from [Reference/turnout_reference.py](Reference/turnout_reference.py).
+Status: specification of Build 007.1; sections 1 to 6 and 8 to 11 are implemented as TurnoutCore by 007.2, with the additions listed in [BUILD007_02_IMPLEMENTATION](BUILD007_02_IMPLEMENTATION.md). Section 7 is not implemented. B, P, O as in [ARCHITECTURE](ARCHITECTURE.md); its frame, hand and names are used here. Signs follow [COORDINATE_SYSTEM](../RailwayTrack/COORDINATE_SYSTEM.md). Reference values come from [Reference/turnout_reference.py](Reference/turnout_reference.py).
 
 All numbers in this document are **synthetic**. None is a dimension of a real turnout, rail or wheelset.
 
@@ -247,7 +247,7 @@ The offset is applied at right angles to the closed blade. The form S(q) is one 
 
 λ → 0 gives the rotation. `HeelLengthMeters = λ L_b`. The beam formula comes from `y = F x²(3L − x)/(6EI)`, divided by the value at the tip. A real blade has a changing section and often several drive points. S is a **kinematic form**, not a stress calculation.
 
-The exact rotation angle for an opening D is `β = 2 asin(D/(2 L_b))`. Moving points sideways instead of rotating them ignores a change of length of `D²/(2 L_b)` for the rotation and `3D²/(5 L_b)` for the beam: 1.0 mm and 1.2 mm for SYN-T1. A mesh that is rotated has no such error.
+The exact rotation angle for an opening D is `β = 2 asin(D/(2 r))`. r is the distance from the pivot to the tip, measured at the gauge face. For a straight blade with a hinged heel r = L_b. *Corrected in 007.2:* L_b is a length along the path; the gauge face of the curved blade of SYN-T1 is longer (radius R_o instead of R), so `2 asin(D/(2 L_b))` opened its tip by 0.48 mm too much. Moving points sideways instead of rotating them ignores a change of length of `D²/(2 L_b)` for the rotation and `3D²/(5 L_b)` for the beam: 1.0 mm and 1.2 mm for SYN-T1. A mesh that is rotated has no such error.
 
 Two separate drives (one blade moves first) need two functions p_D(p) and p_T(p). The formulas do not change. The first implementation uses `p_D = p_T = p` (P).
 
@@ -429,7 +429,7 @@ The first implementation refuses all three (ARCHITECTURE §7). The reasons are t
 | `ThrowInvalid` | D ≤ 0 | error |
 | `HeelZoneInvalid` | flexible heel and not 0 < `HeelLengthMeters` ≤ L_b | error |
 | `DropInvalid` | h < 0, l < 0, or l longer than the blade or the frog | error |
-| `ElementNotSupported` | the diverging path contains a clothoid; limit of the first implementation | error |
+| `ElementNotSupported` | the diverging path contains a clothoid, or turns back beside the blades (§7); limit of the first implementation | error |
 | `ThroughNotStraight`, `ThroughCanted`, `ThroughVerticalCurve` | limits of the first implementation | error |
 | `PlaneMismatch` | stored heights or cant leave the common plane by more than ε of §8.3 | error |
 | `PivotUnsupported` | a pivot other than `Centerline` | error |
@@ -441,7 +441,14 @@ The first implementation refuses all three (ARCHITECTURE §7). The reasons are t
 | `OpenBladeTouched` | min o ≤ G − A_min − d_f,min | warning, wheelset |
 | `RadiusBelowRule`, `GradeAboveRule`, `CantAboveRule` | as in RailwayTrack | warning, rule |
 | `AdverseCrossSlope` | g < 0 with α > 0 (§8.1) | information |
-| `WheelsetNotGiven` | wheelset checks not made | information |
+| `WheelsetNotGiven` | wheelset checks not made | not checked |
+| `NotConverged` (007.2) | the search did not end within its limit of steps | error |
+| `PathsInvalid` (007.2) | stored paths cannot be built or do not belong together | error |
+| `GuardRailInvalid` (007.2) | length or flare of a check or wing rail negative, or outside its path | error |
+| `WheelsetInvalid` (007.2) | contradictory wheelset values; the checks are not made | not checked |
+| `CheckNotMade` (007.2) | an optional value is missing; the field names it | not checked |
+
+The three `…Rule` codes are reported by the builder of RailwayTrack for the stored paths, not by the turnout (007.2).
 
 Order of checks: scalars, paths, frog, blades, clearances, heights. A later group runs only if the earlier one has no errors. There are no built-in limits for radius, angle, grade or speed.
 

@@ -137,8 +137,8 @@ Two properties decide: the material must be any material of the user, and the sh
 
 | Form | Shown by |
 |---|---|
-| rotation about the heel | one transform, pivot at the heel, angle `2 asin(δ/(2 L_b))`. Exact for a straight blade. A curved blade turns at right angles to its chord, not to its own direction: about 0.06 mm sideways and 3.5 mm along the track at the tip of SYN-T1. Checks use a tolerance of 0.1 mm for the opening |
-| bending zone λ | in front of the zone S(q) is linear and zero at `q = λ/2`. So this part is rigid and turns about the **middle of the zone**: one transform. Only the short zone at the heel is rebuilt (few rings, method a); its first ring is the turned ring of the rigid part. Angle `2 asin(δ/(2 L_b (1 − λ/2)))`, δ at the tip |
+| rotation about the heel | one transform, pivot at the heel, angle `2 asin(δ/(2 r))` with r = distance pivot – tip at the gauge face ([MATHEMATICS §5.3](MATHEMATICS.md)). A curved blade turns at right angles to its chord, not to its own direction: 0.011 mm sideways and 1.5 mm along the track at the tip of SYN-T1 (calculated in 007.2; the estimate of 007.1 was 0.06 mm and 3.5 mm). Checks use a tolerance of 0.1 mm for the opening |
+| bending zone λ | in front of the zone S(q) is linear and zero at `q = λ/2`. So this part is rigid and turns about the **middle of the zone**: one transform. Only the short zone at the heel is rebuilt (few rings, method a); its first ring is the turned ring of the rigid part. Angle `2 asin(δ/(2 r))`, δ at the tip, r from the middle of the zone to the tip |
 | clamped beam | no rigid part: **fallback a)** for the two whole blades |
 
 Fallback a) uses the same builder with the offset δ(s), at a limited rate while moving and exactly at the end. Not c): it excludes user materials and duplicates the law of movement. e) is allowed for blades beyond a distance. The first version should therefore offer rotation and bending zone, not the clamped beam.

@@ -1,6 +1,6 @@
 # Run after building RailwaySDKEditor Win64 Development.
-param([string]$Editor = 'UnrealEditor-Cmd.exe', [switch]$IncludeDefinitions, [switch]$IncludeTrack, [switch]$IncludeRendering)
-if ($IncludeRendering) { $IncludeTrack = $true }
+param([string]$Editor = 'UnrealEditor-Cmd.exe', [switch]$IncludeDefinitions, [switch]$IncludeTrack, [switch]$IncludeRendering, [switch]$IncludeTurnouts)
+if ($IncludeRendering -or $IncludeTurnouts) { $IncludeTrack = $true }
 if ($IncludeTrack) { $IncludeDefinitions = $true }
 $Filter = if ($IncludeDefinitions) { 'Railway.' } else { 'Railway.Core' }
 
@@ -79,6 +79,16 @@ if ($IncludeTrack) {
     }
     foreach ($Case in 'Basis', 'Cant', 'Reverse', 'Quadrature', 'Invalid') {
         if ("Railway.Track.Foundation.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed track test $Case" }
+    }
+}
+if ($IncludeTurnouts) {
+    if (!$Output.Contains('LogRailwayTurnouts: RailwayTurnouts runtime loaded')) { throw 'Turnout module did not start' }
+    # The list of the program that Test-TurnoutCore.ps1 builds.
+    $List = Get-Content -LiteralPath "$Root/Plugins/RailwaySDK/Source/RailwayTurnouts/Private/Tests/TurnoutTestList.h"
+    $Cases = @($List | Select-String '^\s*\{"([\w.]+)",' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+    if (!$Cases) { throw 'No turnout tests listed' }
+    foreach ($Case in $Cases) {
+        if ("Railway.Turnouts.$Case" -notin $Passed.fullTestPath) { throw "Missing or failed turnout test $Case" }
     }
 }
 if ($IncludeRendering) {

@@ -12,6 +12,7 @@
 		{ "Name": "RailwayCore", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RailwayDefinitions", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RailwayTrack", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "RailwayTurnouts", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RailwayRendering", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RailwayGeo", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RailwayGeoImport", "Type": "UncookedOnly", "LoadingPhase": "Default" },

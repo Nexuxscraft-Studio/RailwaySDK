@@ -54,6 +54,8 @@ These answers change the mathematics, the module or the order of work.
 
 Each one is decided at the latest at the start of the named build. Reasons and alternatives are in the linked document.
 
+Used as recommended by 007.2, without objection so far: DD-O4, MAT-O4, MAT-O5, PI-O3, PI-O5. The others belong to later builds.
+
 | ID | Question | Recommendation | Build |
 |---|---|---|---|
 | DD-O2 | side of the drive | field of the placed turnout | 007.3 |
