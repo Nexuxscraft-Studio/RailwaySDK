@@ -901,7 +901,7 @@ Branch `feature/build007-02-turnout-mathematics` from `master` at `9e69575` (007
 - One formula of 007.1 was wrong for curved blades (angle of rotation, 0.48 mm at the tip of SYN-T1). Corrected in code and documents.
 
 Checks: `Scripts/Test-TurnoutCore.ps1` 28 of 28 tests, 1146 compared values and 15,678 conditions, largest difference of a place 7.3e-14 m (limit 1e-11); `Scripts/Test-TrackCore.ps1` 0 failures; both reference scripts passed; `RailwaySDKEditor Win64 Development` compiled with `-DisableAdaptiveUnity`. `Scripts/Test-RailwayCore.ps1 -IncludeTurnouts` with NullRHI, on request of the owner: 241 of 241 passed, 28 of them turnouts.
-Two independent reviews: no critical finding, 1 high and 7 medium. All corrected except one, which the owner accepted as a limit of Build 007 (layout for the simple turnout only, TO-O2).
+Two independent reviews: no critical finding, 1 high and 7 medium. All corrected except one, which the owner accepted as a limit of Build 007 (layout for the simple turnout only, TO-O4).
 NOT RUN: editor window, Shipping, cook, D3D12.
 See [implementation and tests](Docs/RailwayTurnouts/BUILD007_02_IMPLEMENTATION.md), [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_02_REVIEW.md).
 Status: draft pull request, waits for the owner's approval. 007.3 is not started.

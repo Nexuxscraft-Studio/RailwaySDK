@@ -20,7 +20,7 @@ The reviewers could not run anything. The lead ran the tests and the Unreal comp
 | A-M2 | the measuring depth of the gauge was lost when paths were read, and not compared | part of the plan, compared, test |
 | A-M3 | reasons were lost when paths were written or read | `MakeAlignments` reports its reason; `ReadAlignments` hands on the reports of the builder |
 | A-M4 | several codes had no valid neighbour close to the limit | neighbours added at 1e-9 from the limits |
-| A-M5 | the layout holds one frog and two paths, so a three-way turnout would change its interface | **accepted by the owner on 2026-12-30** for Build 007 ([TO-O2](../DECISIONS.md)). Only the simple turnout is approved (DD-O4). The crossing search itself is general |
+| A-M5 | the layout holds one frog and two paths, so a three-way turnout would change its interface | **accepted by the owner on 2026-12-30** for Build 007 ([TO-O4](../DECISIONS.md)). Only the simple turnout is approved (DD-O4). The crossing search itself is general |
 
 ## Low
 

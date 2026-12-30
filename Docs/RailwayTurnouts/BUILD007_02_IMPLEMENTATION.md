@@ -102,7 +102,7 @@ The first run passed 24 of 28. No limit was changed.
 - Through path straight, diverging path of straights and arcs with a turn below 90°. No clothoid, no other turnout types.
 - `BladePoint` moves points at right angles to the closed blade. The rigid rotation differs by 0.011 mm sideways and 1.5 mm along the track at the tip of SYN-T1.
 - A reverse arc beside a flexible blade: see the known limit in the [review](REVIEWS/BUILD007_02_REVIEW.md).
-- The layout describes one frog and two paths. Other turnout types need another interface; accepted by the owner for Build 007 ([TO-O2](DECISIONS.md)).
+- The layout describes one frog and two paths. Other turnout types need another interface; accepted by the owner for Build 007 ([TO-O4](DECISIONS.md)).
 - The movement is a kinematic form, no calculation of bending or strength. The checks with a wheelset are simple lateral comparisons without yaw, wear or tolerances.
 - Heights and cant in the stored form are approximations of the plane within 1e-6 m for the default number of pieces; plan and port values are exact.
 - Fields of the values are not a file format; 007.3 defines the stored data.
