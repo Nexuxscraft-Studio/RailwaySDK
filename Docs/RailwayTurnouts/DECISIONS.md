@@ -56,6 +56,8 @@ Each one is decided at the latest at the start of the named build. Reasons and a
 
 Used as recommended by 007.2, without objection so far: DD-O4, MAT-O4, MAT-O5, PI-O3, PI-O5. The others belong to later builds.
 
+**Decided by the owner on 2026-12-30 (TO-O2):** in Build 007 the layout of `TurnoutCore` describes the simple turnout only, with one frog and two paths. Other types (three-way turnout, crossings) are not excluded, but need another interface in a later build. The general crossing search can be used for them.
+
 | ID | Question | Recommendation | Build |
 |---|---|---|---|
 | DD-O2 | side of the drive | field of the placed turnout | 007.3 |
