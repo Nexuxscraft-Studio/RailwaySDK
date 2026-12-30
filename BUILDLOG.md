@@ -891,3 +891,18 @@ Checks: `python -I Docs/RailwayTurnouts/Reference/turnout_reference.py` passed, 
 Two independent reviews: no critical, 7 high and 16 medium findings, all worked in; the corrections were checked again ([review](Docs/RailwayTurnouts/REVIEWS/BUILD007_01_REVIEW.md)).
 NOT RUN: Unreal compile, automation tests with NullRHI or D3D12, editor, cook, Shipping. No code was changed.
 Status: waits for the owner's approval. 007.2 is not started.
+
+## Build 007.2 — mathematical core of RailwayTurnouts (in review)
+
+Branch `feature/build007-02-turnout-mathematics` from `master` at `9e69575` (007.1 merged, PR 56; six decisions approved by the owner). Date: 2026-12-30. All dimensions are synthetic.
+
+- New runtime module `RailwayTurnouts` with the engine-free `TurnoutCore`: paths from the values, frog as a crossing of two rails, knees, gaps, check gauge, blades with their smallest flangeway, check and wing rails, common inclined plane, stored form for RailwayTrack, codes for invalid, unsupported, doubtful and unchecked values.
+- No assets, schema, meshes, editor, state or network. Existing modules are unchanged.
+- One formula of 007.1 was wrong for curved blades (angle of rotation, 0.48 mm at the tip of SYN-T1). Corrected in code and documents.
+
+Checks: `Scripts/Test-TurnoutCore.ps1` 28 of 28 tests, 1146 compared values and 15,739 conditions, largest difference of a place 7.3e-14 m (limit 1e-11); `Scripts/Test-TrackCore.ps1` 0 failures; both reference scripts passed; `RailwaySDKEditor Win64 Development` compiled with `-DisableAdaptiveUnity`. `Scripts/Test-RailwayCore.ps1 -IncludeTurnouts` with NullRHI, on request of the owner: 241 of 241 passed, 28 of them turnouts (before the correction below).
+Two independent reviews: no critical finding, 1 high and 7 medium. All corrected except one, which the owner accepted as a limit of Build 007 (layout for the simple turnout only, TO-O4).
+Review of the source by the owner: two hints, one confirmed as a low fault (a rail shrunk to a point was reported as a common rail) and corrected with a test, one no fault, tests added. Standalone tests and Unreal compile repeated after it.
+NOT RUN: NullRHI automation after this correction; editor window, Shipping, cook, D3D12.
+See [implementation and tests](Docs/RailwayTurnouts/BUILD007_02_IMPLEMENTATION.md), [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_02_REVIEW.md).
+Status: draft pull request, waits for the owner's approval. 007.3 is not started.

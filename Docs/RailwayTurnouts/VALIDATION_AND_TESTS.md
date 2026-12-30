@@ -1,6 +1,6 @@
 # RailwayTurnouts — validation and tests
 
-Status: Build 007.1, specification. **None of these tests exists yet.** Marks B, P, O as in [ARCHITECTURE](ARCHITECTURE.md); unmarked statements about new behaviour are P. All values are synthetic.
+Status: specification of Build 007.1. **Level 1, V01, V02, G01, G02 and G04 exist since 007.2** ([results](BUILD007_02_IMPLEMENTATION.md)); the others do not exist yet. Marks B, P, O as in [ARCHITECTURE](ARCHITECTURE.md); unmarked statements about new behaviour are P. All values are synthetic.
 
 ## 1. Levels, in the order of the owner (B)
 
@@ -54,8 +54,8 @@ Expected values are literal constants from `Reference/turnout_reference.py` with
 | T-TO-M03 | crossing search: root exactly on an element joint, common rail, touching rails, no crossing (`NoCrossing`), parallel rails, legs too short | one root, or the right status; ends within the limit of steps |
 | T-TO-M04 | frog on both sides of θ_L: SYN-T7, T8, α = θ_L ± 1e-6 | position, angle and real point of [MATHEMATICS §11.3](MATHEMATICS.md) |
 | T-TO-M05 | d(s), tip, full head, heel for both blades | limits of §1.2 |
-| T-TO-M06 | S(q) of all three forms: S(0) = 0, S(1) = 1, monotone, λ → 0 equals the rotation; borders of the zone | 1e-14 |
-| T-TO-M07 | **dense samples of the free width** o(s): 20,001 stations per blade, both blades, all forms, T1, T3, T4 | no sample below the calculated minimum by more than 1e-9; difference ≤ 1e-6 |
+| T-TO-M06 | S(q) of both approved forms (no clamped beam, MAT-O2): S(0) = 0, S(1) = 1, monotone, λ → 0 equals the rotation; borders of the zone | 1e-14 |
+| T-TO-M07 | **dense samples of the free width** o(s): 20,001 stations per blade, both blades, both approved forms, T1, T3, T4 | no sample below the calculated minimum by more than 1e-9; difference ≤ 1e-6. *007.2:* the free width has a corner at the full head, and even samples (0.25 mm apart) can miss it by up to 3.3e-6 m. The station of the corner from the closed formula is therefore one more sample |
 | T-TO-M08 | SYN-T5: plane, grade, cant, table for N = 1 to 8 | table values within 1 %, bounds never exceeded |
 | T-TO-M09 | **the stored profile built by the real `FTrackAlignmentBuilder`**: T5 with N = 5, g = ±0.04, left and right, vertical curves of length w/2 − 2 mm ([MATHEMATICS §8.2](MATHEMATICS.md)); also N = 8 and a start at x, y = 1e5 | builds without error, no `VerticalCurveOverlap`, no `GradeBreak`; height ≤ 1e-6 at 20,001 stations; both rails in the plane; for g < 0 only the expected `CantSignMismatch` |
 
