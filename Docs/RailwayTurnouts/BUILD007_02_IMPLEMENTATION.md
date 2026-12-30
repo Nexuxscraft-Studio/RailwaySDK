@@ -59,6 +59,7 @@ Kinds of finding: *invalid* and *unsupported* (no layout), *warning*, *informati
 | `Scripts/Test-TurnoutCore.ps1` (MSVC 14.44, `/std:c++20 /fp:precise /W4 /WX`) | 28 of 28 tests, 1146 compared values and 15,678 conditions |
 | `Scripts/Test-TrackCore.ps1` (TurnoutCore is built on it; its code is unchanged) | 0 failures |
 | `RailwaySDKEditor Win64 Development`, UE 5.9, `-DisableAdaptiveUnity` | succeeded, without starting the editor. The first attempt failed (names in the unity build) |
+| `Scripts/Test-RailwayCore.ps1 -IncludeTurnouts` (NullRHI, on request of the owner after the first report) | 241 of 241 passed, 28 of them `Railway.Turnouts.*`; module started; no error in the log |
 
 The program writes every compared value with expected value, calculated value, absolute and relative difference, limit and result to `Report/TurnoutCore-<id>/TurnoutCoreValues.csv`.
 
@@ -93,8 +94,7 @@ The first run passed 24 of 28. No limit was changed.
 
 ### 4.2 NOT RUN
 
-- The automation tests `Railway.Turnouts.*` in Unreal: compiled, not started, because this build must not start an editor. `Scripts/Test-RailwayCore.ps1 -IncludeTurnouts` runs them with NullRHI; the new switch itself is not tested either.
-- Start of the module in the editor, Shipping build, cook, package, D3D12: not part of this build.
+- Shipping build, cook, package, D3D12, use in the editor window: not part of this build.
 - Rounding and the 1000 sets were tried with one compiler only.
 
 ## 5. Limits
