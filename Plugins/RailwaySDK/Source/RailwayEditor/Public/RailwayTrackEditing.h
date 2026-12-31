@@ -121,6 +121,11 @@ struct FRailwayStationChange
 };
 DECLARE_MULTICAST_DELEGATE_OneParam(FRailwayStationsChanged, const TArray<FRailwayStationChange>&);
 
+struct FRailwayTurnoutRequest;
+class URailwayTurnoutDefinition;
+struct FRailwayTurnoutInsertPlan;
+struct FRailwayTurnoutRemovePlan;
+
 /** What joining two tracks would do. */
 struct FRailwayJoinPlan
 {
@@ -155,9 +160,9 @@ public:
 	const FRailwayTurnoutView* FindTurnout(FName Turnout);
 	/** The track with this section or segment. */
 	const FRailwayTrackView* FindOwner(const FRailwaySelectionItem& Item, int32& First, int32& Last);
-	/** Assets may have changed on disk or in memory. */
 	/** Takes back an undo or redo that would have damaged turnouts. Runs by itself with the next frame and before every change. */
 	void SettleHistory();
+	/** Assets may have changed on disk or in memory. */
 	void Reread()
 	{
 		bAssetsKnown = false;
@@ -215,6 +220,18 @@ public:
 	bool Join(FName Kept, FName Added, FText& Error);
 	/** Changes the direction of travel. The track stays in its place. */
 	bool Reverse(const TArray<FName>& Tracks, FText& Error);
+
+	// Turnouts, see RailwayTurnoutPlacement.h. A turnout replaces an interval of the main track, whose direction stays.
+	/** Only calculates. */
+	FRailwayTurnoutInsertPlan PlanInsertTurnout(const FRailwayTurnoutRequest& Request);
+	/** Exactly what was planned, or nothing: refused if track, connections or definition are different now. */
+	bool InsertTurnout(const FRailwayTurnoutInsertPlan& Plan, FText& Error, FName* OutTurnout = nullptr);
+	FRailwayTurnoutRemovePlan PlanRemoveTurnout(FName Turnout);
+	/** The through path becomes track again, joined with its neighbours if that is possible. The branch stays, with an open end. Undo is what brings back the state before inserting. */
+	bool RemoveTurnout(FName Turnout, FText& Error, FName* OutTrack = nullptr);
+	/** All paths go and leave a gap. Also possible if they are damaged. */
+	bool DeleteTurnout(FName Turnout, FText& Error);
+
 	/** From neighbouring segments of one track. */
 	bool CreateSection(const TArray<FRailwaySelectionItem>& Items, const FText& Name, FText& Error, FGuid* OutId = nullptr);
 	/** Only the grouping; the track stays. */
@@ -263,6 +280,7 @@ private:
 	int32 Changing = 0;
 	TArray<FText> Notes;
 	bool CanChange(FText& WhyNot);
+	void CheckNewTurnout(FRailwayTurnoutInsertPlan& Plan, const URailwayTurnoutDefinition& Definition);
 	void ValidateWholeRoute(TArray<FRailwayEditorIssue>& Issues);
 	void ValidateTurnouts(TArray<FRailwayEditorIssue>& Issues);
 	static bool CanLook(const FRailwayTrackView& View, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, TArray<FText>& Warnings, FText& Error);

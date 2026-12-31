@@ -195,7 +195,7 @@ void FRailwayTrackRange::OnStationsChanged(const TArray<FRailwayStationChange>& 
 	{
 		if (Change.From != Part->Track) continue;
 		bFound = true;
-		if (Change.To.IsNone()) continue;
+		if (Change.To.IsNone() || !URailwayTrackEditing::Get()->Find(Change.To)) continue; // gone, or now inside a turnout
 		// Both ends must be in the same track, otherwise a part of the range is somewhere else.
 		const auto A = MapEnd(Change.Pieces, Part->From, true), B = MapEnd(Change.Pieces, Part->To, false);
 		if (!A || !B || FMath::Abs(*B - *A) < FRailwayStoredTrack::MinVisualDistance) continue;
