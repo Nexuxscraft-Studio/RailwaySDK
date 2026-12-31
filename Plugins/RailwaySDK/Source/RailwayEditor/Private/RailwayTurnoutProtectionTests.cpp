@@ -90,7 +90,7 @@ bool FRailwayTurnoutEndsTest::RunTest(const FString&)
 
 	// The same turnout twice blocks every change, as with tracks.
 	FText Why;
-	TestTrue(TEXT("No copy"), !Editing().CanEdit(Why) && !Why.ToString().Contains(TEXT("same turnout")));
+	TestTrue(TEXT("No copy"), Editing().CanEdit(Why));
 	B->Turnouts.Add(A->Turnouts[0]);
 	B->MarkChanged();
 	TestTrue(TEXT("A copy"), !Editing().CanEdit(Why) && Why.ToString().Contains(TEXT("same turnout")));
@@ -263,8 +263,6 @@ bool FRailwayTurnoutOldStepsTest::RunTest(const FString&)
 
 	// The joint lies in another asset than the step.
 	RemoveOutside();
-	FRailwayTrackCommit Commit;
-	auto Part = Railway::Edit::FPart();
 	{
 		const FScopedTransaction Transaction(INVTEXT("New track"));
 		B->Modify();

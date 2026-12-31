@@ -1,4 +1,5 @@
 // Time of the checks of connections with growing synthetic routes. The numbers are only logged: they depend on the computer.
+#include "RailwayTurnoutPlacement.h"
 #include "RailwayTurnoutTestTools.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -70,6 +71,22 @@ bool FRailwayTurnoutScaleTest::RunTest(const FString&)
 			Errors = Issues.FilterByPredicate([](const auto& I) { return I.Severity == ERailwayIssueSeverity::Error; }).Num();
 		});
 		TestEqual(TEXT("No errors"), Errors, 0);
+		// One more turnout in this route: a preview for a movement of the mouse, and the change itself. Actors for all tracks are made first.
+		FText Error;
+		TestTrue(TEXT("Actors"), Editing().RestoreActors(Error));
+		FRailwayTurnoutRequest Request;
+		Request.Definition = D.Get();
+		Request.Track = Asset->Tracks.Last().Data.SegmentId;
+		Request.ToeStation = 5;
+		FRailwayTurnoutInsertPlan Plan;
+		const double Preview = Milliseconds([&] { Plan = Editing().PlanInsertTurnout(Request); });
+		const auto Once = [&](TFunctionRef<bool()> Work) { const double Start = FPlatformTime::Seconds(); TestTrue(TEXT("Change: ") + Error.ToString(), Work()); return (FPlatformTime::Seconds() - Start) * 1000; };
+		FName New;
+		const double Insert = Once([&] { return Editing().InsertTurnout(Plan, Error, &New); });
+		const double Remove = Once([&] { return Editing().RemoveTurnout(New, Error); });
+		const FString Line2 = FString::Printf(TEXT("SCALE turnouts=%d: plan %.2f ms, insert %.1f ms, remove %.1f ms"), Turnouts, Preview, Insert, Remove);
+		AddInfo(Line2);
+		UE_LOG(LogTemp, Display, TEXT("%s"), *Line2);
 		const FString Line = FString::Printf(TEXT("SCALE turnouts=%d tracks=%d joints=%d: asset %.2f ms, JointAt for all track ends %.3f ms, the same with the index %.3f ms, OpenPairs %.3f ms, whole route %.2f ms"), Turnouts, 3 * Turnouts, 3 * Turnouts, OneAsset, Joints, Index, Pairs, Route);
 		AddInfo(Line);
 		UE_LOG(LogTemp, Display, TEXT("%s"), *Line);

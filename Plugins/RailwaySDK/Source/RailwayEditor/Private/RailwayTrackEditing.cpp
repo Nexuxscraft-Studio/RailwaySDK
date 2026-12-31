@@ -757,13 +757,6 @@ bool URailwayTrackEditing::CanShow(FText& WhyNot)
 bool URailwayTrackEditing::CanEdit(FText& WhyNot)
 {
 	if (!CanShow(WhyNot)) return false;
-	// Undo steps, Split, Delete and the check of neighbours do not know ports before Build 007.4. A change could tear a joint.
-	for (const auto& Asset : Assets())
-		if (Asset.IsValid() && (!Asset->Turnouts.IsEmpty() || !Asset->TurnoutConnections.IsEmpty()))
-		{
-			WhyNot = FText::Format(LOCTEXT("TracksTurnouts", "{0} contains turnouts. This version of the RailwaySDK keeps them but cannot change a route that contains them."), FText::FromString(Asset->GetName()));
-			return false;
-		}
 	if (Protected.IsEmpty()) return true;
 	WhyNot = FText::Format(LOCTEXT("TracksReadOnly", "The file of the tracks is write-protected: {0}. Check it out or remove the protection."), FText::FromString(Protected));
 	return false;

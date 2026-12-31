@@ -694,60 +694,6 @@ bool FRailwayTurnoutFilesTest::RunTest(const FString&)
 	return true;
 }
 
-/** Until Build 007.4 no tool may change a route with turnouts, because the tools do not know the joints at ports. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTurnoutGuardTest, "Railway.Editor.Turnouts.Guard", RailwayTrackTest::TestFlags)
-bool FRailwayTurnoutGuardTest::RunTest(const FString&)
-{
-	using namespace RailwayTurnoutTest;
-	FBench Bench(*this);
-	const TStrongObjectPtr<URailwayTurnoutDefinition> D(MakeDefinition());
-	const TStrongObjectPtr<URailwayTrackGeometryDefinition> Asset(MakeAsset(Bench.Test.Route.Get())), Plain(MakeAsset(Bench.Test.Route.Get()));
-	AddConnectedTurnout(*this, *Asset, *D, ERailwayTurnoutHand::Right, MakePlace());
-	auto Place = MakePlace(0);
-	Place.PositionMeters = {500, 500};
-	const auto Free = Make(*this, *D, ERailwayTurnoutHand::Right, Place);
-	const FName Other = AddTrackAt(*Plain, PortStates(Free, RailwayTurnoutNames::Through)[0]);
-	URailwayEditorSubsystem::Get()->Refresh();
-	Editing().Reread();
-	TestEqual(TEXT("Tracks are shown"), Editing().Tracks().Num(), 4);
-	const auto Before = Describe(*Asset), PlainBefore = Describe(*Plain);
-	const FName Track = Asset->Tracks[0].Data.SegmentId;
-	const int32 Steps = UndoSteps();
-	FText Why;
-	TestTrue(TEXT("Refused with a reason"), !Editing().CanEdit(Why) && Why.ToString().Contains(TEXT("turnouts")));
-	// Every function that changes tracks, also for the asset without turnouts.
-	const auto Refused = [&](const TCHAR* What, TFunctionRef<bool(FText&)> Change)
-	{
-		FText Reason;
-		TestTrue(What, !Change(Reason) && Reason.ToString().Contains(TEXT("turnouts")));
-	};
-	for (const FName Id : {Track, Other})
-	{
-		const FRailwaySelectionItem Item{RailwaySelection::Track, Id.ToString()};
-		Refused(TEXT("Split"), [&](FText& E) { return Editing().Split(Id, 10, E); });
-		Refused(TEXT("Delete"), [&](FText& E) { return Editing().Delete({Item}, E); });
-		Refused(TEXT("Connect"), [&](FText& E) { return Editing().Connect({{FRailwayTrackEnd{Track, ERailwayTrackEnd::End}, FRailwayTrackEnd{Other, ERailwayTrackEnd::End}}}, E); });
-		Refused(TEXT("Disconnect"), [&](FText& E) { return Editing().Disconnect({Id}, E); });
-		Refused(TEXT("Join"), [&](FText& E) { return Editing().Join(Id, Id == Track ? Other : Track, E); });
-		Refused(TEXT("Reverse"), [&](FText& E) { return Editing().Reverse({Id}, E); });
-		Refused(TEXT("Create section"), [&](FText& E) { return Editing().CreateSection({Item}, INVTEXT("Section"), E); });
-		Refused(TEXT("Remove sections"), [&](FText& E) { return Editing().RemoveSections({Item}, E); });
-		Refused(TEXT("Name"), [&](FText& E) { return Editing().SetName(Item, INVTEXT("Name"), E); });
-		Refused(TEXT("Look"), [&](FText& E) { return Editing().SetVisual({Id}, {}, E); });
-		Refused(TEXT("Look of a part"), [&](FText& E) { return Editing().SetVisualRange(Id, 5, 10, {}, E); });
-		Refused(TEXT("Transition"), [&](FText& E) { return Editing().SetVisualBlend(Id, 0, 1, E); });
-	}
-	Refused(TEXT("New geometry"), [&](FText& E) { return Editing().Apply({}, INVTEXT("Test"), E); });
-	FRailwayTrackCommit Commit;
-	Refused(TEXT("New track"), [&](FText& E) { return Editing().Commit(Commit, E); });
-	TestTrue(TEXT("Nothing changed"), Describe(*Asset) == Before && Describe(*Plain) == PlainBefore && UndoSteps() == Steps);
-	// Without turnouts it works at once.
-	Asset->Turnouts.Reset();
-	Asset->TurnoutConnections.Reset();
-	TestTrue(TEXT("Allowed again: ") + Why.ToString(), Editing().CanEdit(Why) && Editing().Split(Other, 10, Why));
-	return true;
-}
-
 /** The widths that a turnout needs agree with the rail that is drawn. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTurnoutRailTest, "Railway.Editor.Turnouts.RailSection", RailwayTrackTest::TestFlags)
 bool FRailwayTurnoutRailTest::RunTest(const FString&)
