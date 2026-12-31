@@ -1,4 +1,5 @@
 #include "RailwayTurnoutTestTools.h"
+#include "UObject/EditorObjectVersion.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Interfaces/IPluginManager.h"
@@ -183,6 +184,26 @@ bool FRailwayTurnoutMigrationTest::RunTest(const FString&)
 	auto After = Describe(*Again);
 	for (FString& Line : After) if (Line == TEXT("Provenance.bSynthetic=True")) Line = TEXT("Provenance.bSynthetic=False");
 	TestTrue(TEXT("All values"), After == Before);
+
+	// A copy within the package of an old file that is not saved yet. If the file is old in other respects too, for example from an
+	// older engine, the engine keeps its versions at the package and answers with them for the copy. The values are migrated already.
+	TArray<uint8> Bytes;
+	FFileHelper::LoadFileToArray(Bytes, *Source);
+	const FGuid Known = FEditorObjectVersion::GUID;
+	bool bOlder = false;
+	for (int32 I = 0; I + int32(sizeof(FGuid) + sizeof(int32)) <= Bytes.Num() && !bOlder; ++I)
+		if (FMemory::Memcmp(&Bytes[I], &Known, sizeof(FGuid)) == 0)
+		{
+			--Bytes[I + sizeof(FGuid)]; // the version follows its ID
+			bOlder = true;
+		}
+	if (!TestTrue(TEXT("Older file"), bOlder && FFileHelper::SaveArrayToFile(Bytes, *Files.File(TEXT("Copied"))))) return false;
+	auto* Loaded = Files.Load<URailwayTurnoutDefinition>(TEXT("Copied"));
+	if (!Loaded) return false;
+	Loaded->Provenance.bSynthetic = true; // answer of the user
+	const TStrongObjectPtr<URailwayTurnoutDefinition> Copy(DuplicateObject(Loaded, Loaded->GetPackage()));
+	Copy->ClearFlags(RF_Public | RF_Standalone);
+	TestTrue(TEXT("A copy is not migrated again"), Describe(*Copy) == Describe(*Loaded) && Copy->Provenance.bSynthetic && Copy->LegacyLengthMeters != 0);
 	return true;
 }
 
@@ -347,6 +368,15 @@ bool FRailwayTurnoutChangedDefinitionTest::RunTest(const FString&)
 	F = {};
 	const auto Layout = CompileStoredTurnout(T, *D, {}, false, {}, F);
 	TestTrue(TEXT("Frog stays on the saved paths"), Layout && FMath::Abs(Layout->Frog.Point.X - 15.3305413156399086053) < 1e-6);
+
+	// New parts that do not fit the saved paths: the changed definition is named as well, because it is the cause.
+	D->BladeLengthMeters = 1000;
+	auto Placed = T;
+	Placed.Definition = D.Get();
+	F = {};
+	CheckTurnout(Placed, F);
+	for (const auto& I : F.Items) AddInfo(I.Message.ToString());
+	TestTrue(TEXT("Cause is named although the layout fails"), F.HasErrors() && F.Has(TEXT("DefinitionChanged")));
 	return true;
 }
 
@@ -493,6 +523,15 @@ bool FRailwayTurnoutDamagedTest::RunTest(const FString&)
 		C.TrackB = X.Tracks[1].Data.SegmentId;
 		C.EndB = ERailwayTrackEnd::End;
 	});
+	Damage(TEXT("names an end of a track"), [](A& X, T&)
+	{
+		auto& C = X.Connections.AddDefaulted_GetRef(); // of two tracks
+		C.ConnectionId = FGuid::NewGuid();
+		C.TrackA = X.Tracks[0].Data.SegmentId;
+		C.EndA = ERailwayTrackEnd::End;
+		C.TrackB = X.Tracks[1].Data.SegmentId;
+		C.EndB = ERailwayTrackEnd(7);
+	});
 	// A type of a newer SDK: a third path is not damaged, but not supported.
 	Asset->Turnouts = Good->Turnouts;
 	auto Third = Asset->Turnouts[0].Paths[0];
@@ -626,9 +665,31 @@ bool FRailwayTurnoutGuardTest::RunTest(const FString&)
 	const int32 Steps = UndoSteps();
 	FText Why;
 	TestTrue(TEXT("Refused with a reason"), !Editing().CanEdit(Why) && Why.ToString().Contains(TEXT("turnouts")));
-	TestFalse(TEXT("Split"), Editing().Split(Track, 10, Why));
-	TestFalse(TEXT("Split in the other asset"), Editing().Split(Other, 10, Why));
-	TestFalse(TEXT("Look"), Editing().SetVisualRange(Track, 5, 10, {}, Why));
+	// Every function that changes tracks, also for the asset without turnouts.
+	const auto Refused = [&](const TCHAR* What, TFunctionRef<bool(FText&)> Change)
+	{
+		FText Reason;
+		TestTrue(What, !Change(Reason) && Reason.ToString().Contains(TEXT("turnouts")));
+	};
+	for (const FName Id : {Track, Other})
+	{
+		const FRailwaySelectionItem Item{RailwaySelection::Track, Id.ToString()};
+		Refused(TEXT("Split"), [&](FText& E) { return Editing().Split(Id, 10, E); });
+		Refused(TEXT("Delete"), [&](FText& E) { return Editing().Delete({Item}, E); });
+		Refused(TEXT("Connect"), [&](FText& E) { return Editing().Connect({{FRailwayTrackEnd{Track, ERailwayTrackEnd::End}, FRailwayTrackEnd{Other, ERailwayTrackEnd::End}}}, E); });
+		Refused(TEXT("Disconnect"), [&](FText& E) { return Editing().Disconnect({Id}, E); });
+		Refused(TEXT("Join"), [&](FText& E) { return Editing().Join(Id, Id == Track ? Other : Track, E); });
+		Refused(TEXT("Reverse"), [&](FText& E) { return Editing().Reverse({Id}, E); });
+		Refused(TEXT("Create section"), [&](FText& E) { return Editing().CreateSection({Item}, INVTEXT("Section"), E); });
+		Refused(TEXT("Remove sections"), [&](FText& E) { return Editing().RemoveSections({Item}, E); });
+		Refused(TEXT("Name"), [&](FText& E) { return Editing().SetName(Item, INVTEXT("Name"), E); });
+		Refused(TEXT("Look"), [&](FText& E) { return Editing().SetVisual({Id}, {}, E); });
+		Refused(TEXT("Look of a part"), [&](FText& E) { return Editing().SetVisualRange(Id, 5, 10, {}, E); });
+		Refused(TEXT("Transition"), [&](FText& E) { return Editing().SetVisualBlend(Id, 0, 1, E); });
+	}
+	Refused(TEXT("New geometry"), [&](FText& E) { return Editing().Apply({}, INVTEXT("Test"), E); });
+	FRailwayTrackCommit Commit;
+	Refused(TEXT("New track"), [&](FText& E) { return Editing().Commit(Commit, E); });
 	TestTrue(TEXT("Nothing changed"), Describe(*Asset) == Before && Describe(*Plain) == PlainBefore && UndoSteps() == Steps);
 	// Without turnouts it works at once.
 	Asset->Turnouts.Reset();

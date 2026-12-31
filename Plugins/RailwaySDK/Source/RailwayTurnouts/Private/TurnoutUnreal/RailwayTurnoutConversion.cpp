@@ -330,7 +330,8 @@ void CheckTurnout(const FRailwayStoredTurnout& Turnout, FRailwayFindings& Findin
 		return;
 	}
 	const auto Rail = LoadRailSection(*Definition, Turnout.Paths.IsEmpty() ? 0 : Turnout.Paths[0].Data.GaugeMeasurementDepthMeters);
-	if (!CompileStoredTurnout(Turnout, *Definition, Rail, Rail.IsSet(), {}, Findings)) return;
+	CompileStoredTurnout(Turnout, *Definition, Rail, Rail.IsSet(), {}, Findings);
+	// Also if the layout failed: a changed definition is then the likely cause.
 	FRailwayFindings Difference; // repeats findings about the paths that are known already
 	CompareWithDefinition(Turnout, *Definition, Difference);
 	Findings.Items.Append(Difference.Items.FilterByPredicate([](const auto& F) { return F.Code == TEXT("DefinitionChanged") || F.Code == TEXT("GaugeDiffers"); }));

@@ -447,4 +447,7 @@ protected:
 
 private:
 	void MigrateSchemaOne();
+
+	/** Not a property: a copy starts with false. */
+	bool bReadFromFile = false;
 };

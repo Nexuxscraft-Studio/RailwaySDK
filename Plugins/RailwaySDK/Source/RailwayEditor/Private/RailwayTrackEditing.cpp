@@ -1204,7 +1204,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		}
 		Issues.Add({Severity, Code, What, Fix, FSoftObjectPath(Asset), Place, View ? View->Id : FName()});
 	};
-	const FText Repair = LOCTEXT("TrackDataFix", "Undo the last change, or delete this track and lay it again. If deleting is not possible, use an earlier version of the file.");
+	const FText Repair = LOCTEXT("TrackDataFix2", "Undo the last change. If an end is connected twice, select its track and use Disconnect. Otherwise delete the track and lay it again. If deleting is not possible, use an earlier version of the file.");
 	TSet<FName> Ids;
 	for (const auto& Asset : Assets())
 	{

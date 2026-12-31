@@ -220,6 +220,7 @@ void URailwayTrackGeometryDefinition::ValidateFields(TArray<FText>& Errors) cons
 			Fail(TEXT("A connection has no valid ID or ends."));
 			continue;
 		}
+		if (C.EndA > ERailwayTrackEnd::End || C.EndB > ERailwayTrackEnd::End) Fail(TEXT("A connection names an end of a track that this version of the SDK does not know."));
 		Use({C.TrackA, C.EndA});
 		Use({C.TrackB, C.EndB});
 	}

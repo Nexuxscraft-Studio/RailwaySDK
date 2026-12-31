@@ -87,6 +87,7 @@ URailwayTurnoutDefinition::URailwayTurnoutDefinition()
 void URailwayTurnoutDefinition::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FRailwayTurnoutDefinitionVersion::Guid);
+	if (Ar.IsLoading() && Ar.IsPersistent()) bReadFromFile = !(Ar.GetPortFlags() & PPF_Duplicate);
 #if WITH_EDITOR
 	// SchemaVersion must be on disk although it equals the default, see URailwayRouteDefinition.
 	if (Ar.IsSaving() && Ar.IsPersistent() && !Ar.IsCooking() && !Ar.IsTransacting() && Ar.DoDelta())
@@ -104,7 +105,8 @@ void URailwayTurnoutDefinition::PostLoad()
 {
 	Super::PostLoad();
 	// Not by SchemaVersion: a file of schema 1 does not contain it, because it was equal to the default.
-	if (GetLinkerCustomVersion(FRailwayTurnoutDefinitionVersion::Guid) < FRailwayTurnoutDefinitionVersion::SchemaTwo) MigrateSchemaOne();
+	// A copy made in memory is migrated already, although its package may still name the version of the old file.
+	if (bReadFromFile && GetLinkerCustomVersion(FRailwayTurnoutDefinitionVersion::Guid) < FRailwayTurnoutDefinitionVersion::SchemaTwo) MigrateSchemaOne();
 }
 
 void URailwayTurnoutDefinition::MigrateSchemaOne()
@@ -245,7 +247,7 @@ void URailwayTurnoutDefinition::Check(FRailwayFindings& Findings) const
 	if (Construction.IsNull()) Findings.Add(EKind::Warning, TEXT("NoConstruction"), TEXT("Construction"), TEXT("Construction is not set. The turnout is shown with simple rails."));
 	if (HeadWidthMeters == 0) Findings.Add(EKind::Information, TEXT("Derived"), TEXT("HeadWidthMeters"), TEXT("HeadWidthMeters is 0, so the width of the rail profile is used."));
 	if (LegacyLengthMeters != 0 || !LegacyTypeText.IsEmpty())
-		Findings.Add(EKind::Warning, TEXT("Legacy"), TEXT("LegacyLengthMeters"), FString::Printf(TEXT("This turnout was made with schema 1: type '%s', length %.17g m. The old format did not say where the length starts and ends, so it is only shown and not used."), *LegacyTypeText, LegacyLengthMeters));
+		Findings.Add(EKind::Information, TEXT("Legacy"), TEXT("LegacyLengthMeters"), FString::Printf(TEXT("This turnout was made with schema 1: type '%s', length %.17g m. The old format did not say where the length starts and ends, so it is only shown and not used."), *LegacyTypeText, LegacyLengthMeters));
 }
 
 void URailwayTurnoutDefinition::ValidateFields(TArray<FText>& Errors) const

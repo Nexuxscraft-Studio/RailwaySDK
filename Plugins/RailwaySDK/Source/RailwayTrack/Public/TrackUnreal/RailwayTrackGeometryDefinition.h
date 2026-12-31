@@ -105,7 +105,7 @@ struct RAILWAYTRACK_API FRailwayStoredTrack
 
 /**
  * Two ends that meet in the same place with the same direction, height, grade and cant. A geometric fact for the editor;
- * nodes, turnouts and paths belong to the track network (Build 008), which can refer to ConnectionId.
+ * nodes and routes through them belong to the track network (Build 008), which can refer to ConnectionId. Joints with a turnout: FRailwayTurnoutConnection.
  */
 USTRUCT()
 struct RAILWAYTRACK_API FRailwayTrackConnection

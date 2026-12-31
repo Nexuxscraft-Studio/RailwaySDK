@@ -1,6 +1,6 @@
 # Review of Build 007.3 (definitions and saved data)
 
-2026-12-30. **This is the review of the author (Claude Code), not an independent one.** The independent review by Codex/ChatGPT follows on the pull request. Method: reading the whole difference with the questions of the brief, and tests.
+2026-12-30. **This is the review of the author (Claude Code), not an independent one.** The second review is below. Method: reading the whole difference with the questions of the brief, and tests.
 
 ## Findings
 
@@ -30,3 +30,22 @@
 1. Is the lock of S1 the right place, or should 007.4 follow at once without it?
 2. Ends that are connected twice in old files are now reported as errors in *Route Validation*. Such files were not examined; no one is known.
 3. `SchemaFixtures.cpp` and `RailwayTurnoutTestTools.h` contain the same function that writes values as text, because the first must compile in an old SDK.
+
+## Second review (2026-12-31)
+
+By the project agent `railway-qa`: read-only, without the author's knowledge of the work. It read the code before this document. **It is a Claude model like the author, so it does not replace a cross-review by Codex.** It compiled and started nothing. The author checked every finding in the code. Result: no blocker, nothing high; merge after corrections.
+
+| | Finding | Result |
+|---|---|---|
+| A1 medium | documentation: a definition of a newer schema is not protected against saving | corrected in the text; a real lock is not part of this build |
+| A2 medium | documentation: `ConnectionAt` and `JointAt` agree only without turnouts | corrected; the callers are a condition for removing the lock |
+| A3 low | text of the pull request: decisions "not confirmed" | the owner confirmed them on 2026-12-31; new text prepared |
+| A4 low | a copy of an old, unsaved definition within the same package was migrated twice and lost the old length, the type and the stated origin | corrected, test. Narrower than reported: only if the file is outdated in another respect too, for example saved by an older engine |
+| B1 low | end connected twice: the advice was to delete the track, although *Disconnect* is enough | text corrected |
+| B2 low | unknown track ends in connections between tracks were not reported | corrected, test |
+| B3 low | if new parts do not fit the saved paths, the changed definition was not named as cause | corrected, test |
+| B4 low | the note about values of schema 1 stayed a warning for ever | information now |
+| B5 low | Blueprints that read the replaced fields were not mentioned | added |
+| B6, B7, B8 low | asset that cannot be loaded, undo and the lock, time of a search | not reachable without turnouts, or not measured; conditions for 007.4 in [implementation §4](../BUILD007_03_IMPLEMENTATION.md) |
+| B9 low | outdated comment | corrected |
+| C | the lock was tested with two functions only; some tests had not run on the final code | test `Guard` calls all 14 functions; all targeted tests repeated |

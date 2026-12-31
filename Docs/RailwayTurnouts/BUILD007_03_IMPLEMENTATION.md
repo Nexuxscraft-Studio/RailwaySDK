@@ -16,7 +16,7 @@ The mathematics of 007.2 is unchanged and is called, not copied. TurnoutCore has
 
 Not contained: cutting or inserting into tracks, meshes, sleepers, editor tools, movement and states, network, physics.
 
-**C++ projects** that use `URailwayTurnoutDefinition` must include `RailwayTurnoutDefinition.h`. `TurnoutType` and `LengthMeters` no longer exist as usable fields.
+**C++ projects** that use `URailwayTurnoutDefinition` must include `RailwayTurnoutDefinition.h`. `TurnoutType` and `LengthMeters` no longer exist as usable fields. **Blueprints** that read these two get an error too; the old values are in `LegacyTypeText` and `LegacyLengthMeters`.
 
 ## 2. Compatibility
 
@@ -25,7 +25,8 @@ Not contained: cutting or inserting into tracks, meshes, sleepers, editor tools,
 | tracks, schema 1 or 2 | new SDK | opens unchanged; no turnouts; the file changes only when the user saves |
 | turnout definition, schema 1 | new SDK | radius and angle stay; length and type become read-only information; everything else is "not set" and reported. The origin has to be stated by the user. No value is guessed |
 | anything saved by the new SDK | new SDK | bit by bit equal |
-| a still newer schema | new SDK | shown, reported, not changed |
+| tracks, a still newer schema | new SDK | shown, reported, not changed |
+| turnout definition, a still newer schema | new SDK | opens and is reported as not valid. **It is not locked:** whoever saves it by hand loses the values this SDK does not know |
 | tracks, schema 3, **also without turnouts** (DD-O5) | real 006.10 | tracks visible with all values; "was saved by a newer RailwaySDK"; changes refused |
 | turnout definition, schema 2 | real 006.10 | opens, "Unsupported SchemaVersion", not valid |
 
@@ -54,13 +55,22 @@ There is no automatic migration of the project. A file is converted in memory wh
 | E6 | the declared dimensions of own models are compared | reported as *not checked* | nothing uses models yet |
 | E7 | warning about short sleepers, distance between turnouts, short neighbours | not made | they need sleepers or placed turnouts of later builds |
 
-`ConnectionAt` stays and gives the same answers as `JointAt` (tested). Its callers change in 007.4.
+`ConnectionAt` stays. For routes without turnouts it gives the same answers as `JointAt` (tested). It does not see joints at ports: Route Properties shows such an end as not connected. Its callers change in 007.4 (§4).
 
 ## 4. Protection of routes with turnouts
 
 Split, Delete, the undo step and the check of neighbours do not know ports yet. A change could therefore tear a joint without a message. `URailwayTrackEditing::CanEdit` refuses changes while an asset of the route contains turnouts, with a reason. Every changing function passes through it. Routes without turnouts are not affected. 007.4 removes this lock when the tools know ports. No tool of 007.3 can create a turnout, so only C++ code can bring a route into this state.
 
+**Conditions for removing the lock in 007.4:**
+
+1. Every product caller of `ConnectionAt` uses `JointAt`: `RailwayTrackEditing`, `RailwayTrackChanging`, `RailwayTrackLaying`, `RailwayHeightProfile`, `RailwayTrackProperties`.
+2. A geometry asset of the route that cannot be loaded is reported and stops changes. Today `Assets()` leaves it out silently, so turnouts in it would not be noticed.
+3. Undo of a step from before the turnouts was considered. The engine does not ask `CanEdit`.
+4. The search for ends that are connected twice is quadratic in the number of connected ends; measure it with a large route.
+
 ## 5. Tests
+
+**After the corrections of the independent review (2026-12-31), final code:** `RailwaySDKEditor Win64 Development` succeeded; NullRHI 61 of 61 (turnouts, definitions, all track editing tests named below) and 95 of 95 (`Railway.Track`, `Railway.Turnouts`, `Railway.Rendering`); `Test-TurnoutCore.ps1` 29 of 29; `Test-TrackCore.ps1` 0 failures. The new tests failed before the corrections. The saved format did not change, so the run in the real 006.10 was not repeated. The table shows the runs of 2026-12-30.
 
 | Check | Result |
 |---|---|
@@ -78,7 +88,7 @@ Split, Delete, the undo step and the check of neighbours do not know ports yet. 
 | `Editor.Turnouts.OldTracks` | file of 006.10: every value and 101 calculated frames for each track equal; file bytes unchanged; `JointAt` = `ConnectionAt`; editing and undo | A01 |
 | `Editor.Turnouts.Migration` | both old definitions; nothing invented; saved again | A02 |
 | `Editor.Turnouts.Files` | save, load, undo, redo, copy; newer schema | A03, A04 |
-| `Editor.Turnouts.Damaged` | 27 kinds of damage, each with its message | A06 |
+| `Editor.Turnouts.Damaged` | 28 kinds of damage, each with its message | A06 |
 | `Editor.Turnouts.ChangedDefinition` | distance against closed formulas; nothing moves | A07 |
 | `Editor.Turnouts.Hands`, `.Conversion`, `.Joints`, `.RailSection`, `.Guard` | mirror image and reference values; every field; repeatable; ports over two assets; same width as the drawn rail; protection | |
 | `Definitions.Turnout`, `Rendering.Editor.TurnoutValidator`, `Turnouts.Rail.Section` | missing, wrong and optional values; data check; closed formulas | |
