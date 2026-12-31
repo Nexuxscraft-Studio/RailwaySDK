@@ -106,3 +106,46 @@ Die beiden Bestandstests bleiben aussagekräftig. `RailwayEditor/Private/Railway
 **Selbst ausgeführt** wurden Git-Vergleiche einschließlich `git diff --check origin/master HEAD` ohne Beanstandung, statische Aufruf- und Datenflussprüfung, SHA-256-Abgleich aller drei neuen uassets mit ihren LFS-OIDs, JSON- und Logauswertung sowie CSV- und Textabgleich. Keine eigenen Produkt- oder Buildläufe. Die Befunde folgen aus den Kontrollflüssen oder vorhandenen Tests. Die oben beschriebenen zusätzlichen Fälle sind Testvorschläge.
 
 **NOT RUN** — Unreal, NullRHI, D3D12, grafischer Editor, Kompilierung, Core-Skripte, historische Regression, Shipping, Cooking, Packaging, Lastmessung, echtes Zukunftsschema und beschädigte Produktionspakete. Keine Änderungen an Code, Assets oder master, kein Merge. Weitere Schritte warten auf Owner-Freigabe.
+
+---
+
+## Gezieltes Nachreview vom 31.12.2026
+
+**GO für den Merge von PR #58 bei `97ef7f8`.** Diese Empfehlung ersetzt das NO-GO für `7e33a81`. Die verbleibenden Einschränkungen betreffen die Vollständigkeit einzelner Fehlermeldungen und die Reichweite der Testaussagen. Keine davon lässt eine Route mit den untersuchten GUID-Kollisionen insgesamt als fehlerfrei erscheinen.
+
+### Geprüfter Bereich
+
+- Vorheriger Prüfstand `7e33a818d430209a49f51249c5a10cd81ec44959`.
+- Berichtscommit `7fe9f04096535304e4c0e89b9a9bfaf28a1b3846` änderte ausschließlich diese Datei.
+- Korrekturcommit `97ef7f8c45b2377856c8b086fe522f01eea23e69`. Gegen den Berichtscommit 12 Dateien, +240/−39. Beide Vergleichsbereiche enthalten dieselben Produkt- und Teständerungen. Die 415 Zeilen von B703-Evidence/codex-fixes.patch stimmen nach Zeilenendennormalisierung mit dem Plugin-Diff überein.
+
+Die folgenden Zeilen beziehen sich auf den Korrekturcommit. Quellpfade wie oben. Im Folgenden bezeichnet „Tests“ die Datei `RailwayEditor/Private/RailwayTurnoutTests.cpp`.
+
+### Einzelbewertung
+
+| ID | Status | Prüfung und Ergebnis |
+|---|---|---|
+| H1 | **Behoben** | `RailwayDefinitions/Private/RailwayDefinitionValidation.cpp:86–96`, Tests:701–748. Der gemeinsame Serializer setzt bei einer höheren als der klassenspezifisch unterstützten Version einen Archivfehler. Der Linker bedingt nur die Protokollierung. Aktuelle und ältere Versionen passieren die Schranke. |
+| M1 | **Behoben** | `RailwayTurnouts/Private/TurnoutUnreal/RailwayTurnoutConversion.cpp:333–344`, Tests:381–389. Scheitert der Vergleich, werden NotCompared und die bisher fehlenden Invalid-/Unsupported-Ursachen übernommen. Bereits vorhandene Meldungen werden nach Code und Text unterdrückt. Im Log stehen sowohl der Vergleichsausfall als auch der zu kleine Radius 0,4 m. |
+| M2 | **Behoben** | `RailwayRenderingEditor/Private/RailwayTurnoutValidator.cpp:28–39,60–62,84`. NotChecked für das gesamte Layout führt zu AssetFails und Invalid. Einzelne optionale Prüfungen wie der fehlende Radsatz bleiben ausdrücklich ungeprüft. Pflichtfeld-Details liefert weiterhin die Objektvalidierung. |
+| M3 | **Behoben** | `RailwayEditor/Private/RailwayTrackEditing.cpp:1224,1284–1315,1338–1344`, Tests:472–515. Die Prüfung läuft auch ohne Weichen über beide Verbindungslisten aller geladenen Geometrieassets. WholeRoute prüft den fehlerfreien Ausgangszustand, zwei einzeln gültige Assets mit gemeinsam belegtem Ende und das erfolgreiche Trennen. |
+| M4 | **Teilweise behoben** | `RailwayEditor/Private/RailwayTrackEditing.cpp:1317–1337`, Tests:516–530. Die neuen Fälle Gleis/Gleis und Gleis/Pfad werden erkannt. Der frühe Rücksprung nach dem ersten Konflikt kann weitere beteiligte Gleise verdecken. Siehe unten. |
+| L1 | **Behoben** | `RailwayTrack/Public/TrackUnreal/RailwayTrackJoints.h:24–31`, `RailwayTrack/Private/TrackUnreal/RailwayTrackGeometryDefinition.cpp:206–214`. TSet und routenweite TMap verwenden FRailwayJointEnd. Hash und Gleichheit beruhen auf denselben FNames und dem Gleisende bzw. Port. ToString dient der Ausgabe. Kein eigener Test mit abweichender Großschreibung. |
+| L2 | **Teilweise behoben** | Tests:650–659 und `RailwayEditor/Private/RailwayTurnoutTestTools.h:16–50`. Zwei Materialreferenzen in Reihenfolge SlotB, SlotA durchlaufen den Dateiroundtrip. Das erweitert den Werterhaltungsnachweis. Ein zweiter Aufbau in umgekehrter Reihenfolge mit normalisiertem Vergleich fehlt. Keine Aussage über Paketbytes, lokalisierte Textidentität oder kanonische Map-Reihenfolge. |
+
+**H1 im Detail.** Die Fixtures ersetzen genau einen Versionsmarker auf der Platte und werden neu geladen. Für Geometrie 4 und Definition 3 prüft Files jeweils abgewiesenes Überschreiben nach Änderung des Anzeigenamens und unveränderten Dateihash. Zusätzlich erzeugt der Test ein In-Memory-Duplikat in einem neuen Paket und speichert über ein zweites reguläres Objekt mit Public-/Standalone-Flags. Der Vorgang scheitert und hinterlässt keine neue Datei. Dadurch wird auch das reguläre Objekt im selben Paket am Speichern gehindert, was die gemeinsame Datei schützt. Die Ausnahme für PPF_Duplicate erlaubt das Kopieren im Speicher. Beim späteren regulären Schreiben greift der Schutz erneut.
+
+Die grünen Fälle Migration, VisualFiles und Files stützen den positiven Speicherpfad für migrierte und aktuelle Daten. Kein Hinweis auf eine neue Sperre gültiger älterer Assets in eigenständigen Paketen. Nicht separat nachgewiesen sind ein bestehendes gemischtes Paket beim Überschreiben, ein allein gespeichertes Duplikat und jede weitere Unterklasse. Die Tests simulieren die Versionsnummer, keine echten unbekannten Felder. Der Schutz setzt voraus, dass die höhere Nummer beim Laden erhalten bleibt und das Objekt beim Paketspeichern serialisiert wird. Transaktionen, Cooking und nicht persistente Archive sind ausgenommen.
+
+**M4 im Detail.** Statisches Gegenbeispiel in Verarbeitungsreihenfolge A, B, C mit verschiedenen Segmentnamen und den Element-GUIDs A=[g1], B=[g1,g2], C=[g2]. In B führt g1 zur Meldung und zum return in Zeile 1332. Dadurch gelangt g2 nicht in OwnerOf. C bleibt ohne Meldung. Die Route hat bereits einen Fehler, nach Korrektur von g1 wird g2 sichtbar. Das begrenzt die Diagnose bei Mehrfachschäden. Als Folgetest alle drei Assets verwenden und die Erfassung weiterer GUIDs auch nach einer Meldung prüfen. Kein eigener Lauf dieses Randfalls.
+
+### Red-Green und Wizard
+
+Vorhandene Fremdläufe in B703-Evidence anhand von index.json und zugehörigen Logs geprüft.
+
+- **Rot** — codex-red enthält 11 erfolgreiche und vier fehlgeschlagene Tests. Files zeigt für beide Typen unerwarteten Speichererfolg, abweichenden Dateihash und zugelassene Kopie im gemischten Paket. ChangedDefinition, TurnoutValidator und WholeRoute scheitern an den neuen Erwartungen. WholeRoute meldet alle drei fehlenden Diagnosen für M3/M4.
+- **Grün** — codex-editor2 enthält 60 Erfolge und fünf Erfolge mit Warnungen, codex-core2 90 und fünf. Beide NullRHI-Läufe enden mit Exit 0. Die vier zuvor roten Tests sind einzeln als erfolgreich ausgewiesen. codex-build4.log:69 meldet Succeeded. Die Läufe liegen vor dem Commit. Der passende Patch stützt die Zuordnung, ein Binärnachweis per Commit-Hash fehlt. Für L1 und L2 liegt kein isolierter Rotnachweis vor.
+- **Testpräzision** — ChangedDefinition prüft HasErrors und NotCompared, aber keinen konkreten Radius-Fehlercode. Die letzte Assertion liest T statt des an CheckTurnout übergebenen Placed (Tests:374–389). Die tatsächliche Fehlermeldung ist im grünen Log nachvollziehbar. Ein gezielter Vergleich von Placed vor und nach dem Aufruf wäre aussagekräftiger.
+- **Wizard auf master bestätigt** — codex-wizard, codex-wizard-base und codex-wizard-master zeigen jeweils 6/9 Erfolge und dieselben Ausfälle ExistingLevel, Faults und Window. Der B703-Reflog belegt den Checkout der PR-Basis `197986b996b030050719b330cafdc04cd03aeb40` von 09:20:20 bis 09:22:19 Ortszeit. In diesem Fenster liegen der erfolgreiche Build codex-master.log:69 und der Wizard-Lauf 09:21:27–09:22:18. Alle drei Laufprotokolle enthalten Error Code 32 bei Dateioperationen. Einzelne Folgefehler unterscheiden sich. Der verantwortliche Prozess und eine gemeinsame Ursache aller Assertions sind ungeklärt. Die drei Ausfälle sind ohne 007.3 reproduzierbar. Kein belegter Zusammenhang mit dem Korrekturcommit und kein Merge-Hindernis für diesen PR. Diese Einordnung bezieht sich ausschließlich auf die drei genannten Tests.
+
+**Eigene Prüfung** umfasste Diff, git diff --check, Quell- und Testanalyse, Patchvergleich, Reflog und Auswertung der Protokolle. Keine neuen Builds oder Testläufe, keine Wizard-Reparatur, keine Codeänderungen. Die Freigabeempfehlung gilt ausschließlich für den geprüften PR-Stand. Die Voraussetzungen für das spätere Aufheben der Bearbeitungssperre bleiben separat offen.
