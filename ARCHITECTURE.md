@@ -113,7 +113,7 @@ The RailwayEditor architecture is specified in `Docs/RailwayEditor/` (start with
 
 ### Build 007 RailwayTurnouts (proposed)
 
-The RailwayTurnouts architecture is specified in `Docs/RailwayTurnouts/` (start with [ARCHITECTURE](Docs/RailwayTurnouts/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayTurnouts/DECISIONS.md)). The owner approved the decisions needed for 007.2 on 2026-12-29. The engine-free mathematics (007.2) and the definitions and saved data (007.3, in review) are implemented; the other points are proposals for later sub-builds.
+The RailwayTurnouts architecture is specified in `Docs/RailwayTurnouts/` (start with [ARCHITECTURE](Docs/RailwayTurnouts/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayTurnouts/DECISIONS.md)). The owner approved the decisions needed for 007.2 on 2026-12-29. The engine-free mathematics (007.2) the definitions and saved data (007.3) and the connection with track (007.4, in review) are implemented; the other points are proposals for later sub-builds.
 
 - A turnout is an entity of its own with ports and **paths that are normal RailwayTrack alignments**. It replaces an interval of a track. Rails, frog, blades and flangeways are calculated from the paths; the stored paths decide where the track lies.
 - New runtime module `RailwayTurnouts` (engine-free `TurnoutCore/` plus `TurnoutUnreal/`) above RailwayTrack. RailwayRendering, RailwayEditor and later RailwayPhysics read its layout and state. RailwayTrack stores the data of placed turnouts in the geometry asset (schema 3) but knows no turnout logic.

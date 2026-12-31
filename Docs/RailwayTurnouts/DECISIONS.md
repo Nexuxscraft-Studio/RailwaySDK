@@ -64,6 +64,8 @@ Used as recommended by 007.2, without objection so far: DD-O4, MAT-O4, MAT-O5, P
 
 Used as recommended by 007.3 and not confirmed separately: VT-O1, VT-O4 (test procedure, carried out).
 
+Used as recommended by 007.4 and **not confirmed yet**: TI-O2 (`RemoveTurnout` makes the track continuous, `DeleteTurnout` leaves a gap). TI-O3: a placed turnout cannot be changed yet; only its rule for the neighbours is in effect, no connected end is moved.
+
 | ID | Question | Recommendation | Build |
 |---|---|---|---|
 | DD-O2 | side of the drive | field of the placed turnout | 007.3 |

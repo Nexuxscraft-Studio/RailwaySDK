@@ -922,4 +922,18 @@ NOT RUN: Shipping, cook, package, D3D12, editor window, performance, the other h
 See [implementation and tests](Docs/RailwayTurnouts/BUILD007_03_IMPLEMENTATION.md), [both reviews](Docs/RailwayTurnouts/REVIEWS/BUILD007_03_REVIEW.md).
 2026-12-31: the owner confirmed eight decisions. Second review by the agent `railway-qa` (Claude, read-only): no blocker, nothing high. Four faults in the code, one message and the documentation corrected; new tests failed before and pass now. Repeated on the final code: editor compiled, NullRHI 61 of 61 and 95 of 95, TurnoutCore 29 of 29, TrackCore 0 failures. Review by Codex of `7e33a81`: one high and four medium findings, no merge of that state. All confirmed and corrected with tests that failed before: files of a newer SDK can no longer be overwritten, and four gaps in the checks are closed. Final code: editor compiled, NullRHI 65 of 65 and 95 of 95. Codex has not examined the corrections.
 Found on the way: three tests `Railway.Editor.Wizard.*` fail because a file is in use; they fail on `197986b` too.
-Status: draft pull request, waits for the owner's approval. 007.4 is not started.
+Status: merged (PR 58, `5db39e0`).
+
+## Build 007.4 — connection of turnouts with track (in review)
+
+Branch `feature/build007-04-track-integration` from `master` at `5db39e0` (007.3 merged, PR 58). Date: 2026-12-31. All dimensions are synthetic.
+
+- The four conditions of 007.3: one question for joints of ends and ports; unreadable geometry blocks changes; old undo steps that would damage turnouts are taken back; time of the checks measured, search for joints no longer quadratic.
+- `CutInterval`; inserting and removing a turnout as one undo step each, with a plan that changes nothing and is refused when it is outdated.
+- Split, Join, Reverse, Delete, Apply, Connect, Disconnect and laying work beside turnouts. The lock of all routes with turnouts is replaced by checks of each change.
+- No picture, no tool, no moving of placed turnouts. The saved format is unchanged.
+
+Checks: `RailwaySDKEditor Win64 Development` compiled with `-DisableAdaptiveUnity`; `Scripts/Test-TrackCore.ps1` 0 failures; `Scripts/Test-TurnoutCore.ps1` 29 of 29; NullRHI: new tests 10 of 10, regression 34 of 34, 38 of 38, 95 of 95 and 14 of 14; group with saved assets 9 of 10, `Profile.FlatTerrain` failed once when removing its test files and passed alone (cause not proven); Wizard 9 of 9 in one run. Three Wizard tests failed on earlier bases; nothing was changed there, so this deviation stays open.
+NOT RUN: Shipping, cook, package, D3D12, editor window, the other historic regression tests.
+See [implementation and tests](Docs/RailwayTurnouts/BUILD007_04_IMPLEMENTATION.md), [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_REVIEW.md).
+Status: draft pull request, waits for the owner's approval. 007.5 is not started.
