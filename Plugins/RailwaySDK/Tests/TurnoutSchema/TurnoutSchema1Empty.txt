@@ -1,0 +1,7 @@
+TurnoutType=None
+LengthMeters=0000000000000000 0
+RadiusMeters=0000000000000000 0
+AngleRadians=0000000000000000 0
+DefinitionId=SYNTH_TurnoutSchema1Empty
+DisplayName=Synthetic TurnoutSchema1Empty
+SchemaVersion=1

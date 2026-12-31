@@ -30,6 +30,8 @@ public:
 	virtual int32 GetCurrentSchemaVersion() const { return 1; }
 	bool Validate(TArray<FText>& Errors) const;
 
+	/** Saving fails for an asset of a newer SDK, because the values that this SDK does not know would be lost. The file stays as it is. */
+	virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
@@ -399,28 +401,7 @@ protected:
 	virtual void ValidateFields(TArray<FText>& Errors) const override;
 };
 
-UCLASS(BlueprintType)
-class RAILWAYDEFINITIONS_API URailwayTurnoutDefinition : public URailwayDefinition
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Turnout")
-	FName TurnoutType;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Turnout")
-	double LengthMeters = 0.0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Turnout")
-	double RadiusMeters = 0.0;
-
-	/** Diverging angle magnitude. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Turnout")
-	double AngleRadians = 0.0;
-
-protected:
-	virtual void ValidateFields(TArray<FText>& Errors) const override;
-};
+// URailwayTurnoutDefinition: RailwayTurnoutDefinition.h
 
 UCLASS(BlueprintType)
 class RAILWAYDEFINITIONS_API URailwayPlatformDefinition : public URailwayDefinition

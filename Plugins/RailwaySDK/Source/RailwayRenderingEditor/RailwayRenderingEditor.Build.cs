@@ -7,7 +7,7 @@ public class RailwayRenderingEditor : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		FPSemantics = FPSemanticsMode.Precise;
 		PrivateDependencyModuleNames.AddRange(new[] {
-			"Core", "CoreUObject", "Engine", "RailwayDefinitions", "RailwayRendering",
+			"Core", "CoreUObject", "Engine", "RailwayDefinitions", "RailwayRendering", "RailwayTrack", "RailwayTurnouts",
 			"PropertyEditor", "MeshDescription", "StaticMeshDescription", "AssetTools", "AssetRegistry", "UnrealEd", "DataValidation", "DesktopPlatform", "ContentBrowser", "ToolMenus", "Slate", "SlateCore"
 		});
 	}

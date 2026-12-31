@@ -1,6 +1,6 @@
 # RailwayTurnouts — validation and tests
 
-Status: specification of Build 007.1. **Level 1, V01, V02, G01, G02 and G04 exist since 007.2** ([results](BUILD007_02_IMPLEMENTATION.md)); the others do not exist yet. Marks B, P, O as in [ARCHITECTURE](ARCHITECTURE.md); unmarked statements about new behaviour are P. All values are synthetic.
+Status: specification of Build 007.1. **Level 1, V01, V02, G01, G02 and G04 exist since 007.2** ([results](BUILD007_02_IMPLEMENTATION.md)), **A01 to A07 since 007.3** ([results](BUILD007_03_IMPLEMENTATION.md)); the others do not exist yet. Marks B, P, O as in [ARCHITECTURE](ARCHITECTURE.md); unmarked statements about new behaviour are P. All values are synthetic.
 
 ## 1. Levels, in the order of the owner (B)
 

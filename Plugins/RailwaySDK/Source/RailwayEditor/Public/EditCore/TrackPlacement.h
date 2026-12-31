@@ -4,6 +4,7 @@
 // Formulas and bounds: Docs/RailwayEditor/TRACK_PLACEMENT_MATHEMATICS.md and PARALLEL_TRACK_GEOMETRY.md.
 
 #include "TrackCore/TrackAlignmentBuilder.h"
+#include "TrackCore/TrackEnds.h"
 #include <functional>
 #include <optional>
 #include <vector>
@@ -22,17 +23,12 @@ inline constexpr double K_SameCurvature = 1e-9; // 1/m
 inline constexpr double K_ParallelTolerance = 1e-4; // m, largest lateral error of a parallel transition
 inline constexpr double K_Level = 1e-10; // grades closer than this are the same grade
 
-/** State at the end of a track, seen in the direction of travel. */
-struct FEnd
-{
-	FTrackVec2 Position;
-	double Heading = 0, Curvature = 0;
-	double Elevation = 0, Grade = 0, Cant = 0;
-};
-/** The same place seen in the opposite direction. */
-RAILWAYEDITOR_API FEnd Reverse(const FEnd& End);
-/** bAtStart: the state at station 0, still in the direction of the stations. */
-RAILWAYEDITOR_API FEnd EndOf(const FTrackAlignment& Track, bool bAtStart = false);
+// Ends of tracks moved to TrackCore with Build 007.3, because turnouts and connections need them in a running game too.
+using Track::FEnd;
+using Track::FFit;
+using Track::Reverse;
+using Track::EndOf;
+using Track::Compare;
 
 enum class EMode : std::uint8_t { Straight, Curve, Transition };
 enum class ESide : std::uint8_t { FromTarget, Left, Right };
@@ -121,16 +117,4 @@ RAILWAYEDITOR_API void Append(FTrackAlignmentDesc& Track, const FPart& Part, con
 RAILWAYEDITOR_API double LengthOf(const FTrackAlignmentDesc& Track);
 /** Elements First..Last as a track of its own with the same places and heights. */
 RAILWAYEDITOR_API FTrackAlignmentDesc Extract(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, std::size_t First, std::size_t Last);
-
-/** Differences between two ends that meet. Both are given in the direction that leaves their track. */
-struct FFit
-{
-	double Distance = 0, Height = 0; // m
-	double Heading = 0, Grade = 0; // rad, ratio
-	double Curvature = 0, Cant = 0; // 1/m, m
-	/** Position, height, direction, grade and cant agree. A step of the curvature is allowed. */
-	RAILWAYEDITOR_API bool IsContinuous() const;
-	RAILWAYEDITOR_API bool HasCurvatureStep() const;
-};
-RAILWAYEDITOR_API FFit Compare(const FEnd& A, const FEnd& B);
 }

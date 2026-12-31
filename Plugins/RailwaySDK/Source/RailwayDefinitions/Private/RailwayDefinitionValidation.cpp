@@ -4,6 +4,8 @@
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #include "Misc/PackageName.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogRailwayDefinitions, Log, All);
 #endif
 
 namespace
@@ -79,6 +81,18 @@ FPrimaryAssetId URailwayDefinition::GetPrimaryAssetId() const
 		Type = Type->GetSuperClass();
 	}
 	return FPrimaryAssetId(Type->GetFName(), DefinitionId);
+}
+
+void URailwayDefinition::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+#if WITH_EDITOR
+	// Copies in memory, undo and cooking do not write the source file.
+	if (!Ar.IsSaving() || !Ar.IsPersistent() || Ar.IsTransacting() || Ar.IsCooking() || (Ar.GetPortFlags() & PPF_Duplicate) || SchemaVersion <= GetCurrentSchemaVersion()) return;
+	if (Ar.GetLinker()) // once, not for the passes that only collect references
+		UE_LOG(LogRailwayDefinitions, Error, TEXT("%s was saved by a newer RailwaySDK (SchemaVersion %d, this SDK knows %d). It is not saved, because newer values would be lost. The file is unchanged."), *GetPathName(), SchemaVersion, GetCurrentSchemaVersion());
+	Ar.SetError();
+#endif
 }
 
 bool URailwayDefinition::Validate(TArray<FText>& Errors) const
@@ -185,15 +199,6 @@ void URailwayTrackNetworkDefinition::ValidateFields(TArray<FText>& Errors) const
 	Check.Require(!Route.IsNull(), TEXT("Route is required."));
 	Check.Ids(TEXT("NodeIds"), NodeIds);
 	Check.Ids(TEXT("SegmentIds"), SegmentIds);
-}
-
-void URailwayTurnoutDefinition::ValidateFields(TArray<FText>& Errors) const
-{
-	const FDefinitionChecks Check{Errors};
-	Check.Name(TEXT("TurnoutType"), TurnoutType);
-	Check.Positive(TEXT("LengthMeters"), FMeters(LengthMeters));
-	Check.Positive(TEXT("RadiusMeters"), FMeters(RadiusMeters));
-	Check.Require(AngleRadians > 0 && AngleRadians < UE_DOUBLE_PI, TEXT("AngleRadians must be between zero and pi (exclusive)."));
 }
 
 void URailwayStationDefinition::ValidateFields(TArray<FText>& Errors) const

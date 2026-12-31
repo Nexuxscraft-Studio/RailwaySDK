@@ -1,0 +1,7 @@
+TurnoutType=SYNTH simple
+LengthMeters=4034555555555555 20.333333333333332
+RadiusMeters=40456db6db6db6db 42.857142857142854
+AngleRadians=3fbeb851eb851eb9 0.12000000000000001
+DefinitionId=SYNTH_TurnoutSchema1
+DisplayName=Synthetic TurnoutSchema1
+SchemaVersion=1

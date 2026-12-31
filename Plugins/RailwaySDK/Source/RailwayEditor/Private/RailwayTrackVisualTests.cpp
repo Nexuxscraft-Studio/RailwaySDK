@@ -689,7 +689,7 @@ bool FRailwayTracksVisualFilesTest::RunTest(const FString&)
 	if (!Old) return false;
 	const FString OldFile = Folder / TEXT("Old.uasset");
 	TArray<FText> Errors;
-	TestTrue(TEXT("Valid, with the current schema"), Old->Validate(Errors) && Old->SchemaVersion == 2);
+	TestTrue(TEXT("Valid, with the current schema"), Old->Validate(Errors) && Old->SchemaVersion == 3);
 	for (const auto& E : Errors) AddError(E.ToString());
 	TestTrue(TEXT("Three tracks, one construction each"), Old->Tracks.Num() == 3 && !Old->Tracks.ContainsByPredicate([](const auto& T) { return !T.VisualChanges.IsEmpty() || T.Visual != Wood; }));
 	TestTrue(TEXT("Loading changes neither asset nor file"), !Old->GetPackage()->IsDirty() && FMD5Hash::HashFile(*OldFile) == FMD5Hash::HashFile(*Fixture));
@@ -736,7 +736,7 @@ bool FRailwayTracksVisualFilesTest::RunTest(const FString&)
 	if (!Save()) return false;
 	const TStrongObjectPtr<URailwayTrackGeometryDefinition> New(Load(OldFile, TEXT("New")));
 	if (!New) return false;
-	TestTrue(TEXT("Schema"), New->SchemaVersion == 2 && New->Tracks.Num() == Tracks.Num());
+	TestTrue(TEXT("Schema"), New->SchemaVersion == 3 && New->Tracks.Num() == Tracks.Num());
 	for (int32 I = 0; I < FMath::Min(Tracks.Num(), New->Tracks.Num()); ++I)
 	{
 		const auto &A = Tracks[I], &B = New->Tracks[I];
