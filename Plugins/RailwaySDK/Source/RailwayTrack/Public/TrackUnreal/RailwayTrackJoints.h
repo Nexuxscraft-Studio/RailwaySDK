@@ -25,6 +25,10 @@ struct FRailwayJointEnd
 	{
 		return A.Track == B.Track && (A.IsPort() ? A.Port == B.Port : A.End == B.End);
 	}
+	friend uint32 GetTypeHash(const FRailwayJointEnd& E)
+	{
+		return E.IsPort() ? HashCombine(GetTypeHash(E.Port.Turnout), GetTypeHash(E.Port.Port)) : HashCombine(GetTypeHash(E.Track), uint32(E.End));
+	}
 };
 
 struct FRailwayJoint

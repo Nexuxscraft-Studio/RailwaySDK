@@ -205,11 +205,12 @@ void URailwayTrackGeometryDefinition::ValidateFields(TArray<FText>& Errors) cons
 	}
 	// An end or a port has one partner at most, over both arrays.
 	TSet<FGuid> Connected;
-	TArray<Railway::Track::Unreal::FRailwayJointEnd> Used;
+	TSet<Railway::Track::Unreal::FRailwayJointEnd> Used;
 	const auto Use = [&](const Railway::Track::Unreal::FRailwayJointEnd& End)
 	{
-		if (Used.Contains(End)) Fail(End.ToString() + TEXT(" is connected twice."));
-		else Used.Add(End);
+		bool bUsed = false;
+		Used.Add(End, &bUsed);
+		if (bUsed) Fail(End.ToString() + TEXT(" is connected twice."));
 	};
 	for (const auto& C : Connections)
 	{

@@ -1221,6 +1221,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		}
 		for (const auto& Track : Asset->Tracks) Ids.Add(Track.Data.SegmentId);
 	}
+	ValidateWholeRoute(Issues);
 	ValidateTurnouts(Issues);
 	for (const auto& View : Tracks())
 	{
@@ -1278,6 +1279,68 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 			if (!It->Geometry.Get() && !It->Geometry.LoadSynchronous())
 				Issues.Add({Error, TEXT("Track.AssetMissing"), FText::Format(LOCTEXT("TrackAssetGone", "The geometry of '{0}' could not be loaded: {1}."), FText::FromString(It->GetActorLabel()), FText::FromString(It->Geometry.ToString())),
 					LOCTEXT("TrackAssetGoneFix", "Restore the asset, or delete the actor in the level."), {}, It->GetActorLocation()});
+}
+
+/** What must be unique over all assets of the route, with and without turnouts. Faults within one asset are reported by its Validate. */
+void URailwayTrackEditing::ValidateWholeRoute(TArray<FRailwayEditorIssue>& Issues)
+{
+	using namespace Railway::Track::Unreal;
+	struct FUse { const URailwayTrackGeometryDefinition* First = nullptr; int32 Count = 0; bool bSeveral = false; };
+	TMap<FRailwayJointEnd, FUse> Uses;
+	struct FOwner { const URailwayTrackGeometryDefinition* Asset = nullptr; FName Id; };
+	TMap<FGuid, FOwner> OwnerOf;
+	bool bTurnouts = false;
+	for (const auto& Weak : Assets())
+	{
+		const auto* Asset = Weak.Get();
+		if (!Asset) continue;
+		bTurnouts |= !Asset->Turnouts.IsEmpty() || !Asset->TurnoutConnections.IsEmpty();
+		const auto Use = [&](const FRailwayJointEnd& End)
+		{
+			auto& U = Uses.FindOrAdd(End);
+			if (!U.First) U.First = Asset;
+			++U.Count;
+			U.bSeveral |= U.First != Asset;
+		};
+		for (const auto& C : Asset->Connections)
+		{
+			Use({C.TrackA, C.EndA});
+			Use({C.TrackB, C.EndB});
+		}
+		for (const auto& C : Asset->TurnoutConnections)
+		{
+			Use(C.A);
+			if (!C.Track.IsNone()) Use({C.Track, C.End});
+			else if (C.B.IsSet()) Use(C.B);
+		}
+
+		const auto Own = [&](const FRailwayAlignmentData& Data)
+		{
+			for (const auto& Element : Data.HorizontalElements)
+			{
+				const auto* Other = OwnerOf.Find(Element.ElementId);
+				if (!Other)
+				{
+					OwnerOf.Add(Element.ElementId, {Asset, Data.SegmentId});
+					continue;
+				}
+				// A copy of the whole track or path is reported by its own ID.
+				if (Other->Asset == Asset || Other->Id == Data.SegmentId) continue;
+				Issues.Add({ERailwayIssueSeverity::Error, TEXT("Track.SegmentTwice"), FText::Format(LOCTEXT("SegmentTwice", "'{0}' in {1} and '{2}' in {3} contain a segment with the same ID, so it is not clear which one is meant."),
+					FText::FromName(Other->Id), FText::FromString(Other->Asset->GetName()), FText::FromName(Data.SegmentId), FText::FromString(Asset->GetName())),
+					LOCTEXT("SegmentTwiceFix", "Use an earlier version of the file, or delete one of the two tracks and lay it again."), FSoftObjectPath(Asset)});
+				return; // once for each track
+			}
+		};
+		for (const auto& Track : Asset->Tracks) Own(Track.Data);
+		for (const auto& Turnout : Asset->Turnouts)
+			for (const auto& Path : Turnout.Paths) Own(Path.Data);
+	}
+	for (const auto& [End, U] : Uses)
+		if (U.bSeveral)
+			Issues.Add({ERailwayIssueSeverity::Error, End.IsPort() ? FName(TEXT("Turnout.UsedTwice")) : FName(TEXT("Track.ConnectedTwice")),
+				FText::Format(LOCTEXT("JointTwice2", "{0} is connected {1} times, in different geometry assets."), FText::FromString(End.ToString()), U.Count),
+				bTurnouts ? LOCTEXT("JointTwiceFile", "Use an earlier version of the file. The track around is not affected.") : LOCTEXT("JointTwiceFix", "Select the track, use Disconnect, and connect the ends again."), FSoftObjectPath(U.First)});
 }
 
 /** Turnouts of all assets of the route together: IDs, definitions and joints. One asset alone is checked by its Validate. */
@@ -1349,23 +1412,6 @@ void URailwayTrackEditing::ValidateTurnouts(TArray<FRailwayEditorIssue>& Issues)
 		return Place;
 	};
 
-	TMap<FString, int32> Uses; // of ends and ports, over all assets
-	const auto Use = [&Uses](const FRailwayJointEnd& End) { ++Uses.FindOrAdd(End.ToString()); };
-	for (const auto* Asset : All)
-	{
-		for (const auto& C : Asset->Connections)
-		{
-			Use({C.TrackA, C.EndA});
-			Use({C.TrackB, C.EndB});
-		}
-		for (const auto& C : Asset->TurnoutConnections)
-		{
-			Use(C.A);
-			if (!C.Track.IsNone()) Use({C.Track, C.End});
-			else if (C.B.IsSet()) Use(C.B);
-		}
-	}
-
 	for (const auto* Asset : All)
 	{
 		for (const auto& Turnout : Asset->Turnouts)
@@ -1415,9 +1461,6 @@ void URailwayTrackEditing::ValidateTurnouts(TArray<FRailwayEditorIssue>& Issues)
 			}
 		}
 	}
-	for (const auto& [End, Count] : Uses)
-		if (Count > 1)
-			Report(ERailwayIssueSeverity::Error, TEXT("Turnout.UsedTwice"), FText::Format(LOCTEXT("JointTwice", "{0} is connected {1} times."), FText::FromString(End), Count), Restore, nullptr);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -214,6 +214,7 @@ private:
 	int32 Changing = 0;
 	TArray<FText> Notes;
 	bool CanChange(FText& WhyNot);
+	void ValidateWholeRoute(TArray<FRailwayEditorIssue>& Issues);
 	void ValidateTurnouts(TArray<FRailwayEditorIssue>& Issues);
 	static bool CanLook(const FRailwayTrackView& View, const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, TArray<FText>& Warnings, FText& Error);
 	bool ShowTracks(float);

@@ -49,3 +49,18 @@ By the project agent `railway-qa`: read-only, without the author's knowledge of 
 | B6, B7, B8 low | asset that cannot be loaded, undo and the lock, time of a search | not reachable without turnouts, or not measured; conditions for 007.4 in [implementation §4](../BUILD007_03_IMPLEMENTATION.md) |
 | B9 low | outdated comment | corrected |
 | C | the lock was tested with two functions only; some tests had not run on the final code | test `Guard` calls all 14 functions; all targeted tests repeated |
+
+## Answer to the review by Codex (2026-12-31)
+
+[BUILD007_03_CODEX_REVIEW](BUILD007_03_CODEX_REVIEW.md) examined `7e33a81` and recommended not to merge that state. The author checked every finding in the code; all are right. For H1 and M1 to M4 a test was written first and failed. Codex has not examined the corrections.
+
+| | Result |
+|---|---|
+| H1 files of a newer SDK can be overwritten | corrected. The test showed that the file really was overwritten. `URailwayDefinition::Serialize` makes saving fail; tested for tracks and turnout definitions: file unchanged, copy and package with a second object refused. A1 above is settled by this |
+| M1 impossible values of a changed definition were not reported for the route | corrected: the cause and "could not be compared" are reported; saved paths stay usable |
+| M2 the validator passed a definition without calculating anything | corrected: *invalid*. *Not validated* is not accepted from a validator by the engine. A missing wheelset still does not fail |
+| M3 one end connected in two assets without turnouts | corrected: checked for every route. The statement E5 was wrong |
+| M4 the same segment ID in two assets | corrected: checked over tracks and paths of all assets |
+| L1 text as key | corrected: the end itself is the key |
+| L2 evidence for repeatability | map with two entries added to the file test. Limits are now named in the implementation document; the order of insertion into a map was not examined |
+| conditions for 007.4 | unchanged and open; the quadratic search is gone, the time is still not measured |

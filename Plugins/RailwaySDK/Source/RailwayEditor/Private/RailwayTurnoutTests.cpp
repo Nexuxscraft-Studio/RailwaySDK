@@ -377,6 +377,16 @@ bool FRailwayTurnoutChangedDefinitionTest::RunTest(const FString&)
 	CheckTurnout(Placed, F);
 	for (const auto& I : F.Items) AddInfo(I.Message.ToString());
 	TestTrue(TEXT("Cause is named although the layout fails"), F.HasErrors() && F.Has(TEXT("DefinitionChanged")));
+
+	// Values that give no paths at all: the saved ones stay usable, but it is not hidden that nothing could be compared.
+	D->BladeLengthMeters = 5;
+	D->RadiusMeters = 0.4; // smaller than half the gauge
+	F = {};
+	CheckTurnout(Placed, F);
+	for (const auto& I : F.Items) AddInfo(I.Message.ToString());
+	TestTrue(TEXT("Comparison is impossible"), F.HasErrors() && F.Has(TEXT("NotCompared")) && !F.Has(TEXT("DefinitionChanged")));
+	F = {};
+	TestTrue(TEXT("Saved paths stay usable"), ReadStoredTurnout(T, F).IsSet() && !F.HasErrors());
 	return true;
 }
 
@@ -456,6 +466,67 @@ bool FRailwayTurnoutJointsTest::RunTest(const FString&)
 	TestTrue(TEXT("Definition is missing"), HasTrackIssue(TEXT("Turnout.Data")));
 	Valid(*Asset); // the tracks stay usable without it
 	Asset->Turnouts[0].Definition = Definition;
+	return true;
+}
+
+/** Faults that no asset can see alone, in a route without turnouts too. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTurnoutWholeRouteTest, "Railway.Editor.Turnouts.WholeRoute", RailwayTrackTest::TestFlags)
+bool FRailwayTurnoutWholeRouteTest::RunTest(const FString&)
+{
+	using namespace RailwayTurnoutTest;
+	FBench Bench(*this);
+	const TStrongObjectPtr<URailwayTrackGeometryDefinition> A(MakeAsset(Bench.Test.Route.Get())), B(MakeAsset(Bench.Test.Route.Get()));
+	FRailwayPortState From;
+	From.GaugeMeters = 1;
+	From.CantReferenceWidthMeters = 1.065;
+	const FName X = AddTrackAt(*A, From);
+	From.Leaving.Position.X = 30; // end of X
+	const FName Y = AddTrackAt(*A, From), Z = AddTrackAt(*B, From);
+	const auto Join = [X](URailwayTrackGeometryDefinition& Asset, FName Other)
+	{
+		auto& C = Asset.Connections.AddDefaulted_GetRef();
+		C.ConnectionId = FGuid::NewGuid();
+		C.TrackA = X;
+		C.EndA = ERailwayTrackEnd::End;
+		C.TrackB = Other;
+		C.EndB = ERailwayTrackEnd::Start;
+	};
+	const auto Errors = [this]
+	{
+		TArray<FRailwayEditorIssue> Issues;
+		Editing().Validate(Issues);
+		TArray<FName> Codes;
+		for (const auto& I : Issues)
+			if (I.Severity == ERailwayIssueSeverity::Error)
+			{
+				Codes.Add(I.Code);
+				AddInfo(I.Code.ToString() + TEXT(": ") + I.What.ToString() + TEXT(" ") + I.Fix.ToString());
+			}
+		return Codes;
+	};
+	Join(*A, Y);
+	URailwayEditorSubsystem::Get()->Refresh();
+	Editing().Reread();
+	TestTrue(TEXT("Nothing wrong at first"), Errors().IsEmpty());
+	Join(*B, Z);
+	TArray<FText> Own;
+	TestTrue(TEXT("Each asset alone is valid"), A->Validate(Own) && B->Validate(Own));
+	TestTrue(TEXT("One end with two partners in two assets"), Errors() == TArray<FName>{TEXT("Track.ConnectedTwice")});
+	FText Why;
+	TestTrue(TEXT("The advice works: ") + Why.ToString(), Editing().Disconnect({X}, Why) && Errors().IsEmpty());
+
+	// The same ID of an element, between tracks and between a track and a path.
+	const FGuid Kept = B->Tracks[0].Data.HorizontalElements[0].ElementId, Shared = A->Tracks[0].Data.HorizontalElements[0].ElementId;
+	B->Tracks[0].Data.HorizontalElements[0].ElementId = Shared;
+	TestTrue(TEXT("Two tracks"), B->Validate(Own) && Errors() == TArray<FName>{TEXT("Track.SegmentTwice")});
+	B->Tracks[0].Data.HorizontalElements[0].ElementId = Kept;
+	const TStrongObjectPtr<URailwayTurnoutDefinition> D(MakeDefinition());
+	auto Place = MakePlace(0);
+	Place.PositionMeters = {500, 500};
+	B->Turnouts.Add(Make(*this, *D, ERailwayTurnoutHand::Right, Place));
+	TestTrue(TEXT("With a turnout"), Errors().IsEmpty());
+	B->Turnouts[0].Paths[0].Data.HorizontalElements[0].ElementId = Shared;
+	TestTrue(TEXT("Track and path"), B->Validate(Own) && Errors() == TArray<FName>{TEXT("Track.SegmentTwice")});
 	return true;
 }
 
@@ -579,9 +650,12 @@ bool FRailwayTurnoutFilesTest::RunTest(const FString&)
 	D->Timbers.Add({1.0 / 3, -0.1, 0.02, 2.1, 0.22, 0.14});
 	D->Drive.FurtherRodStationsMeters = {2.0 / 3};
 	D->Meshes.AddDefaulted_GetRef().Component = TEXT("Frog");
+	D->Materials.Add(TEXT("SlotB"), TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/RailwaySchemaFixture/B.B"))));
+	D->Materials.Add(TEXT("SlotA"), TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/RailwaySchemaFixture/A.A"))));
 	D->Meshes[0].Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/RailwaySchemaFixture/Frog.Frog")));
 	RoundTrip(D.Get(), TEXT("NewerTurnout"));
 	D->Meshes.Reset();
+	D->Materials.Reset();
 
 	const auto Tracks = [&](const TCHAR* Name)
 	{
@@ -624,9 +698,39 @@ bool FRailwayTurnoutFilesTest::RunTest(const FString&)
 	const TStrongObjectPtr<URailwayTrackGeometryDefinition> Copy(DuplicateObject(With.Get(), GetTransientPackage()));
 	TestTrue(TEXT("Copy"), Describe(*Copy) == Before);
 
-	// A file of a still newer SDK: shown, reported, never changed.
-	With->SchemaVersion = 4;
-	if (!Files.Save(With.Get(), TEXT("Future"))) return false;
+	// A file of a still newer SDK: shown, reported, never changed and never written. This SDK cannot save one, so the number is put into the file.
+	const auto MakeFuture = [&](URailwayDefinition* Asset, const TCHAR* Name, int32 Version)
+	{
+		const int32 Marker = -1234567;
+		TGuardValue<int32> Guard(Asset->SchemaVersion, Marker);
+		if (!Files.Save(Asset, Name)) return false;
+		TArray<uint8> Bytes;
+		FFileHelper::LoadFileToArray(Bytes, *Files.File(Name));
+		int32 Found = 0;
+		for (int32 I = 0; I + int32(sizeof(Marker)) <= Bytes.Num(); ++I)
+			if (FMemory::Memcmp(&Bytes[I], &Marker, sizeof(Marker)) == 0)
+			{
+				FMemory::Memcpy(&Bytes[I], &Version, sizeof(Version));
+				++Found;
+			}
+		return TestEqual(TEXT("One version in the file"), Found, 1) && FFileHelper::SaveArrayToFile(Bytes, *Files.File(Name));
+	};
+	AddExpectedMessagePlain(TEXT("was saved by a newer RailwaySDK"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, -1);
+	const auto NotWritten = [&](URailwayDefinition* Asset, const TCHAR* Name)
+	{
+		const auto Hash = FMD5Hash::HashFile(*Files.File(Name));
+		Asset->DisplayName = INVTEXT("Changed");
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		TestFalse(FString(Name) + TEXT(": saving is refused"), UPackage::SavePackage(Asset->GetPackage(), nullptr, *Files.File(Name), Args));
+		TestTrue(FString(Name) + TEXT(": the file is as before"), FMD5Hash::HashFile(*Files.File(Name)) == Hash);
+		// Together with another object, and as a copy
+		const TStrongObjectPtr<URailwayDefinition> Second(DuplicateObject(Asset, CreatePackage(*FString::Printf(TEXT("/Temp/RailwayTurnoutFiles/%s"), *FGuid::NewGuid().ToString()))));
+		auto* Other = NewObject<URailwayTurnoutDefinition>(Second->GetPackage(), TEXT("Other"), RF_Public | RF_Standalone);
+		TestFalse(FString(Name) + TEXT(": saving a copy with another object is refused"), UPackage::SavePackage(Other->GetPackage(), Other, *Files.File(TEXT("Refused")), Args));
+		TestFalse(TEXT("No file"), IFileManager::Get().FileExists(*Files.File(TEXT("Refused"))));
+	};
+	if (!MakeFuture(With.Get(), TEXT("Future"), 4)) return false;
 	auto* Future = Files.Load<URailwayTrackGeometryDefinition>(TEXT("Future"));
 	if (!Future) return false;
 	TestTrue(TEXT("Its version stays and is not valid here"), Future->SchemaVersion == 4 && Rejects(*Future, TEXT("SchemaVersion")));
@@ -637,10 +741,11 @@ bool FRailwayTurnoutFilesTest::RunTest(const FString&)
 	TestTrue(TEXT("Shown"), Editing().Tracks().Num() == Future->Tracks.Num());
 	TestTrue(TEXT("Not changed"), !Editing().CanEdit(Why) && Why.ToString().Contains(TEXT("newer")));
 	Future->Route.Reset();
-	D->SchemaVersion = 3;
-	if (!Files.Save(D.Get(), TEXT("FutureTurnout"))) return false;
-	const auto* FutureTurnout = Files.Load<URailwayTurnoutDefinition>(TEXT("FutureTurnout"));
+	NotWritten(Future, TEXT("Future"));
+	if (!MakeFuture(D.Get(), TEXT("FutureTurnout"), 3)) return false;
+	auto* FutureTurnout = Files.Load<URailwayTurnoutDefinition>(TEXT("FutureTurnout"));
 	TestTrue(TEXT("Definition: version stays, nothing is migrated"), FutureTurnout && FutureTurnout->SchemaVersion == 3 && FutureTurnout->GaugeMeters == 1 && Rejects(*FutureTurnout, TEXT("SchemaVersion")));
+	if (FutureTurnout) NotWritten(FutureTurnout, TEXT("FutureTurnout"));
 	return true;
 }
 

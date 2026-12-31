@@ -29,6 +29,12 @@ EDataValidationResult URailwayTurnoutValidator::ValidateLoadedAsset_Implementati
 	for (const auto& F : Findings.Items)
 		if (F.Kind <= ERailwayCheckKind::Unsupported) AssetFails(Asset, F.Message);
 	if (Findings.HasErrors()) return EDataValidationResult::Invalid;
+	if (const auto* Nothing = Findings.Items.FindByPredicate([](const auto& F) { return F.Kind == ERailwayCheckKind::NotChecked && F.Code == TEXT("Layout"); }))
+	{
+		// "Not validated" is no answer that the engine accepts here. A missing wheelset is another matter: then only a part is not checked.
+		AssetFails(Asset, Nothing->Message);
+		return EDataValidationResult::Invalid;
+	}
 	AssetPasses(Asset);
 	return EDataValidationResult::Valid;
 }
@@ -52,8 +58,8 @@ bool FRailwayTurnoutValidatorTest::RunTest(const FString&)
 		return Result;
 	};
 	FString Messages;
-	// Missing values are errors of the asset itself. This check only says that it calculated nothing.
-	TestTrue(TEXT("Empty definition is not reported as checked"), Check(D, Messages) == EDataValidationResult::Valid && Messages.Contains(TEXT("Not checked")));
+	// Which values are missing is said by the asset itself. A check that calculated nothing must not pass.
+	TestTrue(TEXT("Empty definition does not pass"), Check(D, Messages) == EDataValidationResult::Invalid && Messages.Contains(TEXT("not calculated")));
 	// Synthetic.
 	D->GaugeMeters = 1;
 	D->LeadLengthMeters = 1;

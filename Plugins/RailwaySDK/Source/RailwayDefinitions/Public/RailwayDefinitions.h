@@ -30,6 +30,8 @@ public:
 	virtual int32 GetCurrentSchemaVersion() const { return 1; }
 	bool Validate(TArray<FText>& Errors) const;
 
+	/** Saving fails for an asset of a newer SDK, because the values that this SDK does not know would be lost. The file stays as it is. */
+	virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif

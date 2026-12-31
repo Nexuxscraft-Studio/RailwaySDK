@@ -25,8 +25,7 @@ Not contained: cutting or inserting into tracks, meshes, sleepers, editor tools,
 | tracks, schema 1 or 2 | new SDK | opens unchanged; no turnouts; the file changes only when the user saves |
 | turnout definition, schema 1 | new SDK | radius and angle stay; length and type become read-only information; everything else is "not set" and reported. The origin has to be stated by the user. No value is guessed |
 | anything saved by the new SDK | new SDK | bit by bit equal |
-| tracks, a still newer schema | new SDK | shown, reported, not changed |
-| turnout definition, a still newer schema | new SDK | opens and is reported as not valid. **It is not locked:** whoever saves it by hand loses the values this SDK does not know |
+| any definition or tracks, a still newer schema | new SDK | shown and reported as not valid. **Saving fails** with a message, also by hand, as a copy or together with another object; the file stays as it is. The tools do not change such tracks. This protection is in the common base class, so it covers routes, geo references and constructions too. It cannot protect files in 006.10 and older |
 | tracks, schema 3, **also without turnouts** (DD-O5) | real 006.10 | tracks visible with all values; "was saved by a newer RailwaySDK"; changes refused |
 | turnout definition, schema 2 | real 006.10 | opens, "Unsupported SchemaVersion", not valid |
 
@@ -51,7 +50,7 @@ There is no automatic migration of the project. A file is converted in memory wh
 | E2 | a derived value is a warning | information | leaving the value at 0 is the normal case |
 | E3 | — | a migrated definition is not marked as synthetic | schema 1 said nothing about the origin; "synthetic" would be a claim |
 | E4 | route with turnouts editable | **every change of such a route is refused until 007.4** | §4 |
-| E5 | — | ends that are connected twice are now also reported in old files | asked for in TRACK_INTEGRATION §2. The report does not block editing |
+| E5 | — | ends that are connected twice are now also reported in old files, within one asset and over all assets of the route | asked for in TRACK_INTEGRATION §2. The report does not block editing |
 | E6 | the declared dimensions of own models are compared | reported as *not checked* | nothing uses models yet |
 | E7 | warning about short sleepers, distance between turnouts, short neighbours | not made | they need sleepers or placed turnouts of later builds |
 
@@ -66,11 +65,15 @@ Split, Delete, the undo step and the check of neighbours do not know ports yet. 
 1. Every product caller of `ConnectionAt` uses `JointAt`: `RailwayTrackEditing`, `RailwayTrackChanging`, `RailwayTrackLaying`, `RailwayHeightProfile`, `RailwayTrackProperties`.
 2. A geometry asset of the route that cannot be loaded is reported and stops changes. Today `Assets()` leaves it out silently, so turnouts in it would not be noticed.
 3. Undo of a step from before the turnouts was considered. The engine does not ask `CanEdit`.
-4. The search for ends that are connected twice is quadratic in the number of connected ends; measure it with a large route.
+4. The time of the checks was not measured with a large route. The search for ends that are connected twice is no longer quadratic.
 
 ## 5. Tests
 
-**After the corrections of the independent review (2026-12-31), final code:** `RailwaySDKEditor Win64 Development` succeeded; NullRHI 61 of 61 (turnouts, definitions, all track editing tests named below) and 95 of 95 (`Railway.Track`, `Railway.Turnouts`, `Railway.Rendering`); `Test-TurnoutCore.ps1` 29 of 29; `Test-TrackCore.ps1` 0 failures. The new tests failed before the corrections. The saved format did not change, so the run in the real 006.10 was not repeated. The table shows the runs of 2026-12-30.
+**After the corrections of both later reviews (2026-12-31), final code:** `RailwaySDKEditor Win64 Development` succeeded; NullRHI 65 of 65 (turnouts, definitions, all track editing tests named below, `Railway.Geo.Import`, `.PublishRollback`, `.Placement`) and 95 of 95 (`Railway.Track`, `Railway.Turnouts`, `Railway.Rendering`). `Test-TurnoutCore.ps1` 29 of 29 and `Test-TrackCore.ps1` 0 failures were run before the corrections of the Codex review, which did not touch the two cores. The new tests failed before the corrections.
+
+**Failing, not caused by this build:** `Railway.Editor.Wizard.ExistingLevel`, `.Faults` and `.Window` (6 of 9 passed). The file of a new route cannot be deleted or moved during undo, Windows error 32 (in use). The same three fail on the base `197986b` without any change of 007.3. In one run together with other tests `.Interruption` failed in the same way. The cause is not known.
+
+The comparison of values covers doubles bit by bit and texts as shown; identity of localized texts and bytes of packages are not compared. The saved format did not change, so the run in the real 006.10 was not repeated. The table shows the runs of 2026-12-30.
 
 | Check | Result |
 |---|---|

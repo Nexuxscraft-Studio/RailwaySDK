@@ -333,7 +333,13 @@ void CheckTurnout(const FRailwayStoredTurnout& Turnout, FRailwayFindings& Findin
 	CompileStoredTurnout(Turnout, *Definition, Rail, Rail.IsSet(), {}, Findings);
 	// Also if the layout failed: a changed definition is then the likely cause.
 	FRailwayFindings Difference; // repeats findings about the paths that are known already
-	CompareWithDefinition(Turnout, *Definition, Difference);
-	Findings.Items.Append(Difference.Items.FilterByPredicate([](const auto& F) { return F.Code == TEXT("DefinitionChanged") || F.Code == TEXT("GaugeDiffers"); }));
+	const bool bCompared = CompareWithDefinition(Turnout, *Definition, Difference).IsSet();
+	if (!bCompared)
+		Findings.Add(ERailwayCheckKind::NotChecked, TEXT("NotCompared"), TEXT("Definition"), FString::Printf(TEXT("The saved paths could not be compared with the present values of the definition %s."), *Definition->GetName()));
+	for (const auto& F : Difference.Items)
+	{
+		const bool bKnown = Findings.Items.ContainsByPredicate([&F](const auto& Other) { return Other.Code == F.Code && Other.Message.ToString() == F.Message.ToString(); });
+		if (!bKnown && (F.Code == TEXT("DefinitionChanged") || F.Code == TEXT("GaugeDiffers") || (!bCompared && F.Kind <= ERailwayCheckKind::Unsupported))) Findings.Items.Add(F);
+	}
 }
 }
