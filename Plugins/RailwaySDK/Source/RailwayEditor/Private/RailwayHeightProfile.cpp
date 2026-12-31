@@ -442,8 +442,8 @@ bool FRailwayHeightProfile::Suggest(FText& Error)
 	}
 	// A connected track must still fit in height and gradient.
 	auto& Editing = *URailwayTrackEditing::Get();
-	Wish.bKeepStartGrade = Editing.ConnectionAt({Id, ERailwayTrackEnd::Start}) != nullptr;
-	Wish.bKeepEndGrade = Editing.ConnectionAt({Id, ERailwayTrackEnd::End}) != nullptr;
+	Wish.bKeepStartGrade = Editing.JointAt({Id, ERailwayTrackEnd::Start}) != nullptr;
+	Wish.bKeepEndGrade = Editing.JointAt({Id, ERailwayTrackEnd::End}) != nullptr;
 	Chosen.Reset(); // the points get other numbers
 	return Do([Wish, Heights = MoveTemp(Heights)](const FTrackAlignmentDesc& D) { return Edit::ProfileFromGround(D, Heights, Wish); }, Error);
 }

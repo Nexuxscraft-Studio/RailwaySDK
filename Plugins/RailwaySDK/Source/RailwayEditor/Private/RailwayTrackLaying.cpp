@@ -42,13 +42,6 @@ FRailwayTrackLaying::~FRailwayTrackLaying()
 	URailwayTrackSettings::Get().OnChanged.Remove(Settings);
 }
 
-FText FRailwayTrackLaying::NameOf(FName Track) const
-{
-	const auto* View = Editing.Find(Track);
-	const auto* Stored = View ? View->Stored() : nullptr;
-	return Stored ? Stored->DisplayName : FText::FromName(Track);
-}
-
 TArray<FName> FRailwayTrackLaying::TrackIds() const
 {
 	TArray<FName> Ids;
@@ -122,7 +115,7 @@ void FRailwayTrackLaying::FindTarget()
 	if (!Held && Plan) Held = Editing.NearestEnd(*Plan, Set().SnapDistanceMeters, &HeldOf, Own.GetPtrOrNull());
 	if (Held && !Plan)
 	{
-		const auto Place = Editing.Find(Held->Track)->EndAt(Held->End).Position;
+		const auto Place = Editing.LookAt(*Held)->Leaving().Position;
 		Plan = FVector2D(Place.X, Place.Y);
 	}
 }
@@ -223,21 +216,21 @@ bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLin
 	FEnd& End = OutLines[0].End;
 	if (Held)
 	{
-		const auto* View = Editing.Find(Held->Track);
-		const auto* Stored = View->Stored();
-		if (Editing.ConnectionAt(*Held) && Set().Connect != ERailwayConnectMode::None)
+		const auto From = *Editing.LookAt(*Held);
+		if (Editing.JointAt(*Held) && Set().Connect != ERailwayConnectMode::None)
 		{
-			Out.Say(Error, FText::Format(LOCTEXT("StartUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 007."), Stored->DisplayName));
-			End = View->Leaving(Held->End);
+			Out.Say(Error, FText::Format(LOCTEXT("StartUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 007."), From.Name));
+			End = From.Leaving();
 			return false;
 		}
-		const FEnd Leaving = View->Leaving(Held->End);
+		const FEnd Leaving = From.Leaving();
 		bDirection = S.bSnapDirection;
 		bGrade = bDirection && S.bSnapGradient;
 		End = {Leaving.Position, 0, 0, Leaving.Elevation, 0, 0};
 		if (bDirection) End = {Leaving.Position, Leaving.Heading, Leaving.Curvature, Leaving.Elevation, bGrade ? Leaving.Grade : 0, Leaving.Cant};
-		Gauge = {View->Data.GaugeMeters, View->Data.CantReferenceWidthMeters, View->Data.GaugeMeasurementDepthMeters};
-		const auto Continues = [&](const FRailwayTrackEnd& E) { return bDirection && bGrade && S.Connect == ERailwayConnectMode::Auto && E.End == ERailwayTrackEnd::End && !Editing.ConnectionAt(E); };
+		Gauge = From.Gauge();
+		// A turnout does not grow: track at a port is always a new one.
+		const auto Continues = [&](const FRailwayJointEnd& E) { return bDirection && bGrade && S.Connect == ERailwayConnectMode::Auto && !E.IsPort() && E.End == ERailwayTrackEnd::End && !Editing.JointAt(E); };
 		if (Continues(*Held)) OutLines[0].Track = Held->Track;
 		// Parallels that end beside it go on as well.
 		for (int32 I = 1; I < OutLines.Num(); ++I)
@@ -254,14 +247,14 @@ bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLin
 			Line.Track = Next->Track;
 			Line.End = Other->Leaving(Next->End);
 		}
-		Out.Snaps.Add(FText::Format(LOCTEXT("SnapEnd", "Endpoint of '{0}'"), Stored->DisplayName));
+		Out.Snaps.Add(FText::Format(LOCTEXT("SnapEnd", "Endpoint of '{0}'"), From.Name));
 		if (S.bSnapDirection) Out.Snaps.Add(LOCTEXT("SnapDirection", "Direction"));
 		if (bGrade) Out.Snaps.Add(LOCTEXT("SnapGradient", "Gradient"));
 		Out.Snap = Held;
 		if (OutLines[0].Track.IsNone() && !bDirection) Out.Say(Info, LOCTEXT("StartFree", "Track Direction is off, so the new track will not continue in the direction of this end."));
 		if (bAdopt)
 		{
-			S.Visual = Stored->VisualAt(Held->End);
+			if (const auto* View = Editing.Find(Held->Track)) S.Visual = View->Stored()->VisualAt(Held->End);
 			if (bGrade && !S.bGradientLock) S.GradientPermille = Leaving.Grade * 1000;
 		}
 	}
@@ -326,18 +319,19 @@ void FRailwayTrackLaying::PreviewSegment()
 	TOptional<FEnd> Join;
 	if (Held)
 	{
-		const auto* View = Editing.Find(Held->Track);
+		const auto Goal = *Editing.LookAt(*Held);
 		// Into the other track: the opposite of leaving it.
-		const FEnd Into = Reverse(View->Leaving(Held->End));
+		const FEnd Into = Reverse(Goal.Leaving());
 		Q.Target = Into.Position;
 		Q.LengthStep = 0;
-		const FText Name = View->Stored()->DisplayName;
+		const FText Name = Goal.Name;
+		const double GoalGauge = Goal.Gauge().Gauge;
 		Now.Snap = Held;
 		Now.Snaps.Add(FText::Format(LOCTEXT("SnapEnd", "Endpoint of '{0}'"), Name));
-		if (Editing.ConnectionAt(*Held) && S.Connect != ERailwayConnectMode::None)
+		if (Editing.JointAt(*Held) && S.Connect != ERailwayConnectMode::None)
 			Now.Say(Error, FText::Format(LOCTEXT("JoinUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 007."), Name));
-		if (FMath::Abs(View->Data.GaugeMeters - Gauge.Gauge) > 1e-6)
-			Now.Say(S.Connect == ERailwayConnectMode::None ? Warning : Error, FText::Format(LOCTEXT("JoinGauge", "'{0}' has a gauge of {1} mm, the new track has {2} mm. Choose the same gauge in Track Placement."), Name, Number(View->Data.GaugeMeters * 1000, 0), Number(Gauge.Gauge * 1000, 0)));
+		if (FMath::Abs(GoalGauge - Gauge.Gauge) > 1e-6)
+			Now.Say(S.Connect == ERailwayConnectMode::None ? Warning : Error, FText::Format(LOCTEXT("JoinGauge", "'{0}' has a gauge of {1} mm, the new track has {2} mm. Choose the same gauge in Track Placement."), Name, Number(GoalGauge * 1000, 0), Number(Gauge.Gauge * 1000, 0)));
 		if (S.bSnapDirection)
 		{
 			Join = Into;
@@ -361,7 +355,7 @@ void FRailwayTrackLaying::PreviewSegment()
 		if (S.bGradientLock) H.EndGrade = S.GradientPermille / 1000;
 		else if (Held)
 		{
-			const FEnd Into = Reverse(Editing.Find(Held->Track)->Leaving(Held->End));
+			const FEnd Into = Reverse(Editing.LookAt(*Held)->Leaving());
 			H.EndElevation = Into.Elevation;
 			if (Join && S.bSnapGradient) H.EndGrade = Into.Grade;
 		}
@@ -406,7 +400,7 @@ void FRailwayTrackLaying::PreviewSegment()
 		if (bHeight) MakeProfile(Part, H);
 		if (S.bGradientLock && Held && Part.IsValid())
 		{
-			const FEnd Into = Reverse(Editing.Find(Held->Track)->Leaving(Held->End));
+			const FEnd Into = Reverse(Editing.LookAt(*Held)->Leaving());
 			if (const double Off = Part.End.Elevation - Into.Elevation; FMath::Abs(Off) > 1e-6) Part.Issues.push_back({EIssue::LockAtJoin, true, Off, 0});
 			else if (Join && S.bSnapGradient && FMath::Abs(Part.End.Grade - Into.Grade) > 1e-9) Part.Issues.push_back({EIssue::LockAtJoin, true, 0, Into.Grade - Part.End.Grade});
 		}
@@ -487,13 +481,15 @@ void FRailwayTrackLaying::PreviewSegment()
 	// A start or end that touches another track without fitting is no error, but the user should know.
 	if (Now.bValid && Part.IsValid() && S.Connect != ERailwayConnectMode::None)
 	{
-		const auto Tell = [&](const FRailwayTrackEnd& Other, const FEnd& Mine)
+		const auto Tell = [&](const FRailwayJointEnd& Other, const FEnd& Mine)
 		{
-			const FFit Fit = Compare(Editing.Find(Other.Track)->Leaving(Other.End), Mine);
-			if (!Fit.IsContinuous()) Now.Say(Warning, FText::Format(LOCTEXT("WillNotConnect", "The track will touch '{0}' but not be connected: direction, height, gradient or cant differ."), NameOf(Other.Track)));
-			else if (Fit.HasCurvatureStep() && Part.Issues.empty()) Now.Say(Warning, FText::Format(LOCTEXT("WillStep", "The curvature changes suddenly at the connection with '{0}'."), NameOf(Other.Track)));
+			const auto View = Editing.LookAt(Other);
+			if (!View) return;
+			const FFit Fit = Compare(View->Leaving(), Mine);
+			if (!Fit.IsContinuous()) Now.Say(Warning, FText::Format(LOCTEXT("WillNotConnect", "The track will touch '{0}' but not be connected: direction, height, gradient or cant differ."), View->Name));
+			else if (Fit.HasCurvatureStep() && Part.Issues.empty()) Now.Say(Warning, FText::Format(LOCTEXT("WillStep", "The curvature changes suddenly at the connection with '{0}'."), View->Name));
 		};
-		if (StartedAt && Lines[0].Track.IsNone() && Editing.Find(StartedAt->Track) && Editing.Find(StartedAt->Track)->Track) Tell(*StartedAt, Part.Start);
+		if (StartedAt && Lines[0].Track.IsNone()) Tell(*StartedAt, Part.Start);
 		if (Held) Tell(*Held, Reverse(Part.End));
 	}
 }
@@ -586,7 +582,8 @@ bool FRailwayTrackLaying::Click(FText& Error)
 		// Another construction begins a new track, which is connected with the old one.
 		if (const auto* View = Editing.Find(Extend); View && View->Stored()->VisualAt(ERailwayTrackEnd::End) != Set().Visual) Extend = NAME_None;
 		bNew |= Extend.IsNone();
-		Commit.Lines.Add({Extend, Now.Parts[I], Lines[I].Offset});
+		auto& Line = Commit.Lines.Add_GetRef({Extend, Now.Parts[I], Lines[I].Offset});
+		if (I == 0 && Extend.IsNone() && StartedAt && StartedAt->IsPort()) Line.From = StartedAt;
 	}
 	if (bNew)
 	{
@@ -611,10 +608,10 @@ bool FRailwayTrackLaying::Click(FText& Error)
 	}
 	bHasDirection = bHasGrade = true;
 	StartedAt.Reset();
-	Pairs = Set().Connect == ERailwayConnectMode::Manual ? Editing.OpenPairs(Ids) : TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>();
+	Pairs = Set().Connect == ERailwayConnectMode::Manual ? Editing.OpenPairs(Ids) : FRailwayJointPairs();
 	AfterCommit();
 	// The end of another track is the end of this one, also if it was met without the snap.
-	for (const auto& Line : Lines) bJoined |= Editing.ConnectionAt({Line.Track}) != nullptr;
+	for (const auto& Line : Lines) bJoined |= Editing.JointAt({Line.Track, ERailwayTrackEnd::End}) != nullptr;
 	if (bJoined) Lines.Reset();
 	Refresh();
 	return true;
@@ -661,20 +658,20 @@ bool FRailwayTrackLaying::Finish()
 void FRailwayTrackLaying::OnTracksChanged()
 {
 	if (bBusy) return;
-	const auto Exists = [this](const FRailwayTrackEnd& E) { return Editing.Find(E.Track) && Editing.Find(E.Track)->Track; };
-	Pairs.RemoveAll([&](const auto& P) { return !Exists(P.Key) || !Exists(P.Value) || Editing.ConnectionAt(P.Key) || Editing.ConnectionAt(P.Value); });
+	const auto Exists = [this](const FRailwayJointEnd& E) { return Editing.LookAt(E).IsSet(); };
+	Pairs.RemoveAll([&](const auto& P) { return !Exists(P.Key) || !Exists(P.Value) || Editing.JointAt(P.Key) || Editing.JointAt(P.Value); });
 	bool bGone = StartedAt && !Exists(*StartedAt);
 	for (auto& Line : Lines)
 		if (!Line.Track.IsNone())
 		{
-			bGone |= !Exists({Line.Track});
+			bGone |= !Exists({Line.Track, ERailwayTrackEnd::End});
 			if (!bGone) Line.End = Editing.Find(Line.Track)->EndAt(ERailwayTrackEnd::End);
 		}
 	// The parallels of a chain end beside each other. If only one of them was changed, they do not belong together any more.
 	if (!bGone && !TrackIds().IsEmpty())
 		for (int32 I = 1; I < Lines.Num(); ++I)
 			if (Length(Lines[I].End.Position - Beside(Lines[0].End, Lines[I].Offset).Position) > 1e-3) bGone = true;
-	for (const FName Id : TrackIds()) bGone |= Editing.ConnectionAt({Id}) != nullptr;
+	for (const FName Id : TrackIds()) bGone |= Editing.JointAt({Id, ERailwayTrackEnd::End}) != nullptr;
 	if (bGone)
 	{
 		Lines.Reset();

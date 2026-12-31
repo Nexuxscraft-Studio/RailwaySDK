@@ -44,6 +44,22 @@ struct FRailwayJoint
  */
 RAILWAYTRACK_API TOptional<FRailwayJoint> JointAt(TConstArrayView<const URailwayTrackGeometryDefinition*> Assets, const FRailwayJointEnd& End);
 
+/** Every joint with both sides, in the order in which JointAt searches. Records without a partner are left out. */
+RAILWAYTRACK_API void ForEachJoint(TConstArrayView<const URailwayTrackGeometryDefinition*> Assets,
+	TFunctionRef<void(const URailwayTrackGeometryDefinition& Asset, const FGuid& ConnectionId, const FRailwayJointEnd& A, const FRailwayJointEnd& B)> Visit);
+
+/** The answers of JointAt for many questions, without a search for each. A copy of the present state: make it again after a change. */
+class FRailwayJointIndex
+{
+public:
+	FRailwayJointIndex() = default;
+	RAILWAYTRACK_API explicit FRailwayJointIndex(TConstArrayView<const URailwayTrackGeometryDefinition*> Assets);
+	const FRailwayJoint* Find(const FRailwayJointEnd& End) const { return Joints.Find(End); }
+
+private:
+	TMap<FRailwayJointEnd, FRailwayJoint> Joints;
+};
+
 /** A port as one path sees it. */
 struct FRailwayPortState
 {
@@ -52,6 +68,7 @@ struct FRailwayPortState
 	FEnd Leaving;
 	double GaugeMeters = 0, CantReferenceWidthMeters = 0;
 	ERailwayCantPivot CantPivot = ERailwayCantPivot::Centerline;
+	double GaugeMeasurementDepthMeters = 0;
 };
 
 /** One entry for each path at the port, in the saved order; paths that cannot be built are left out. Only their curvature may differ. */

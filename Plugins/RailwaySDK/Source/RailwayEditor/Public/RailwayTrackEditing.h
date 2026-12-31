@@ -5,9 +5,14 @@
 #include "EditorSubsystem.h"
 #include "RailwayEditorTypes.h"
 #include "TrackUnreal/RailwayTrackGeometryDefinition.h"
+#include "TrackUnreal/RailwayTrackJoints.h"
 #include "RailwayTrackEditing.generated.h"
 
 class ARailwayTrackActor;
+
+/** End of a track or port of a turnout: whatever can be connected. */
+using FRailwayJointEnd = Railway::Track::Unreal::FRailwayJointEnd;
+using FRailwayJointPairs = TArray<TPair<FRailwayJointEnd, FRailwayJointEnd>>;
 
 /** One end of a track. */
 struct FRailwayTrackEnd
@@ -15,6 +20,21 @@ struct FRailwayTrackEnd
 	FName Track;
 	ERailwayTrackEnd End = ERailwayTrackEnd::End;
 	bool operator==(const FRailwayTrackEnd&) const = default;
+	operator FRailwayJointEnd() const { return {Track, End}; }
+};
+
+/** An end of a track or a port in its present place. All tools use this one, so none of them can treat a port as a free place. */
+struct FRailwayEndView
+{
+	FRailwayJointEnd End;
+	TWeakObjectPtr<URailwayTrackGeometryDefinition> Asset;
+	FText Name; // of the track, or of the turnout with its port
+	/** One for each path at a port, exactly one for a track. Never empty. Only the curvature may differ. */
+	TArray<Railway::Track::Unreal::FRailwayPortState> States;
+
+	/** Seen in the direction that leaves the track or turnout. */
+	const Railway::Track::FEnd& Leaving() const { return States[0].Leaving; }
+	Railway::Track::FTrackGaugeDesc Gauge() const { return {States[0].GaugeMeters, States[0].CantReferenceWidthMeters, States[0].GaugeMeasurementDepthMeters}; }
 };
 
 /** A saved track, evaluated for drawing, picking and snapping. Made again after every change, never saved. Route-local metres. */
@@ -40,6 +60,18 @@ struct FRailwayTrackView
 	FVector2D Range(int32 First, int32 Last) const;
 };
 
+/** A saved turnout, evaluated. Its paths are no tracks: they are not in Tracks(), have no actor and cannot be picked. */
+struct FRailwayTurnoutView
+{
+	TWeakObjectPtr<URailwayTrackGeometryDefinition> Asset;
+	FName Id;
+	FRailwayStoredTurnout Data; // as evaluated
+	TArray<FString> Problems; // not empty: the saved data are damaged
+	TArray<TPair<FName, TArray<Railway::Track::Unreal::FRailwayPortState>>> Ports; // only those with a valid path
+
+	FText Name() const { return Data.DisplayName.IsEmpty() ? FText::FromName(Id) : Data.DisplayName; }
+};
+
 struct FRailwayTrackHit
 {
 	FName Track;
@@ -59,6 +91,8 @@ struct FRailwayTrackCommit
 		Railway::Edit::FPart Part;
 		double Offset = 0; // from the track laid by hand
 		FName Id; // out: the track that contains the part
+		/** Only for a new track: the port where it begins. It goes into the asset of the turnout, and is connected there first if bConnect and it fits. */
+		TOptional<FRailwayJointEnd> From;
 	};
 	TArray<FLine> Lines;
 	FGuid ParallelGroup;
@@ -117,9 +151,13 @@ public:
 	const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& Assets();
 	const TArray<FRailwayTrackView>& Tracks();
 	const FRailwayTrackView* Find(FName Track);
+	const TArray<FRailwayTurnoutView>& Turnouts();
+	const FRailwayTurnoutView* FindTurnout(FName Turnout);
 	/** The track with this section or segment. */
 	const FRailwayTrackView* FindOwner(const FRailwaySelectionItem& Item, int32& First, int32& Last);
 	/** Assets may have changed on disk or in memory. */
+	/** Takes back an undo or redo that would have damaged turnouts. Runs by itself with the next frame and before every change. */
+	void SettleHistory();
 	void Reread()
 	{
 		bAssetsKnown = false;
@@ -135,28 +173,37 @@ public:
 	/** Where a ray in the world meets the Landscape. */
 	TOptional<FVector> GroundUnder(const FRay& World) const;
 
-	/** Nearest track end within Distance. Close: how many ends are there. Except: ends in this place are left out. */
-	TOptional<FRailwayTrackEnd> NearestEnd(const FVector2D& Plan, double Distance, int32* Close = nullptr, const FVector2D* Except = nullptr);
+	/** Nearest track end or port within Distance. Close: how many of them are there. Except: ends in this place are left out. */
+	TOptional<FRailwayJointEnd> NearestEnd(const FVector2D& Plan, double Distance, int32* Close = nullptr, const FVector2D* Except = nullptr);
 	/** Track closest to a ray, if it is within Slope times its distance from the start of the ray. */
 	TOptional<FRailwayTrackHit> Pick(const FRay& World, double Slope);
+	/** Joints of two tracks only, for tests of older builds. It does not see turnouts: everything else asks JointAt. */
 	const FRailwayTrackConnection* ConnectionAt(const FRailwayTrackEnd& End);
+	/** What is connected with this end or port; null: it is free. The same answer as Railway::Track::Unreal::JointAt, without a search. Valid until the next change. */
+	const Railway::Track::Unreal::FRailwayJoint* JointAt(const FRailwayJointEnd& End);
+	/** Empty if it does not exist or its geometry is not valid. */
+	TOptional<FRailwayEndView> LookAt(const FRailwayJointEnd& End);
 	/** Why two ends cannot be connected; empty if they fit. Warning: they fit, but the curvature changes in one place. */
-	FText WhyNotConnected(const FRailwayTrackEnd& A, const FRailwayTrackEnd& B, FText* Warning = nullptr);
+	FText WhyNotConnected(const FRailwayJointEnd& A, const FRailwayJointEnd& B, FText* Warning = nullptr);
+	/** Whether two ends meet, for every path at a port. OutStep: they do, but the curvature changes in one place for each of them. */
+	static FText WhyNotMeeting(const FRailwayEndView& A, const FRailwayEndView& B, bool* OutStep = nullptr);
 	/** The same for any two ends, both seen in the direction that leaves their track. */
 	static FText WhyNotFitting(const Railway::Edit::FEnd& A, const Railway::Edit::FEnd& B, double GaugeA, double GaugeB);
-	/** Connections that would not fit any more with this geometry. A connected track is never moved. Warnings: they fit, but the curvature would now change there. */
+	/** Connections that would not fit any more with this geometry of tracks or paths. A connected track is never moved. Warnings: they fit, but the curvature would now change there. */
 	TArray<FText> BrokenBy(const TMap<FName, const Railway::Track::FTrackAlignment*>& Changed, TArray<FText>* Warnings = nullptr);
-	/** Pairs of ends that lie in the same place, fit and are not connected. Empty Only: all tracks. */
-	TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>> OpenPairs(const TSet<FName>& Only = {});
+	/** Pairs of ends and ports that lie in the same place, fit and are not connected. Empty Only: all; otherwise one side is an end of these tracks. */
+	FRailwayJointPairs OpenPairs(const TSet<FName>& Only = {});
 
 	// Changes
 	bool CanEdit(FText& WhyNot);
 	/** Whether tracks can be placed in the level. Unlike CanEdit, the assets may be write-protected. */
 	bool CanShow(FText& WhyNot);
 	bool Commit(FRailwayTrackCommit& Commit, FText& Error);
-	bool Connect(const TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>& Pairs, FText& Error);
-	/** Removes the connections at the ends of these tracks. */
+	bool Connect(const FRailwayJointPairs& Pairs, FText& Error);
+	/** Removes the connections at the ends of these tracks, also with turnouts. */
 	bool Disconnect(const TArray<FName>& Tracks, FText& Error);
+	/** Removes the connections at these ends and ports. */
+	bool DisconnectEnds(const TArray<FRailwayJointEnd>& Ends, FText& Error);
 	/** Removes whole tracks and the segments of sections and segments. A track that is cut becomes several tracks. */
 	bool Delete(const TArray<FRailwaySelectionItem>& Items, FText& Error);
 	/** Writes changed geometry, all of it or nothing. IDs, sections and connections stay; the constructions go along with the stations. */
@@ -211,6 +258,8 @@ public:
 
 private:
 	struct FEdit;
+	struct FHistory; // what undo and redo may do
+	TSharedPtr<FHistory> History;
 	int32 Changing = 0;
 	TArray<FText> Notes;
 	bool CanChange(FText& WhyNot);
@@ -223,7 +272,10 @@ private:
 	URailwayTrackGeometryDefinition* TargetAsset(FText& Error);
 	/** OutStarted: the level may have been changed, also if it fails. */
 	bool PlaceActors(FText& Error, bool* OutStarted = nullptr);
-	bool ConnectEnds(const TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>& Pairs);
+	bool RemoveJoints(TFunctionRef<bool(const FRailwayJointEnd&)> IsAffected, const FText& Nothing, FText& Error);
+	/** Joints that do not fit or have a missing side, by their ID, and the number of ends that are used more than once. */
+	void CheckJoints(TMap<FGuid, FText>& Broken, int32& Doubled);
+	TArray<const URailwayTrackGeometryDefinition*> Loaded();
 	FText NewName() const;
 	const URailwayRouteDefinition* Route() const;
 
@@ -231,10 +283,15 @@ private:
 	TArray<uint32> Revisions;
 	TArray<FRailwayTrackView> Views;
 	TMap<FName, int32> ById;
-	TMultiMap<FIntPoint, FRailwayTrackEnd> EndGrid;
+	TArray<FRailwayTurnoutView> TurnoutViews;
+	TMap<FName, int32> TurnoutById;
+	Railway::Track::Unreal::FRailwayJointIndex Joints;
+	struct FSpot { FRailwayJointEnd End; Railway::Track::FTrackVec2 Position; };
+	TMultiMap<FIntPoint, FSpot> EndGrid;
 	FSoftObjectPath KnownRoute;
 	FString Protected; // package with a write-protected file
-	FText Blocked, Twice; // why nothing can be changed: newer file; the same track in two assets
+	FText Blocked, Twice; // why nothing can be changed: newer or unreadable file; the same track, turnout or path in two assets
+	TArray<TPair<FString, FText>> Unreadable; // files that may contain tracks of the route but cannot be read, with the reason
 	TMap<FGuid, FIntPoint> Elements; // view and place in it
 	struct FChecked { FSoftObjectPath Visual; double Gauge, Depth, Width, OutWidth; FText Why, Warning; bool bMissing; };
 	TArray<FChecked> CheckedVisuals;

@@ -13,63 +13,8 @@
 
 namespace RailwayTurnoutTest
 {
-/** Folder that is mounted for the duration of a test. */
-struct FFiles
-{
-	FAutomationTestBase& Test;
-	FString Folder, Mount;
-	TArray<TStrongObjectPtr<UPackage>> Loaded;
-
-	explicit FFiles(FAutomationTestBase& InTest) : Test(InTest)
-	{
-		const FString Id = FGuid::NewGuid().ToString();
-		Folder = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / TEXT("RailwayTurnoutFiles") / Id) + TEXT("/");
-		Mount = TEXT("/RailwayTurnoutFiles_") + Id + TEXT("/");
-		FPackageName::RegisterMountPoint(Mount, Folder);
-	}
-	~FFiles()
-	{
-		for (const auto& Package : Loaded) ResetLoaders(Package.Get());
-		FPackageName::UnRegisterMountPoint(Mount, Folder);
-		IFileManager::Get().DeleteDirectory(*Folder, false, true);
-	}
-	FString File(const TCHAR* Name) const { return Folder / Name + TEXT(".uasset"); }
-	/** The only asset of a file. */
-	template<class T>
-	T* Load(const TCHAR* Name)
-	{
-		UPackage* Package = LoadPackage(nullptr, *(Mount + Name), LOAD_None);
-		if (!Test.TestNotNull(FString(Name) + TEXT(" loads"), Package)) return nullptr;
-		Loaded.Emplace(Package);
-		T* Asset = nullptr;
-		ForEachObjectWithPackage(Package, [&](UObject* Object) { Asset = Cast<T>(Object); return !Asset; }, EGetObjectsFlags::None);
-		Test.TestNotNull(FString(Name) + TEXT(" has the asset"), Asset);
-		return Asset;
-	}
-	template<class T>
-	T* LoadCopy(const FString& Source, const TCHAR* Name)
-	{
-		return Test.TestTrue(TEXT("Copy the file (Git LFS content must be present)"), IFileManager::Get().Copy(*File(Name), *Source) == COPY_OK) ? Load<T>(Name) : nullptr;
-	}
-	/** Under another name, so that loading makes a new object. */
-	bool Save(UObject* Asset, const TCHAR* Name)
-	{
-		FSavePackageArgs Args;
-		Args.TopLevelFlags = RF_Public | RF_Standalone;
-		return Test.TestTrue(TEXT("Save"), UPackage::SavePackage(Asset->GetPackage(), nullptr, *File(Name), Args));
-	}
-};
-
 FString Fixture(const TCHAR* Name) { return IPluginManager::Get().FindPlugin(TEXT("RailwaySDK"))->GetBaseDir() / TEXT("Tests") / Name; }
 
-FRailwayStoredTurnout Make(FAutomationTestBase& Test, const URailwayTurnoutDefinition& D, ERailwayTurnoutHand Hand, const FTurnoutPlace& Place)
-{
-	FRailwayStoredTurnout T;
-	FRailwayFindings F;
-	Test.TestTrue(TEXT("Make a turnout"), MakeStoredTurnout(D, Hand, Place, T, F));
-	for (const auto& I : F.Items) Test.AddInfo(I.Message.ToString());
-	return T;
-}
 }
 
 /** Files that Build 006.10 has really saved. Every value must be there, bit by bit, and nothing may be written. */

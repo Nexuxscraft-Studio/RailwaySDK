@@ -32,6 +32,32 @@ TOptional<FRailwayJoint> JointAt(TConstArrayView<const URailwayTrackGeometryDefi
 	return {};
 }
 
+void ForEachJoint(TConstArrayView<const URailwayTrackGeometryDefinition*> Assets,
+	TFunctionRef<void(const URailwayTrackGeometryDefinition&, const FGuid&, const FRailwayJointEnd&, const FRailwayJointEnd&)> Visit)
+{
+	for (const auto* Asset : Assets)
+	{
+		if (!Asset) continue;
+		for (const auto& C : Asset->Connections) Visit(*Asset, C.ConnectionId, {C.TrackA, C.EndA}, {C.TrackB, C.EndB});
+		for (const auto& C : Asset->TurnoutConnections)
+			if (!C.Track.IsNone() || C.B.IsSet()) Visit(*Asset, C.ConnectionId, C.A, C.Track.IsNone() ? FRailwayJointEnd(C.B) : FRailwayJointEnd(C.Track, C.End));
+	}
+}
+
+FRailwayJointIndex::FRailwayJointIndex(TConstArrayView<const URailwayTrackGeometryDefinition*> Assets)
+{
+	const auto Add = [this](const FGuid& Id, const FRailwayJointEnd& From, const FRailwayJointEnd& To)
+	{
+		if ((From.IsPort() && !From.Port.IsSet()) || Joints.Contains(From)) return; // the first one counts
+		Joints.Add(From, {Id, To});
+	};
+	ForEachJoint(Assets, [&](const auto&, const FGuid& Id, const FRailwayJointEnd& A, const FRailwayJointEnd& B)
+	{
+		Add(Id, A, B);
+		Add(Id, B, A);
+	});
+}
+
 TArray<FRailwayPortState> PortStates(const FRailwayStoredTurnout& Turnout, FName Port)
 {
 	TArray<FRailwayPortState> Result;
@@ -43,7 +69,7 @@ TArray<FRailwayPortState> PortStates(const FRailwayStoredTurnout& Turnout, FName
 		if (!Track) continue;
 		const bool bStart = Path.FromPort == Port;
 		const FEnd End = EndOf(*Track, bStart);
-		Result.Add({Path.Data.SegmentId, bStart ? Reverse(End) : End, Path.Data.GaugeMeters, Path.Data.CantReferenceWidthMeters, Path.Data.CantPivot});
+		Result.Add({Path.Data.SegmentId, bStart ? Reverse(End) : End, Path.Data.GaugeMeters, Path.Data.CantReferenceWidthMeters, Path.Data.CantPivot, Path.Data.GaugeMeasurementDepthMeters});
 	}
 	return Result;
 }

@@ -204,9 +204,9 @@ void RailwayTrackSelection::DrawPreview(FPrimitiveDrawInterface& PDI, const FRai
 	for (const auto& Part : Now.Parts)
 		if (!Part.Elements.empty()) PDI.DrawPoint(World->TransformPosition(FVector(Part.End.Position.X, Part.End.Position.Y, Part.Profile.empty() ? Part.Start.Elevation : Part.End.Elevation) * 100), Color, 14, SDPG_Foreground);
 	if (Now.Snap)
-		if (const auto* View = URailwayTrackEditing::Get()->Find(Now.Snap->Track); View && View->Track)
+		if (const auto Held = URailwayTrackEditing::Get()->LookAt(*Now.Snap))
 		{
-			const auto End = View->EndAt(Now.Snap->End);
+			const auto& End = Held->Leaving();
 			DrawCircle(&PDI, World->TransformPosition(FVector(End.Position.X, End.Position.Y, End.Elevation) * 100), FVector::ForwardVector, FVector::RightVector, SnapColor, 150, 32, SDPG_Foreground, 4, 0, true);
 		}
 }
@@ -322,10 +322,12 @@ bool URailwayTrackProperties::Read(const FRailwaySelectionItem& InItem)
 	}
 	const auto Connection = [&](ERailwayTrackEnd End)
 	{
-		if (const auto* C = Editing.ConnectionAt({View->Id, End}))
+		if (const auto* C = Editing.JointAt({View->Id, End}))
 		{
-			const auto* Other = Editing.Find(C->TrackA == View->Id && C->EndA == End ? C->TrackB : C->TrackA);
-			return Other && Other->Stored() ? Other->Stored()->DisplayName : LOCTEXT("MissingTrack", "missing track");
+			const auto Other = Editing.LookAt(C->Partner);
+			if (Other) return Other->Name;
+			const auto* Damaged = Editing.Find(C->Partner.Track); // exists, but its geometry is not valid
+			return Damaged && Damaged->Stored() ? Damaged->Stored()->DisplayName : C->Partner.IsPort() ? LOCTEXT("MissingTurnout", "missing turnout") : LOCTEXT("MissingTrack", "missing track");
 		}
 		return LOCTEXT("NotConnected", "not connected");
 	};

@@ -181,8 +181,10 @@ void URailwayTrackGeometryDefinition::ValidateFields(TArray<FText>& Errors) cons
 			Ranges.Emplace(First, Last);
 		}
 	}
+	TMap<FName, const FRailwayStoredTurnout*> ById;
 	for (const auto& Turnout : Turnouts)
 	{
+		if (!ById.Contains(Turnout.TurnoutId)) ById.Add(Turnout.TurnoutId, &Turnout);
 		const FString Name = TEXT("Turnout ") + Turnout.TurnoutId.ToString();
 		bool bUsed = false;
 		Ids.Add(Turnout.TurnoutId, &bUsed);
@@ -230,7 +232,7 @@ void URailwayTrackGeometryDefinition::ValidateFields(TArray<FText>& Errors) cons
 		bool bUsed = false;
 		Connected.Add(C.ConnectionId, &bUsed);
 		if (bUsed || !C.ConnectionId.IsValid()) Fail(TEXT("A connection of a turnout has no valid ID, or one that is used twice."));
-		const auto* Turnout = FindTurnout(C.A.Turnout);
+		const auto* Turnout = ById.FindRef(C.A.Turnout);
 		if (!Turnout || !Turnout->HasPort(C.A.Port)) Fail(FString::Printf(TEXT("A connection names the port %s of the turnout %s, which does not exist in this asset."), *C.A.Port.ToString(), *C.A.Turnout.ToString()));
 		if (C.Track.IsNone() == !C.B.IsSet())
 		{

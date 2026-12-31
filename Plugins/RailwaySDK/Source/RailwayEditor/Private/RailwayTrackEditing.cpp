@@ -21,6 +21,7 @@
 #include "RailwayEditorSubsystem.h"
 #include "RailwayVisualCompiler.h"
 #include "RailwayTrackEditStep.h"
+#include "RailwayTrackHistory.h"
 #include "RailwayTrackText.h"
 #include "RenderUnreal/RailwayTrackActor.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
@@ -33,6 +34,8 @@
 using namespace Railway::Track;
 using Railway::Edit::FEnd;
 using Railway::Edit::FFit;
+using Railway::Track::Unreal::FRailwayJoint;
+using Railway::Track::Unreal::FRailwayPortState;
 
 namespace
 {
@@ -85,6 +88,7 @@ void URailwayTrackEditing::Initialize(FSubsystemCollectionBase& Collection)
 	PropertyHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddWeakLambda(this, [Forget](UObject* Object, FPropertyChangedEvent&) { Forget(Object); });
 	TransactionHandle = FCoreUObjectDelegates::OnObjectTransacted.AddWeakLambda(this, [Forget](UObject* Object, const FTransactionObjectEvent&) { Forget(Object); });
 	FilesHandle = IAssetRegistry::GetChecked().OnFilesLoaded().AddWeakLambda(this, [] { if (auto* Editor = URailwayEditorSubsystem::Get()) Editor->RefreshSoon(); });
+	History = MakeShared<FHistory>(*this);
 	if (!IsRunningCommandlet()) Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &URailwayTrackEditing::ShowTracks));
 }
 
@@ -99,13 +103,17 @@ void URailwayTrackEditing::Deinitialize()
 		Editor->OnChanged.RemoveAll(this);
 		Editor->OnSelectionChanged.RemoveAll(this);
 	}
+	History.Reset();
 	Views.Reset();
+	TurnoutViews.Reset();
 	Super::Deinitialize();
 }
 
 /** A viewport that is not real-time does not tick the level, and new track would stay invisible. */
 bool URailwayTrackEditing::ShowTracks(float)
 {
+	if (History) History->Listen();
+	SettleHistory();
 	UWorld* World = GEditor && !GEditor->PlayWorld ? GEditor->GetEditorWorldContext().World() : nullptr;
 	if (!World || World->bIsTearingDown) return true;
 	bool bNew = false;
@@ -118,6 +126,11 @@ bool URailwayTrackEditing::ShowTracks(float)
 	}
 	if (bNew) GEditor->RedrawLevelEditingViewports();
 	return true;
+}
+
+void URailwayTrackEditing::SettleHistory()
+{
+	if (History) History->Settle();
 }
 
 const URailwayRouteDefinition* URailwayTrackEditing::Route() const
@@ -134,6 +147,7 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 	KnownRoute = Path;
 	bAssetsKnown = true;
 	TArray<URailwayTrackGeometryDefinition*> Found;
+	Unreadable.Reset();
 	if (Open)
 	{
 		TArray<FAssetData> Saved;
@@ -141,11 +155,34 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 		Registry.GetAssetsByClass(URailwayTrackGeometryDefinition::StaticClass()->GetClassPathName(), Saved);
 		for (const auto& Data : Saved)
 		{
+			const auto IsOfRoute = [&](const FSoftObjectPath& Of) { return Of == Path || Registry.GetRedirectedObjectPath(Of) == Path; };
 			FString Value;
-			if (!Data.GetTagValue(GET_MEMBER_NAME_CHECKED(URailwayTrackGeometryDefinition, Route), Value)) continue;
-			const FSoftObjectPath Of(Value), Now = Registry.GetRedirectedObjectPath(Of);
-			if (Of == Path || Now == Path) Found.AddUnique(Cast<URailwayTrackGeometryDefinition>(Data.GetAsset()));
+			const bool bKnown = Data.GetTagValue(GET_MEMBER_NAME_CHECKED(URailwayTrackGeometryDefinition, Route), Value);
+			if (bKnown && !IsOfRoute(FSoftObjectPath(Value))) continue;
+			auto* Asset = Cast<URailwayTrackGeometryDefinition>(Data.GetAsset());
+			if (!Asset)
+				Unreadable.Emplace(Data.PackageName.ToString(), bKnown ? LOCTEXT("UnreadableOwn", "It contains tracks of this route but could not be loaded.") : LOCTEXT("UnreadableUnknown", "It contains tracks, but it could not be loaded and its route is not known."));
+			// Without the entry in the asset registry only the asset itself knows its route.
+			else if (bKnown || IsOfRoute(Asset->Route.ToSoftObjectPath())) Found.AddUnique(Asset);
 		}
+		// A file with a damaged header is not known to the asset registry at all, so nobody would miss its tracks.
+		const auto LookForFile = [&](const FString& Package)
+		{
+			TArray<FAssetData> Inside;
+			FString File;
+			if (Registry.GetAssetsByPackageName(FName(Package), Inside); !Inside.IsEmpty() || Registry.GetAssetPackageDataCopy(FName(Package)) || FindPackage(nullptr, *Package)) return;
+			if (FPackageName::DoesPackageExist(Package, &File) && !Unreadable.ContainsByPredicate([&Package](const auto& U) { return U.Key == Package; }))
+				Unreadable.Emplace(Package, LOCTEXT("UnreadableHeader", "The file exists, but its content cannot be read. It may contain tracks of this route."));
+		};
+		if (FString File; Open->GetPackage() != GetTransientPackage() && FPackageName::DoesPackageExist(Open->GetPackage()->GetName(), &File))
+		{
+			TArray<FString> Beside;
+			IFileManager::Get().FindFiles(Beside, *(FPaths::GetPath(File) / TEXT("*") + FPackageName::GetAssetPackageExtension()), true, false);
+			for (const FString& Name : Beside) LookForFile(FPackageName::GetLongPackagePath(Open->GetPackage()->GetName()) / FPaths::GetBaseFilename(Name));
+		}
+		if (const auto* World = GEditor->GetEditorWorldContext().World())
+			for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
+				if (!It->Geometry.IsNull() && !It->Geometry.Get()) LookForFile(It->Geometry.ToSoftObjectPath().GetLongPackageName());
 		// In memory only, for example not saved yet
 		for (TObjectIterator<URailwayTrackGeometryDefinition> It(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage); It; ++It)
 			if (It->Route.ToSoftObjectPath() == Path && (!It->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor))) Found.AddUnique(*It);
@@ -155,6 +192,8 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 	Known.Reset();
 	Protected.Reset();
 	Blocked = {};
+	if (!Unreadable.IsEmpty())
+		Blocked = FText::Format(LOCTEXT("TracksUnreadable", "{0}: {1} Nothing can be changed until it can be read again, because its tracks and turnouts would be overlooked. Restore an earlier version of the file."), FText::FromString(Unreadable[0].Key), Unreadable[0].Value);
 	for (auto* Asset : Found)
 	{
 		Known.Add(Asset);
@@ -205,8 +244,12 @@ void URailwayTrackEditing::Update()
 	Revisions = MoveTemp(Next);
 	TArray<FRailwayTrackView> Old = MoveTemp(Views);
 	const auto OldIds = MoveTemp(ById);
+	TArray<FRailwayTurnoutView> OldTurnouts = MoveTemp(TurnoutViews);
+	const auto OldTurnoutIds = MoveTemp(TurnoutById);
 	Views.Reset();
 	ById.Reset();
+	TurnoutViews.Reset();
+	TurnoutById.Reset();
 	EndGrid.Reset();
 	Elements.Reset();
 	Twice = {};
@@ -238,11 +281,62 @@ void URailwayTrackEditing::Update()
 			for (const auto End : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End})
 			{
 				const auto Place = View.EndAt(End).Position;
-				EndGrid.Add(CellOf(Place.X, Place.Y), {View.Id, End});
+				EndGrid.Add(CellOf(Place.X, Place.Y), {{View.Id, End}, Place});
 			}
 		}
 	}
+	// Turnouts and paths share their IDs with the tracks, so they come when all tracks are known.
+	TMap<FName, const URailwayTrackGeometryDefinition*> Owners;
+	for (const auto& Asset : Now)
+	{
+		if (!Asset.IsValid()) continue;
+		for (const auto& Stored : Asset->Turnouts)
+		{
+			const auto Claim = [&](FName Id)
+			{
+				const auto* Track = ById.Find(Id);
+				const auto* Other = Track ? Views[*Track].Asset.Get() : Owners.FindRef(Id);
+				if (!Other) Owners.Add(Id, Asset.Get());
+				else Twice = Other == Asset.Get() ? FText::Format(LOCTEXT("TurnoutsTwiceInside", "The asset {0} contains the ID {1} twice, so its data are damaged. Nothing can be changed. Use an earlier version of the file."), FText::FromString(Asset->GetName()), FText::FromName(Id))
+					: FText::Format(LOCTEXT("TurnoutsTwice", "The assets {0} and {1} contain the same turnout or path, for example after copying one. Nothing can be changed until the copy is deleted."), FText::FromString(Other->GetName()), FText::FromString(Asset->GetName()));
+				return !Other;
+			};
+			bool bFirst = Claim(Stored.TurnoutId);
+			for (const auto& Path : Stored.Paths) bFirst &= Claim(Path.Data.SegmentId);
+			const int32* Before = OldTurnoutIds.Find(Stored.TurnoutId);
+			auto& View = TurnoutViews.AddDefaulted_GetRef();
+			if (Before && OldTurnouts[*Before].Id == Stored.TurnoutId && FRailwayStoredTurnout::StaticStruct()->CompareScriptStruct(&OldTurnouts[*Before].Data, &Stored, 0))
+				View = MoveTemp(OldTurnouts[*Before]);
+			else
+			{
+				View.Data = Stored;
+				Unreal::CheckStoredTurnout(Stored, View.Problems);
+				for (const auto& Path : Stored.Paths)
+					for (const FName Port : {Path.FromPort, Path.ToPort})
+						if (!View.Ports.ContainsByPredicate([Port](const auto& P) { return P.Key == Port; }))
+							if (auto States = Unreal::PortStates(Stored, Port); !States.IsEmpty()) View.Ports.Emplace(Port, MoveTemp(States));
+			}
+			View.Asset = Asset;
+			View.Id = Stored.TurnoutId;
+			if (!bFirst || TurnoutById.Contains(View.Id)) continue;
+			TurnoutById.Add(View.Id, TurnoutViews.Num() - 1);
+			for (const auto& [Port, States] : View.Ports)
+			{
+				const auto Place = States[0].Leaving.Position;
+				EndGrid.Add(CellOf(Place.X, Place.Y), {FRailwayTurnoutPort{View.Id, Port}, Place});
+			}
+		}
+	}
+	Joints = Unreal::FRailwayJointIndex(Loaded());
 	OnTracksChanged.Broadcast();
+}
+
+TArray<const URailwayTrackGeometryDefinition*> URailwayTrackEditing::Loaded()
+{
+	TArray<const URailwayTrackGeometryDefinition*> Result;
+	for (const auto& Asset : Assets())
+		if (Asset.IsValid()) Result.Add(Asset.Get());
+	return Result;
 }
 
 const TArray<FRailwayTrackView>& URailwayTrackEditing::Tracks()
@@ -256,6 +350,48 @@ const FRailwayTrackView* URailwayTrackEditing::Find(FName Track)
 	Update();
 	const int32* Index = ById.Find(Track);
 	return Index ? &Views[*Index] : nullptr;
+}
+
+const TArray<FRailwayTurnoutView>& URailwayTrackEditing::Turnouts()
+{
+	Update();
+	return TurnoutViews;
+}
+
+const FRailwayTurnoutView* URailwayTrackEditing::FindTurnout(FName Turnout)
+{
+	Update();
+	const int32* Index = TurnoutById.Find(Turnout);
+	return Index ? &TurnoutViews[*Index] : nullptr;
+}
+
+const FRailwayJoint* URailwayTrackEditing::JointAt(const FRailwayJointEnd& End)
+{
+	Update();
+	return Joints.Find(End);
+}
+
+TOptional<FRailwayEndView> URailwayTrackEditing::LookAt(const FRailwayJointEnd& End)
+{
+	FRailwayEndView Result;
+	Result.End = End;
+	if (!End.IsPort())
+	{
+		const auto* View = Find(End.Track);
+		if (!View || !View->Track) return {};
+		const auto* Stored = View->Stored();
+		Result.Asset = View->Asset;
+		Result.Name = Stored ? Stored->DisplayName : FText::FromName(End.Track);
+		Result.States.Add({View->Id, View->Leaving(End.End), View->Data.GaugeMeters, View->Data.CantReferenceWidthMeters, View->Data.CantPivot, View->Data.GaugeMeasurementDepthMeters});
+		return Result;
+	}
+	const auto* View = FindTurnout(End.Port.Turnout);
+	const auto* Port = View ? View->Ports.FindByPredicate([&End](const auto& P) { return P.Key == End.Port.Port; }) : nullptr;
+	if (!Port) return {};
+	Result.Asset = View->Asset;
+	Result.Name = FText::Format(LOCTEXT("PortName", "{0}, port {1}"), View->Name(), FText::FromName(End.Port.Port));
+	Result.States = Port->Value;
+	return Result;
 }
 
 const FRailwayTrackView* URailwayTrackEditing::FindOwner(const FRailwaySelectionItem& Item, int32& First, int32& Last)
@@ -356,10 +492,17 @@ TOptional<FVector> URailwayTrackEditing::GroundUnder(const FRay& Ray) const
 	return {};
 }
 
-TOptional<FRailwayTrackEnd> URailwayTrackEditing::NearestEnd(const FVector2D& Plan, double Distance, int32* Close, const FVector2D* Except)
+TOptional<FRailwayJointEnd> URailwayTrackEditing::NearestEnd(const FVector2D& Plan, double Distance, int32* Close, const FVector2D* Except)
 {
 	Update();
-	TOptional<FRailwayTrackEnd> Best;
+	TOptional<FRailwayJointEnd> Best;
+	// Tracks before ports, then by ID.
+	const auto IsBefore = [](const FRailwayJointEnd& A, const FRailwayJointEnd& B)
+	{
+		if (A.IsPort() != B.IsPort()) return B.IsPort();
+		if (!A.IsPort()) return A.Track.LexicalLess(B.Track);
+		return A.Port.Turnout == B.Port.Turnout ? A.Port.Port.LexicalLess(B.Port.Port) : A.Port.Turnout.LexicalLess(B.Port.Turnout);
+	};
 	double Least = Distance;
 	if (Close) *Close = 0;
 	const FIntPoint From = CellOf(Plan.X - Distance, Plan.Y - Distance), To = CellOf(Plan.X + Distance, Plan.Y + Distance);
@@ -367,8 +510,7 @@ TOptional<FRailwayTrackEnd> URailwayTrackEditing::NearestEnd(const FVector2D& Pl
 		for (int32 Y = From.Y; Y <= To.Y; ++Y)
 			for (auto It = EndGrid.CreateConstKeyIterator(FIntPoint(X, Y)); It; ++It)
 			{
-				const auto& End = It.Value();
-				const auto Place = Views[ById[End.Track]].EndAt(End.End).Position;
+				const auto& [End, Place] = It.Value();
 				if (Except && FVector2D::Distance(*Except, FVector2D(Place.X, Place.Y)) < SamePlace) continue;
 				const double D = FVector2D::Distance(Plan, FVector2D(Place.X, Place.Y));
 				if (D > Distance) continue;
@@ -377,8 +519,8 @@ TOptional<FRailwayTrackEnd> URailwayTrackEditing::NearestEnd(const FVector2D& Pl
 				const bool bSame = Best && FMath::Abs(D - Least) < SamePlace;
 				if (bSame)
 				{
-					const bool bFree = !ConnectionAt(End), bBestFree = !ConnectionAt(*Best);
-					if (bFree == bBestFree ? !End.Track.LexicalLess(Best->Track) : !bFree) continue;
+					const bool bFree = !JointAt(End), bBestFree = !JointAt(*Best);
+					if (bFree == bBestFree ? !IsBefore(End, *Best) : !bFree) continue;
 				}
 				else if (Best && D > Least) continue;
 				Least = D;
@@ -454,45 +596,80 @@ FText URailwayTrackEditing::WhyNotFitting(const FEnd& A, const FEnd& B, double G
 	return {};
 }
 
-FText URailwayTrackEditing::WhyNotConnected(const FRailwayTrackEnd& A, const FRailwayTrackEnd& B, FText* Warning)
+FText URailwayTrackEditing::WhyNotMeeting(const FRailwayEndView& A, const FRailwayEndView& B, bool* OutStep)
 {
-	const auto *X = Find(A.Track), *Y = Find(B.Track);
-	if (!X || !Y || !X->Track || !Y->Track) return LOCTEXT("ConnectInvalid2", "One of the tracks is not valid. Read the reason in Route Validation.");
-	if (A == B) return LOCTEXT("ConnectSame2", "This is the same end. Select two tracks whose ends meet.");
-	if (ConnectionAt(A) || ConnectionAt(B)) return LOCTEXT("ConnectUsed", "One of the ends is already connected. Branches need a turnout, which is planned for Build 007.");
-	if (const FText Why = WhyNotFitting(X->Leaving(A.End), Y->Leaving(B.End), X->Data.GaugeMeters, Y->Data.GaugeMeters); !Why.IsEmpty()) return Why;
-	const FFit Fit = Compare(X->Leaving(A.End), Y->Leaving(B.End));
-	if (Warning && Fit.HasCurvatureStep()) *Warning = LOCTEXT("ConnectStep", "The curvature changes suddenly at the connection. A transition curve avoids this.");
+	bool bStep = true;
+	for (const auto& X : A.States)
+		for (const auto& Y : B.States)
+		{
+			if (const FText Why = WhyNotFitting(X.Leaving, Y.Leaving, X.GaugeMeters, Y.GaugeMeters); !Why.IsEmpty()) return Why;
+			// The branch of a turnout in a gradient has a small cant. Equal numbers mean other heights if they refer to something else.
+			if ((A.End.IsPort() || B.End.IsPort()) && (X.Leaving.Cant != 0 || Y.Leaving.Cant != 0) && (X.CantPivot != Y.CantPivot || FMath::Abs(X.CantReferenceWidthMeters - Y.CantReferenceWidthMeters) > 1e-6))
+				return LOCTEXT("JointCantReference", "The cant does not refer to the same width and pivot, so the rails have different heights.");
+			// The step of a branch that begins with its arc comes from the definition. Only a joint without any smooth way is worth a warning.
+			bStep &= Compare(X.Leaving, Y.Leaving).HasCurvatureStep();
+		}
+	if (OutStep) *OutStep = bStep;
 	return {};
 }
 
-TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>> URailwayTrackEditing::OpenPairs(const TSet<FName>& Only)
+FText URailwayTrackEditing::WhyNotConnected(const FRailwayJointEnd& A, const FRailwayJointEnd& B, FText* Warning)
+{
+	const auto X = LookAt(A), Y = LookAt(B);
+	if (!X || !Y) return LOCTEXT("ConnectInvalid2", "One of the tracks is not valid. Read the reason in Route Validation.");
+	if (A == B) return LOCTEXT("ConnectSame2", "This is the same end. Select two tracks whose ends meet.");
+	if (JointAt(A) || JointAt(B)) return LOCTEXT("ConnectUsed", "One of the ends is already connected. Branches need a turnout, which is planned for Build 007.");
+	bool bStep = false;
+	if (const FText Why = WhyNotMeeting(*X, *Y, &bStep); !Why.IsEmpty()) return Why;
+	if (Warning && bStep) *Warning = LOCTEXT("ConnectStep", "The curvature changes suddenly at the connection. A transition curve avoids this.");
+	return {};
+}
+
+FRailwayJointPairs URailwayTrackEditing::OpenPairs(const TSet<FName>& Only)
 {
 	Update();
-	TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>> Pairs;
-	TArray<FRailwayTrackEnd> Used;
-	for (const auto& View : Views)
+	FRailwayJointPairs Pairs;
+	TSet<FRailwayJointEnd> Used;
+	const auto Look = [&](const FRailwayJointEnd& A, const FTrackVec2& Place)
 	{
-		if (!View.Track || (!Only.IsEmpty() && !Only.Contains(View.Id))) continue;
-		for (const auto Side : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End})
-		{
-			const FRailwayTrackEnd A{View.Id, Side};
-			if (Used.Contains(A) || ConnectionAt(A)) continue;
-			const auto Place = View.EndAt(Side).Position;
-			for (int32 X = CellOf(Place.X - SamePlace, 0).X; X <= CellOf(Place.X + SamePlace, 0).X; ++X)
-				for (int32 Y = CellOf(0, Place.Y - SamePlace).Y; Y <= CellOf(0, Place.Y + SamePlace).Y; ++Y)
-					for (auto It = EndGrid.CreateConstKeyIterator(FIntPoint(X, Y)); It; ++It)
-					{
-						const auto B = It.Value();
-						if (B == A || Used.Contains(A) || Used.Contains(B)) continue;
-						const auto Other = Views[ById[B.Track]].EndAt(B.End).Position;
-						if (Length(Other - Place) > SamePlace || !WhyNotConnected(A, B).IsEmpty()) continue;
-						Pairs.Emplace(A, B);
-						Used.Append({A, B});
-					}
-		}
-	}
+		if (Used.Contains(A) || JointAt(A)) return;
+		for (int32 X = CellOf(Place.X - SamePlace, 0).X; X <= CellOf(Place.X + SamePlace, 0).X; ++X)
+			for (int32 Y = CellOf(0, Place.Y - SamePlace).Y; Y <= CellOf(0, Place.Y + SamePlace).Y; ++Y)
+				for (auto It = EndGrid.CreateConstKeyIterator(FIntPoint(X, Y)); It; ++It)
+				{
+					const auto& [B, Other] = It.Value();
+					if (B == A || Used.Contains(A) || Used.Contains(B)) continue;
+					if (Length(Other - Place) > SamePlace || !WhyNotConnected(A, B).IsEmpty()) continue;
+					Pairs.Emplace(A, B);
+					Used.Append({A, B});
+				}
+	};
+	for (const auto& View : Views)
+		if (View.Track && (Only.IsEmpty() || Only.Contains(View.Id)))
+			for (const auto Side : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End}) Look({View.Id, Side}, View.EndAt(Side).Position);
+	if (Only.IsEmpty())
+		for (const auto& [Id, Index] : TurnoutById)
+			for (const auto& [Port, States] : TurnoutViews[Index].Ports) Look(FRailwayTurnoutPort{Id, Port}, States[0].Leaving.Position);
 	return Pairs;
+}
+
+void URailwayTrackEditing::CheckJoints(TMap<FGuid, FText>& Broken, int32& Doubled)
+{
+	Update();
+	TSet<FRailwayJointEnd> Used;
+	Doubled = 0;
+	Unreal::ForEachJoint(Loaded(), [&](const auto&, const FGuid& Id, const FRailwayJointEnd& A, const FRailwayJointEnd& B)
+	{
+		for (const auto& End : {A, B})
+		{
+			bool bUsed = false;
+			Used.Add(End, &bUsed);
+			Doubled += bUsed;
+		}
+		const auto X = LookAt(A), Y = LookAt(B);
+		const FText Why = X && Y ? WhyNotMeeting(*X, *Y) : LOCTEXT("JointMissing", "One of them does not exist or is not valid.");
+		if (!Why.IsEmpty()) Broken.Add(Id, FText::Format(LOCTEXT("JointWould", "'{0}' and '{1}' would not be connected any more. {2}"), X ? X->Name : FText::FromString(A.ToString()), Y ? Y->Name : FText::FromString(B.ToString()), Why));
+	});
 }
 
 FText URailwayTrackEditing::CheckVisual(const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, double Gauge, double Depth, double Width, double& OutWidth, FText& OutWarning)
@@ -567,6 +744,11 @@ bool URailwayTrackEditing::CanShow(FText& WhyNot)
 		return false;
 	}
 	Update();
+	if (History && History->Refused.IsValid())
+	{
+		WhyNot = LOCTEXT("TracksSettling", "An undo step that does not fit the turnouts of the route is being taken back.");
+		return false;
+	}
 	if (WhyNot = Blocked; !WhyNot.IsEmpty()) return false;
 	WhyNot = Twice;
 	return WhyNot.IsEmpty();
@@ -591,6 +773,7 @@ bool URailwayTrackEditing::CanEdit(FText& WhyNot)
 bool URailwayTrackEditing::CanChange(FText& WhyNot)
 {
 	Notes.Reset();
+	SettleHistory();
 	Reread();
 	return CanEdit(WhyNot);
 }
@@ -752,6 +935,19 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 		}
 	auto* Target = TargetAsset(Error);
 	if (!Target) return false;
+	// A branch belongs to the asset of its turnout. In different assets the sleepers are not fitted to each other.
+	for (const auto& Line : Commit.Lines)
+		if (Line.Extend.IsNone() && Line.From)
+		{
+			const auto From = LookAt(*Line.From);
+			if (!From)
+			{
+				Error = LOCTEXT("FromGone", "The turnout where the track begins does not exist any more. Start again.");
+				return false;
+			}
+			Target = From->Asset.Get();
+			break;
+		}
 	FEdit Edit(*this, Commit.Lines.Num() > 1 ? LOCTEXT("LayParallelUndo", "Lay Parallel Tracks") : LOCTEXT("LayTrackUndo", "Lay Track"));
 	TSet<FName> Changed;
 	for (auto& Line : Commit.Lines)
@@ -766,7 +962,7 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 				Error = LOCTEXT("ExtendGone", "The track to continue does not exist any more. Start again.");
 				return false;
 			}
-			if (ConnectionAt({Line.Extend}))
+			if (JointAt({Line.Extend, ERailwayTrackEnd::End}))
 			{
 				Error = FText::Format(LOCTEXT("ExtendConnected", "The end of '{0}' is connected with another track. Disconnect it first."), View->Stored()->DisplayName);
 				return false;
@@ -806,25 +1002,15 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 			Error = LOCTEXT("PartMoved2", "The track would not end where the preview ends, so nothing was changed. Move the mouse a little and click again.");
 			return false;
 		}
+		// Named by the user, so it does not matter what else lies in this place.
+		const FRailwayJointEnd Start(Line.Id, ERailwayTrackEnd::Start);
+		if (Commit.bConnect && Line.Extend.IsNone() && Line.From && WhyNotConnected(*Line.From, Start).IsEmpty()) Edit.Join({{*Line.From, Start}});
 	}
-	if (Commit.bConnect) ConnectEnds(OpenPairs(Changed));
+	if (Commit.bConnect) Edit.Join(OpenPairs(Changed));
 	return Edit.Finish(Error);
 }
 
-/** Without a check; for pairs from OpenPairs or after WhyNotConnected. Part of a running edit. */
-bool URailwayTrackEditing::ConnectEnds(const TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>& Pairs)
-{
-	for (const auto& Pair : Pairs)
-	{
-		auto* Asset = Find(Pair.Key.Track)->Asset.Get();
-		Asset->Modify();
-		Asset->Connections.Add({FGuid::NewGuid(), Pair.Key.Track, Pair.Key.End, Pair.Value.Track, Pair.Value.End});
-		Asset->MarkChanged();
-	}
-	return true;
-}
-
-bool URailwayTrackEditing::Connect(const TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>& Pairs, FText& Error)
+bool URailwayTrackEditing::Connect(const FRailwayJointPairs& Pairs, FText& Error)
 {
 	if (!CanChange(Error)) return false;
 	if (Pairs.IsEmpty())
@@ -836,31 +1022,32 @@ bool URailwayTrackEditing::Connect(const TArray<TPair<FRailwayTrackEnd, FRailway
 	{
 		const FText Why = WhyNotConnected(Pair.Key, Pair.Value);
 		if (Why.IsEmpty()) continue;
-		const auto *A = Find(Pair.Key.Track), *B = Find(Pair.Value.Track);
-		Error = A && B && A->Stored() && B->Stored() ? FText::Format(LOCTEXT("ConnectWhich", "'{0}' and '{1}': {2}"), A->Stored()->DisplayName, B->Stored()->DisplayName, Why) : Why;
+		const auto A = LookAt(Pair.Key), B = LookAt(Pair.Value);
+		Error = A && B ? FText::Format(LOCTEXT("ConnectWhich", "'{0}' and '{1}': {2}"), A->Name, B->Name, Why) : Why;
 		return false;
 	}
 	FEdit Edit(*this, LOCTEXT("ConnectUndo", "Connect Track Ends"));
-	for (const auto& Pair : Pairs) Edit.Touch(Find(Pair.Key.Track)->Asset.Get());
-	ConnectEnds(Pairs);
+	Edit.Join(Pairs);
 	return Edit.Finish(Error);
+}
+
+bool URailwayTrackEditing::RemoveJoints(TFunctionRef<bool(const FRailwayJointEnd&)> IsAffected, const FText& Nothing, FText& Error)
+{
+	if (!CanChange(Error)) return false;
+	FEdit Edit(*this, LOCTEXT("DisconnectUndo", "Disconnect Track Ends"));
+	if (Edit.MoveEnds([&](FRailwayJointEnd& End) { return !IsAffected(End); })) return Edit.Finish(Error);
+	Error = Nothing;
+	return false;
 }
 
 bool URailwayTrackEditing::Disconnect(const TArray<FName>& TrackIds, FText& Error)
 {
-	if (!CanChange(Error)) return false;
-	FEdit Edit(*this, LOCTEXT("DisconnectUndo", "Disconnect Track Ends"));
-	int32 Removed = 0;
-	for (const auto& Asset : Assets())
-	{
-		const auto Affected = [&TrackIds](const auto& C) { return TrackIds.Contains(C.TrackA) || TrackIds.Contains(C.TrackB); };
-		if (!Asset.IsValid() || !Asset->Connections.ContainsByPredicate(Affected)) continue;
-		Edit.Touch(Asset.Get());
-		Removed += Asset->Connections.RemoveAll(Affected);
-	}
-	if (Removed) return Edit.Finish(Error);
-	Error = LOCTEXT("NoConnections", "The selected tracks have no connections.");
-	return false;
+	return RemoveJoints([&](const auto& End) { return !End.IsPort() && TrackIds.Contains(End.Track); }, LOCTEXT("NoConnections", "The selected tracks have no connections."), Error);
+}
+
+bool URailwayTrackEditing::DisconnectEnds(const TArray<FRailwayJointEnd>& Ends, FText& Error)
+{
+	return RemoveJoints([&](const auto& End) { return Ends.Contains(End); }, LOCTEXT("NoJoints", "These ends have no connections."), Error);
 }
 
 bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FText& Error)
@@ -930,24 +1117,12 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 		}
 		const FName StartNow = !Keep.IsEmpty() && Keep[0].Key == 0 ? Pieces[0].Data.SegmentId : NAME_None;
 		const FName EndNow = !Keep.IsEmpty() && Keep.Last().Value == Entry.Value.Num() - 1 ? Pieces.Last().Data.SegmentId : NAME_None;
-		for (const auto& Any : Assets())
+		Edit.MoveEnds([&](FRailwayJointEnd& End)
 		{
-			if (!Any.IsValid()) continue;
-			for (int32 I = Any->Connections.Num() - 1; I >= 0; --I)
-			{
-				auto& C = Any->Connections[I];
-				bool bLost = false;
-				const auto Move = [&](FName& Track, ERailwayTrackEnd End)
-				{
-					if (Track != Entry.Key) return;
-					Track = End == ERailwayTrackEnd::Start ? StartNow : EndNow;
-					bLost |= Track.IsNone();
-				};
-				Move(C.TrackA, C.EndA);
-				Move(C.TrackB, C.EndB);
-				if (bLost) Any->Connections.RemoveAt(I);
-			}
-		}
+			if (End.IsPort() || End.Track != Entry.Key) return true;
+			End.Track = End.End == ERailwayTrackEnd::Start ? StartNow : EndNow;
+			return !End.Track.IsNone();
+		});
 		const int32 Index = Asset->Tracks.IndexOfByPredicate([&](const auto& T) { return T.Data.SegmentId == Entry.Key; });
 		Asset->Tracks.RemoveAt(Index);
 		Asset->Tracks.Insert(Pieces, Index);
@@ -1221,6 +1396,9 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 		}
 		for (const auto& Track : Asset->Tracks) Ids.Add(Track.Data.SegmentId);
 	}
+	for (const auto& [File, Why] : Unreadable)
+		Issues.Add({Error, TEXT("Track.Unreadable"), FText::Format(LOCTEXT("UnreadableWhat", "{0}: {1}"), FText::FromString(File), Why),
+			LOCTEXT("UnreadableFix", "Restore an earlier version of the file. Until then the tracks of the route are shown but cannot be changed."), {}});
 	ValidateWholeRoute(Issues);
 	ValidateTurnouts(Issues);
 	for (const auto& View : Tracks())
@@ -1316,6 +1494,7 @@ void URailwayTrackEditing::ValidateWholeRoute(TArray<FRailwayEditorIssue>& Issue
 
 		const auto Own = [&](const FRailwayAlignmentData& Data)
 		{
+			TSet<FName> Told; // once for each pair of tracks
 			for (const auto& Element : Data.HorizontalElements)
 			{
 				const auto* Other = OwnerOf.Find(Element.ElementId);
@@ -1325,11 +1504,11 @@ void URailwayTrackEditing::ValidateWholeRoute(TArray<FRailwayEditorIssue>& Issue
 					continue;
 				}
 				// A copy of the whole track or path is reported by its own ID.
-				if (Other->Asset == Asset || Other->Id == Data.SegmentId) continue;
+				if (Other->Asset == Asset || Other->Id == Data.SegmentId || Told.Contains(Other->Id)) continue;
+				Told.Add(Other->Id);
 				Issues.Add({ERailwayIssueSeverity::Error, TEXT("Track.SegmentTwice"), FText::Format(LOCTEXT("SegmentTwice", "'{0}' in {1} and '{2}' in {3} contain a segment with the same ID, so it is not clear which one is meant."),
 					FText::FromName(Other->Id), FText::FromString(Other->Asset->GetName()), FText::FromName(Data.SegmentId), FText::FromString(Asset->GetName())),
 					LOCTEXT("SegmentTwiceFix", "Use an earlier version of the file, or delete one of the two tracks and lay it again."), FSoftObjectPath(Asset)});
-				return; // once for each track
 			}
 		};
 		for (const auto& Track : Asset->Tracks) Own(Track.Data);
@@ -1386,30 +1565,21 @@ void URailwayTrackEditing::ValidateTurnouts(TArray<FRailwayEditorIssue>& Issues)
 		}
 	}
 
-	/** What is at an end or a port: one state for each path. Empty if it does not exist or cannot be built. */
-	struct FPlace { TArray<FRailwayPortState> States; const URailwayTrackGeometryDefinition* Asset = nullptr; FText Name; };
-	const auto Look = [&](const FRailwayJointEnd& End)
+	// From the data themselves, not from the views: the validation must not depend on whether a change was announced.
+	const FRailwayJointIndex Partners(All);
+	struct FPlaced { URailwayTrackGeometryDefinition* Asset; const FRailwayStoredTurnout* Turnout; };
+	TMap<FName, FPlaced> Placed;
+	for (const auto& Asset : Assets())
+		if (Asset.IsValid())
+			for (const auto& T : Asset->Turnouts)
+				if (!Placed.Contains(T.TurnoutId)) Placed.Add(T.TurnoutId, {Asset.Get(), &T});
+	const auto Look = [&](const FRailwayJointEnd& End) -> TOptional<FRailwayEndView>
 	{
-		FPlace Place;
-		if (!End.IsPort())
-		{
-			if (const auto* View = Find(End.Track); View && View->Track)
-			{
-				Place.States.Add({View->Id, View->Leaving(End.End), View->Data.GaugeMeters, View->Data.CantReferenceWidthMeters, View->Data.CantPivot});
-				Place.Asset = View->Asset.Get();
-				Place.Name = View->Stored()->DisplayName;
-			}
-			return Place;
-		}
-		for (const auto* Asset : All)
-			if (const auto* Turnout = Asset->FindTurnout(End.Port.Turnout))
-			{
-				Place.States = PortStates(*Turnout, End.Port.Port);
-				Place.Asset = Asset;
-				Place.Name = FText::Format(LOCTEXT("PortName", "{0}, port {1}"), NameOf(*Turnout), FText::FromName(End.Port.Port));
-				break;
-			}
-		return Place;
+		if (!End.IsPort()) return LookAt(End);
+		const auto* Found = Placed.Find(End.Port.Turnout);
+		if (!Found) return {};
+		FRailwayEndView Place{End, Found->Asset, FText::Format(LOCTEXT("PortName", "{0}, port {1}"), NameOf(*Found->Turnout), FText::FromName(End.Port.Port)), PortStates(*Found->Turnout, End.Port.Port)};
+		return Place.States.IsEmpty() ? TOptional<FRailwayEndView>() : Place;
 	};
 
 	for (const auto* Asset : All)
@@ -1430,34 +1600,24 @@ void URailwayTrackEditing::ValidateTurnouts(TArray<FRailwayEditorIssue>& Issues)
 			TArray<FName> Ports;
 			for (const auto& P : Turnout.Paths) { Ports.AddUnique(P.FromPort); Ports.AddUnique(P.ToPort); }
 			for (const FName Port : Ports)
-				if (!Port.IsNone() && !JointAt(All, FRailwayTurnoutPort{Turnout.TurnoutId, Port}))
+				if (!Port.IsNone() && !Partners.Find(FRailwayTurnoutPort{Turnout.TurnoutId, Port}))
 					Report(ERailwayIssueSeverity::Info, TEXT("Turnout.OpenPort"), FText::Format(LOCTEXT("OpenPort", "{0}: no track is connected at the port {1}."), NameOf(Turnout), FText::FromName(Port)),
 						LOCTEXT("OpenPortFix", "This is allowed, like an open end of a track."), Asset, Toe.IsEmpty() ? nullptr : &At);
 		}
 		for (const auto& C : Asset->TurnoutConnections)
 		{
 			if (C.Track.IsNone() == !C.B.IsSet()) continue; // reported by the asset
-			const FPlace A = Look(C.A), B = Look(C.Track.IsNone() ? FRailwayJointEnd(C.B) : FRailwayJointEnd(C.Track, C.End));
-			FText Why;
-			if (A.States.IsEmpty() || B.States.IsEmpty()) Why = LOCTEXT("JointMissing", "One of them does not exist or is not valid.");
-			bool bStep = true;
-			for (const auto& X : A.States)
-				for (const auto& Y : B.States)
-				{
-					if (Why.IsEmpty()) Why = WhyNotFitting(X.Leaving, Y.Leaving, X.GaugeMeters, Y.GaugeMeters);
-					if (Why.IsEmpty() && (X.Leaving.Cant != 0 || Y.Leaving.Cant != 0) && (X.CantPivot != Y.CantPivot || FMath::Abs(X.CantReferenceWidthMeters - Y.CantReferenceWidthMeters) > 1e-6))
-						Why = LOCTEXT("JointCantReference", "The cant does not refer to the same width and pivot, so the rails have different heights.");
-					// The step of a branch that begins with its arc comes from the definition. Only a joint without any smooth way is worth a warning.
-					bStep &= Compare(X.Leaving, Y.Leaving).HasCurvatureStep();
-				}
-			const FTrackVec3 At = A.States.IsEmpty() ? FTrackVec3{} : FTrackVec3{A.States[0].Leaving.Position.X, A.States[0].Leaving.Position.Y, A.States[0].Leaving.Elevation};
-			const auto* Place = A.States.IsEmpty() ? nullptr : &At;
+			const auto A = Look(C.A), B = Look(C.Track.IsNone() ? FRailwayJointEnd(C.B) : FRailwayJointEnd(C.Track, C.End));
+			bool bStep = false;
+			const FText Why = A && B ? WhyNotMeeting(*A, *B, &bStep) : LOCTEXT("JointMissing", "One of them does not exist or is not valid.");
+			const FTrackVec3 At = A ? FTrackVec3{A->Leaving().Position.X, A->Leaving().Position.Y, A->Leaving().Elevation} : FTrackVec3{};
+			const auto* Place = A ? &At : nullptr;
 			if (!Why.IsEmpty())
 				Report(ERailwayIssueSeverity::Error, TEXT("Turnout.Connection"), FText::Format(LOCTEXT("JointBroken", "The connection at the port {0} of the turnout {1} is not valid. {2}"), FText::FromName(C.A.Port), FText::FromName(C.A.Turnout), Why), Restore, Asset, Place);
 			else
 			{
-				if (bStep) Report(ERailwayIssueSeverity::Warning, TEXT("Turnout.CurvatureStep"), FText::Format(LOCTEXT("JointStep", "The curvature changes suddenly between '{0}' and '{1}'."), A.Name, B.Name), LOCTEXT("JointStepFix", "A transition curve in the track avoids this."), Asset, Place);
-				if (A.Asset != B.Asset) Report(ERailwayIssueSeverity::Info, TEXT("Turnout.ConnectionAssets"), FText::Format(LOCTEXT("JointAssets", "'{0}' and '{1}' are connected but belong to different geometry assets."), A.Name, B.Name), LOCTEXT("JointAssetsFix", "The geometry is correct."), Asset, Place);
+				if (bStep) Report(ERailwayIssueSeverity::Warning, TEXT("Turnout.CurvatureStep"), FText::Format(LOCTEXT("JointStep", "The curvature changes suddenly between '{0}' and '{1}'."), A->Name, B->Name), LOCTEXT("JointStepFix", "A transition curve in the track avoids this."), Asset, Place);
+				if (A->Asset != B->Asset) Report(ERailwayIssueSeverity::Info, TEXT("Turnout.ConnectionAssets"), FText::Format(LOCTEXT("JointAssets", "'{0}' and '{1}' are connected but belong to different geometry assets."), A->Name, B->Name), LOCTEXT("JointAssetsFix", "The geometry is correct."), Asset, Place);
 			}
 		}
 	}
