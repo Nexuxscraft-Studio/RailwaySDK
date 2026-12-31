@@ -39,7 +39,8 @@ There is no automatic migration of the project. A file is converted in memory wh
 |---|---|
 | DD-O5 | **decided by the owner on 2026-12-30: always schema 3** |
 | DD-O1, TI-O1, TO-O4 | hand in the placed turnout; own entity with three ports; simple turnout only |
-| DD-O2, DD-O3, TI-O4, PI-O1, RS-O6, REN-O1, REN-O3, REN-O6, VT-O1, VT-O4 | used as recommended, without objection so far. **These are not confirmations by the owner** |
+| DD-O2, DD-O3, TI-O4, PI-O1, RS-O6, REN-O1, REN-O3, REN-O6 | used as recommended, **confirmed by the owner on 2026-12-31** |
+| VT-O1, VT-O4 | used as recommended, not confirmed separately (test procedure) |
 
 ### Differences from the specification
 
