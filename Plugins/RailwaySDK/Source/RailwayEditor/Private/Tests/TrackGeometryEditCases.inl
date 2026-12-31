@@ -756,6 +756,128 @@ inline void FromGround(const FCheck& C)
 }
 
 /** Places that are hard to cut: beside and just inside of the ends of vertical curves, and very short elements. */
+/** Every piece lies where the track was, all IDs are different, and the maps cover the track without a gap. */
+inline FIntervalCut CutsInterval(const FCheck& C, const FBuilt& T, const std::string& Name, double S0, double S1, bool bExpected = true, double Tolerance = 1e-9)
+{
+	const std::string Label = Name + " " + std::to_string(S0) + " to " + std::to_string(S1);
+	std::uint64_t Last = 0;
+	const auto R = CutInterval(T.Desc, *T.Track, S0, S1, [&Last] { return FTrackElementId{9, ++Last}; });
+	C.True(Label, R.IsValid() == bExpected);
+	if (!R.IsValid() || !bExpected) return R;
+	const double L = T.Track->GetHorizontalLength();
+	std::vector<FTrackElementId> Ids;
+	std::vector<FStationPiece> Maps;
+	double Sum = 0;
+	std::optional<FBuilt> Previous;
+	const auto Piece = [&](const char* Which, const FTrackAlignmentDesc& D, const std::vector<FStationPiece>& Map, double From)
+	{
+		const FBuilt B = Built(D);
+		C.True(Label + Which + ": can be built", B.Track != nullptr);
+		if (!B.Track) return;
+		Meshable(C, Label + Which, B);
+		Same(C, Label + Which, Differ(*B.Track, *T.Track, 0, B.Track->GetHorizontalLength(), [From](double X) { return X + From; }), Tolerance);
+		C.True(Label + Which + ": one map", Map.size() == 1);
+		C.Near(Label + Which + ": map begins", Map[0].From0, From, 0);
+		C.Near(Label + Which + ": map ends", Map[0].To1, B.Track->GetHorizontalLength(), 0);
+		C.True(Label + Which + ": gauge and pivot stay", D.GaugeParams.Gauge == T.Desc.GaugeParams.Gauge && D.GaugeParams.CantReferenceWidth == T.Desc.GaugeParams.CantReferenceWidth && D.CantPivot == T.Desc.CantPivot);
+		for (const auto& E : D.Horizontal) Ids.push_back(E.Id);
+		if (Previous) C.True(Label + Which + ": meets the piece before", Compare(EndOf(*Previous->Track), Reverse(EndOf(*B.Track, true))).IsContinuous());
+		Previous = B;
+		Maps.insert(Maps.end(), Map.begin(), Map.end());
+		Sum += B.Track->GetHorizontalLength();
+	};
+	if (R.Before) Piece(", before", *R.Before, R.BeforeMap, 0);
+	Piece(", inside", R.Inside, R.InsideMap, R.From);
+	if (R.After) Piece(", after", *R.After, R.AfterMap, R.To);
+	C.Near(Label + ": lengths", Sum, L, 1e-9);
+	C.True(Label + ": map without gap", Maps.front().From0 == 0 && Maps.back().From1 == L);
+	for (std::size_t I = 1; I < Maps.size(); ++I) C.Near(Label + ": maps touch", Maps[I].From0, Maps[I - 1].From1, 0);
+	for (std::size_t I = 0; I < Ids.size(); ++I)
+		for (std::size_t J = 0; J < I; ++J) C.True(Label + ": every ID once", !(Ids[I] == Ids[J]));
+	const auto& Head = R.Before ? *R.Before : R.Inside;
+	C.True(Label + ": the start keeps every bit", Head.StartPosition.X == T.Desc.StartPosition.X && Head.StartPosition.Y == T.Desc.StartPosition.Y && Head.StartHeading == T.Desc.StartHeading);
+	return R;
+}
+inline void CutIntervals(const FCheck& C)
+{
+	const FBuilt T = Built(Sample());
+	const auto& D = T.Desc;
+	const auto At = ElementBorders(D);
+	const double L = At.back();
+	const auto Id = [&D](std::size_t I) { return D.Horizontal[I].Id; };
+
+	// Inside of one element: three pieces, and the first keeps the ID.
+	auto R = CutsInterval(C, T, "One element", 20, 40);
+	C.True("Three pieces of one element", R.Before && R.After && R.Before->Horizontal.back().Id == Id(0) && !(R.Inside.Horizontal[0].Id == Id(0)) && !(R.After->Horizontal[0].Id == Id(0)) && R.After->Horizontal[1].Id == Id(1));
+	// At the start: the rest behind keeps it.
+	R = CutsInterval(C, T, "Start", 0, 30);
+	C.True("At the start", !R.Before && R.BeforeMap.empty() && R.After->Horizontal[0].Id == Id(0) && !(R.Inside.Horizontal[0].Id == Id(0)));
+	R = CutsInterval(C, T, "End", L - 30, L);
+	C.True("At the end", !R.After && R.AfterMap.empty() && R.Before->Horizontal.back().Id == Id(8) && !(R.Inside.Horizontal[0].Id == Id(8)));
+	R = CutsInterval(C, T, "Whole", 0, L);
+	C.True("Whole track", !R.Before && !R.After && R.Inside.Horizontal.size() == D.Horizontal.size() && R.Inside.Horizontal[0].Id == Id(0));
+	R = CutsInterval(C, T, "Whole within the tolerance", 5e-7, L - 5e-7);
+	C.True("The ends are meant exactly", !R.Before && !R.After && R.From == 0 && R.To == L);
+	// Over several elements, with whole ones between.
+	R = CutsInterval(C, T, "Several", 60, At[4] + 20);
+	C.True("Whole elements keep their ID", R.Inside.Horizontal.size() == 5 && R.Inside.Horizontal[1].Id == Id(1) && R.Inside.Horizontal[3].Id == Id(3) && !(R.Inside.Horizontal[0].Id == Id(0)) && !(R.Inside.Horizontal[4].Id == Id(4)));
+	C.True("Rests keep the ID", R.Before->Horizontal.back().Id == Id(0) && R.After->Horizontal[0].Id == Id(4));
+	// Exactly at borders nothing is cut, also when the station is a little beside it.
+	R = CutsInterval(C, T, "Borders", At[1] + 4e-7, At[3] - 4e-7);
+	C.True("No element is cut", R.From == At[1] && R.To == At[3] && R.Before->Horizontal.size() == 1 && R.Inside.Horizontal.size() == 2 && R.Inside.Horizontal[0].Id == Id(1) && R.After->Horizontal[0].Id == Id(3));
+	// In vertical curves and ramps, in every combination.
+	for (const double A : {90., 100., 130.7, 235.25, 260., At[2] + .002, 400.})
+		for (const double B : {At[2] + 30, 290., 420., 500.5, At[8] - .0011})
+			if (B > A + 1) CutsInterval(C, T, "Heights and cant", A, B);
+	CutsInterval(C, Built(Sample(.75, ECantPivot::LowRail)), "750 mm", 55, 320);
+	CutsInterval(C, Built(Sample(1.435)), "1435 mm", 100, 150);
+
+	// Limits: the same as for Split, at both cuts.
+	const auto Refuses = [&](const char* Name, double S0, double S1, EChange Code) { C.True(Name, Has(CutsInterval(C, T, Name, S0, S1, false).Issues, Code)); };
+	Refuses("Rest before too short", .0005, 30, EChange::AtTrackEnd);
+	Refuses("Rest behind too short", 30, L - .0005, EChange::AtTrackEnd);
+	Refuses("Beside a border", At[1] + .0005, 200, EChange::NextToBorder);
+	Refuses("Beside a border at the end", 30, At[3] - .0005, EChange::NextToBorder);
+	Refuses("Beside a vertical curve", 20, 100 + 23.5 + .0002, EChange::NextToPoint);
+	Refuses("Too short", 30, 30.0005, EChange::TooShort);
+	Refuses("Turned", 40, 30, EChange::TooShort);
+	Refuses("Outside", -1, 30, EChange::OutOfTrack);
+	Refuses("Outside at the end", 30, L + 1, EChange::OutOfTrack);
+	Refuses("Not a number", std::nan(""), 30, EChange::OutOfTrack);
+	Refuses("Not a number at the end", 30, std::nan(""), EChange::OutOfTrack);
+
+	// Far from the origin rounding of the places is larger, but far below a micrometre.
+	auto Far = Sample();
+	Far.StartPosition = {3.5e6 + .1, 5.6e6 + .7};
+	const FBuilt F = Built(Far);
+	R = CutsInterval(C, F, "Far away", 20, 40, true, 1e-8);
+	CutsInterval(C, F, "Far away, several", 60, 420, true, 1e-8);
+
+	// Longer at both ends.
+	auto Plain = Sample();
+	const auto N = Lengthen(Plain, 7.5, 12.25);
+	C.True("Longer", N.IsValid());
+	const FBuilt Long = Proven(C, "Longer", N.Track);
+	if (Long.Track)
+	{
+		C.Near("Longer: length", Long.Track->GetHorizontalLength(), L + 19.75, 1e-9);
+		Same(C, "Longer: old part", Differ(*T.Track, *Long.Track, 0, L, [](double X) { return X + 7.5; }));
+		C.Near("Longer: map", MapStation(N.Map, 100).value_or(0), 107.5, 1e-12);
+		C.Near("Longer: gradient at the start", Long.Track->EvaluateGradient(FStation(1)).Value, T.Track->EvaluateGradient(FStation(1)).Value, 1e-12);
+	}
+	C.True("Longer: only straight on", Has(Lengthen(*CutInterval(D, *T.Track, 150, 180, [] { return FTrackElementId{9, 1}; }).After, 1, 0).Issues, EChange::Kind) && Has(Lengthen(D, -1, 0).Issues, EChange::NotFinite));
+
+	// Two pieces of one element become one again.
+	const auto Two = CutInterval(D, *T.Track, 150, L, [] { return FTrackElementId{9, 1}; });
+	const FBuilt A = Built(*Two.Before), B = Built(Two.Inside);
+	const auto J = Join(A.Desc, *A.Track, B.Desc, *B.Track);
+	const auto M = MergeElements(J.Track, A.Desc.Horizontal.size() - 1);
+	C.True("Merged", J.IsValid() && M.IsValid() && M.Track.Horizontal.size() == D.Horizontal.size() && M.Track.Horizontal[2].Id == Id(2));
+	const FBuilt Whole = Proven(C, "Merged", M.Track);
+	if (Whole.Track) Same(C, "Merged", Differ(*T.Track, *Whole.Track, 0, L, [](double X) { return X; }));
+	C.True("Different elements are not merged", Has(MergeElements(D, 0).Issues, EChange::Kind) && Has(MergeElements(D, 8).Issues, EChange::OutOfTrack));
+}
+
 inline void HardCuts(const FCheck& C)
 {
 	const FBuilt T = Built(Sample(1));

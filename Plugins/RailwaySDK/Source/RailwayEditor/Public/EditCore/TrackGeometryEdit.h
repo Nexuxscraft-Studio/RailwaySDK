@@ -152,6 +152,30 @@ struct FSplit
 /** The second part of a cut element gets a new ID. */
 RAILWAYEDITOR_API FSplit Split(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, double Station, const FNewId& NewId);
 
+/** A track without the part between two stations. The part and the rests lie exactly where the track was. */
+struct FIntervalCut
+{
+	std::optional<FTrackAlignmentDesc> Before, After; // empty: nothing remains there
+	FTrackAlignmentDesc Inside; // in the direction of the track
+	double From = 0, To = 0; // stations of the cuts, exactly on a border if they touch it
+	std::vector<FStationPiece> BeforeMap, InsideMap, AfterMap;
+	std::vector<FChangeIssue> Issues;
+	RAILWAYEDITOR_API bool IsValid() const;
+};
+/**
+ * Both cuts in the same original geometry, with the limits of Split. An end of the track within 1e-6 m is meant exactly.
+ * The first rest (Before, else After) keeps the ID of an element that is cut; the other pieces of it get new ones. Whole elements keep theirs.
+ */
+RAILWAYEDITOR_API FIntervalCut CutInterval(const FTrackAlignmentDesc& Desc, const FTrackAlignment& Track, double From, double To, const FNewId& NewId);
+
+/**
+ * Makes a track longer at its ends, straight on with the last gradient. The first and last element must be straight, without vertical
+ * curve or change of cant at that end (Kind, InsideCurve, PointOrder). Heights and places of the old part stay. Map: of the old stations.
+ */
+RAILWAYEDITOR_API FChanged Lengthen(const FTrackAlignmentDesc& Track, double AtStart, double AtEnd);
+/** Element Index and the next one as one element with the ID of the first, if they are two straights or two arcs of the same radius. Kind: they are not. */
+RAILWAYEDITOR_API FChanged MergeElements(const FTrackAlignmentDesc& Track, std::size_t Index);
+
 struct FJoin : FChanged // Map: of the second track
 {
 	FFit Fit;
