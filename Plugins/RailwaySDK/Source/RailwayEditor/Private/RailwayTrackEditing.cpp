@@ -17,11 +17,13 @@
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "RenderGeometry/Constructions.h"
+#include "RailwayContentFiles.h"
 #include "RailwayEditorLog.h"
 #include "RailwayEditorSubsystem.h"
 #include "RailwayVisualCompiler.h"
 #include "RailwayTrackEditStep.h"
 #include "RailwayTrackHistory.h"
+#include "RailwayTrackJointCheck.h"
 #include "RailwayTrackText.h"
 #include "RenderUnreal/RailwayTrackActor.h"
 #include "TrackUnreal/RailwayTrackConversion.h"
@@ -77,7 +79,7 @@ void URailwayTrackEditing::Initialize(FSubsystemCollectionBase& Collection)
 	// Route, level or assets changed. The data are read when somebody needs them.
 	Collection.InitializeDependency<URailwayEditorSubsystem>()->OnChanged.AddWeakLambda(this, [this]
 	{
-		Reread();
+		Reread(false);
 		Update();
 	});
 	Collection.InitializeDependency<URailwayEditorSubsystem>()->OnSelectionChanged.AddWeakLambda(this, [this] { ++Version; });
@@ -144,6 +146,7 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 	const auto* Open = Route();
 	const FSoftObjectPath Path(Open);
 	if (bAssetsKnown && Path == KnownRoute) return Known;
+	bSearchFiles |= Path != KnownRoute;
 	KnownRoute = Path;
 	bAssetsKnown = true;
 	TArray<URailwayTrackGeometryDefinition*> Found;
@@ -152,6 +155,15 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 	{
 		TArray<FAssetData> Saved;
 		auto& Registry = IAssetRegistry::GetChecked();
+		// A file with a damaged header is not known to the asset registry at all, so nobody would miss its tracks. It may lie anywhere in the
+		// project and its route cannot be told. First, because the search also finds files that are only new. A route that was never saved has none.
+		const FText Header = LOCTEXT("UnreadableHeader", "The file exists, but its content cannot be read. It may contain tracks of this route.");
+		if (Open->GetPackage() != GetTransientPackage() && FPackageName::DoesPackageExist(Open->GetPackage()->GetName()) && !Registry.IsLoadingAssets())
+		{
+			if (!Files) Files = MakeShared<FRailwayContentFiles>();
+			for (const FString& Package : Files->Unreadable(bSearchFiles)) Unreadable.Emplace(Package, Header);
+			bSearchFiles = false;
+		}
 		Registry.GetAssetsByClass(URailwayTrackGeometryDefinition::StaticClass()->GetClassPathName(), Saved);
 		for (const auto& Data : Saved)
 		{
@@ -165,21 +177,15 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 			// Without the entry in the asset registry only the asset itself knows its route.
 			else if (bKnown || IsOfRoute(Asset->Route.ToSoftObjectPath())) Found.AddUnique(Asset);
 		}
-		// A file with a damaged header is not known to the asset registry at all, so nobody would miss its tracks.
+		// The level names its assets, also those of a route that was never saved.
 		const auto LookForFile = [&](const FString& Package)
 		{
 			TArray<FAssetData> Inside;
 			FString File;
 			if (Registry.GetAssetsByPackageName(FName(Package), Inside); !Inside.IsEmpty() || Registry.GetAssetPackageDataCopy(FName(Package)) || FindPackage(nullptr, *Package)) return;
 			if (FPackageName::DoesPackageExist(Package, &File) && !Unreadable.ContainsByPredicate([&Package](const auto& U) { return U.Key == Package; }))
-				Unreadable.Emplace(Package, LOCTEXT("UnreadableHeader", "The file exists, but its content cannot be read. It may contain tracks of this route."));
+				Unreadable.Emplace(Package, Header);
 		};
-		if (FString File; Open->GetPackage() != GetTransientPackage() && FPackageName::DoesPackageExist(Open->GetPackage()->GetName(), &File))
-		{
-			TArray<FString> Beside;
-			IFileManager::Get().FindFiles(Beside, *(FPaths::GetPath(File) / TEXT("*") + FPackageName::GetAssetPackageExtension()), true, false);
-			for (const FString& Name : Beside) LookForFile(FPackageName::GetLongPackagePath(Open->GetPackage()->GetName()) / FPaths::GetBaseFilename(Name));
-		}
 		if (const auto* World = GEditor->GetEditorWorldContext().World())
 			for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
 				if (!It->Geometry.IsNull() && !It->Geometry.Get()) LookForFile(It->Geometry.ToSoftObjectPath().GetLongPackageName());
@@ -193,7 +199,7 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 	Protected.Reset();
 	Blocked = {};
 	if (!Unreadable.IsEmpty())
-		Blocked = FText::Format(LOCTEXT("TracksUnreadable", "{0}: {1} Nothing can be changed until it can be read again, because its tracks and turnouts would be overlooked. Restore an earlier version of the file."), FText::FromString(Unreadable[0].Key), Unreadable[0].Value);
+		Blocked = FText::Format(LOCTEXT("TracksUnreadable", "{0}: {1} Nothing can be changed until it can be read again, because its tracks and turnouts would be overlooked. Restore an earlier version of the file, or move it out of the project if it does not belong to it."), FText::FromString(Unreadable[0].Key), Unreadable[0].Value);
 	for (auto* Asset : Found)
 	{
 		Known.Add(Asset);
@@ -252,7 +258,17 @@ void URailwayTrackEditing::Update()
 	TurnoutById.Reset();
 	EndGrid.Reset();
 	Elements.Reset();
+	DoubleIds.Reset();
+	Unclear.Reset();
 	Twice = {};
+	TSet<FGuid> Ids;
+	const auto ClaimId = [&](const FGuid& Id)
+	{
+		bool bUsed = false;
+		Ids.Add(Id, &bUsed);
+		if (bUsed) ++DoubleIds.FindOrAdd(Id);
+		return !bUsed;
+	};
 	++Version;
 	for (const auto& Asset : Now)
 	{
@@ -276,7 +292,9 @@ void URailwayTrackEditing::Update()
 				continue;
 			}
 			ById.Add(View.Id, Views.Num() - 1);
-			for (int32 I = 0; I < Stored.Data.HorizontalElements.Num(); ++I) Elements.Add(Stored.Data.HorizontalElements[I].ElementId, {Views.Num() - 1, I});
+			for (int32 I = 0; I < Stored.Data.HorizontalElements.Num(); ++I)
+				if (const FGuid& Id = Stored.Data.HorizontalElements[I].ElementId; ClaimId(Id)) Elements.Add(Id, {Views.Num() - 1, I});
+			for (const auto& Section : Stored.Sections) ClaimId(Section.SectionId);
 			if (!View.Track) continue;
 			for (const auto End : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End})
 			{
@@ -302,7 +320,11 @@ void URailwayTrackEditing::Update()
 				return !Other;
 			};
 			bool bFirst = Claim(Stored.TurnoutId);
-			for (const auto& Path : Stored.Paths) bFirst &= Claim(Path.Data.SegmentId);
+			for (const auto& Path : Stored.Paths)
+			{
+				bFirst &= Claim(Path.Data.SegmentId);
+				for (const auto& Element : Path.Data.HorizontalElements) ClaimId(Element.ElementId);
+			}
 			const int32* Before = OldTurnoutIds.Find(Stored.TurnoutId);
 			auto& View = TurnoutViews.AddDefaulted_GetRef();
 			if (Before && OldTurnouts[*Before].Id == Stored.TurnoutId && FRailwayStoredTurnout::StaticStruct()->CompareScriptStruct(&OldTurnouts[*Before].Data, &Stored, 0))
@@ -327,7 +349,21 @@ void URailwayTrackEditing::Update()
 			}
 		}
 	}
-	Joints = Unreal::FRailwayJointIndex(Loaded());
+	const auto All = Loaded();
+	Joints = Unreal::FRailwayJointIndex(All);
+	TSet<FRailwayJointEnd> Used;
+	FJointCheck::ForEachUse(All, [&](const FGuid&, const FRailwayJointEnd& End, bool bClear)
+	{
+		bool bUsed = false;
+		Used.Add(End, &bUsed);
+		if (bUsed) Unclear.Add(End, LOCTEXT("EndTwice", "'{0}' has more than one connection, so its data are damaged. Disconnect it first."));
+		else if (!bClear) Unclear.Add(End, LOCTEXT("EndHalf", "'{0}' has a connection without exactly one partner, so its data are damaged. Disconnect it first."));
+	});
+	for (const auto* Asset : All)
+	{
+		for (const auto& C : Asset->Connections) ClaimId(C.ConnectionId);
+		for (const auto& C : Asset->TurnoutConnections) ClaimId(C.ConnectionId);
+	}
 	OnTracksChanged.Broadcast();
 }
 
@@ -369,6 +405,24 @@ const FRailwayJoint* URailwayTrackEditing::JointAt(const FRailwayJointEnd& End)
 {
 	Update();
 	return Joints.Find(End);
+}
+
+FText URailwayTrackEditing::WhyNotClear(const FRailwayJointEnd& End)
+{
+	Update();
+	const auto* Why = Unclear.Find(End);
+	if (!Why) return {};
+	const auto Here = LookAt(End);
+	return FText::Format(*Why, Here ? Here->Name : FText::FromString(End.ToString()));
+}
+
+FText URailwayTrackEditing::WhyAmbiguous(const TArray<FRailwaySelectionItem>& Items)
+{
+	Update();
+	for (const auto& Item : Items)
+		if (FGuid Id; (Item.Kind == RailwaySelection::Segment || Item.Kind == RailwaySelection::Section) && FGuid::Parse(Item.Id, Id) && DoubleIds.Contains(Id))
+			return LOCTEXT("SelectedTwice", "The ID of the selected segment or section exists more than once in this route, so it is not clear which one is meant. Nothing was changed. Use an earlier version of the file, or delete one of the tracks as a whole and lay it again.");
+	return {};
 }
 
 TOptional<FRailwayEndView> URailwayTrackEditing::LookAt(const FRailwayJointEnd& End)
@@ -618,7 +672,17 @@ FText URailwayTrackEditing::WhyNotConnected(const FRailwayJointEnd& A, const FRa
 	const auto X = LookAt(A), Y = LookAt(B);
 	if (!X || !Y) return LOCTEXT("ConnectInvalid2", "One of the tracks is not valid. Read the reason in Route Validation.");
 	if (A == B) return LOCTEXT("ConnectSame2", "This is the same end. Select two tracks whose ends meet.");
-	if (JointAt(A) || JointAt(B)) return LOCTEXT("ConnectUsed", "One of the ends is already connected. Branches need a turnout, which is planned for Build 007.");
+	for (const auto* End : {&*X, &*Y})
+	{
+		if (const FText Why = WhyNotClear(End->End); !Why.IsEmpty()) return Why;
+		if (const auto* Joint = JointAt(End->End))
+		{
+			const auto Partner = LookAt(Joint->Partner);
+			return FText::Format(LOCTEXT("ConnectUsed2", "'{0}' is already connected with '{1}'. Disconnect it first, or choose an open end."), End->Name, Partner ? Partner->Name : FText::FromString(Joint->Partner.ToString()));
+		}
+		if (const auto* Turnout = End->End.IsPort() ? FindTurnout(End->End.Port.Turnout) : nullptr; Turnout && !Turnout->Problems.IsEmpty())
+			return FText::Format(LOCTEXT("ConnectDamaged", "The saved paths of '{0}' are damaged. Repair or delete the turnout before anything is connected with it."), Turnout->Name());
+	}
 	bool bStep = false;
 	if (const FText Why = WhyNotMeeting(*X, *Y, &bStep); !Why.IsEmpty()) return Why;
 	if (Warning && bStep) *Warning = LOCTEXT("ConnectStep", "The curvature changes suddenly at the connection. A transition curve avoids this.");
@@ -651,25 +715,6 @@ FRailwayJointPairs URailwayTrackEditing::OpenPairs(const TSet<FName>& Only)
 		for (const auto& [Id, Index] : TurnoutById)
 			for (const auto& [Port, States] : TurnoutViews[Index].Ports) Look(FRailwayTurnoutPort{Id, Port}, States[0].Leaving.Position);
 	return Pairs;
-}
-
-void URailwayTrackEditing::CheckJoints(TMap<FGuid, FText>& Broken, int32& Doubled)
-{
-	Update();
-	TSet<FRailwayJointEnd> Used;
-	Doubled = 0;
-	Unreal::ForEachJoint(Loaded(), [&](const auto&, const FGuid& Id, const FRailwayJointEnd& A, const FRailwayJointEnd& B)
-	{
-		for (const auto& End : {A, B})
-		{
-			bool bUsed = false;
-			Used.Add(End, &bUsed);
-			Doubled += bUsed;
-		}
-		const auto X = LookAt(A), Y = LookAt(B);
-		const FText Why = X && Y ? WhyNotMeeting(*X, *Y) : LOCTEXT("JointMissing", "One of them does not exist or is not valid.");
-		if (!Why.IsEmpty()) Broken.Add(Id, FText::Format(LOCTEXT("JointWould", "'{0}' and '{1}' would not be connected any more. {2}"), X ? X->Name : FText::FromString(A.ToString()), Y ? Y->Name : FText::FromString(B.ToString()), Why));
-	});
 }
 
 FText URailwayTrackEditing::CheckVisual(const TSoftObjectPtr<URailwayTrackVisualDefinition>& Visual, double Gauge, double Depth, double Width, double& OutWidth, FText& OutWarning)
@@ -744,7 +789,7 @@ bool URailwayTrackEditing::CanShow(FText& WhyNot)
 		return false;
 	}
 	Update();
-	if (History && History->Refused.IsValid())
+	if (History && History->IsWaiting())
 	{
 		WhyNot = LOCTEXT("TracksSettling", "An undo step that does not fit the turnouts of the route is being taken back.");
 		return false;
@@ -767,13 +812,14 @@ bool URailwayTrackEditing::CanChange(FText& WhyNot)
 {
 	Notes.Reset();
 	SettleHistory();
-	Reread();
+	Reread(false);
 	return CanEdit(WhyNot);
 }
 
-/** The asset that receives new tracks. Creating it is not part of the undo step: an empty asset stays, and nothing is saved. */
-URailwayTrackGeometryDefinition* URailwayTrackEditing::TargetAsset(FText& Error)
+/** The asset that receives new tracks. Creating it is not part of the undo step: after undo an empty asset stays, and nothing is saved. A refused change leaves none. */
+URailwayTrackGeometryDefinition* URailwayTrackEditing::TargetAsset(FText& Error, bool& bNew)
 {
+	bNew = false;
 	for (const auto& Asset : Assets())
 		if (Asset.IsValid()) return Asset.Get();
 	const auto* Open = Route();
@@ -798,12 +844,9 @@ URailwayTrackGeometryDefinition* URailwayTrackEditing::TargetAsset(FText& Error)
 	Asset->DefinitionId = FName(Id + TEXT("_Tracks"));
 	Asset->DisplayName = FText::Format(LOCTEXT("TracksOf", "Tracks of {0}"), Open->DisplayName.IsEmpty() ? FText::FromString(Id) : Open->DisplayName);
 	Asset->Route = const_cast<URailwayRouteDefinition*>(Open);
-	if (Package != GetTransientPackage())
-	{
-		FAssetRegistryModule::AssetCreated(Asset);
-		Package->MarkPackageDirty();
-	}
-	Reread();
+	if (Package != GetTransientPackage()) Package->MarkPackageDirty(); // the editor is told about it when the change has succeeded
+	bNew = true;
+	Reread(false);
 	return Asset;
 }
 
@@ -867,7 +910,6 @@ bool URailwayTrackEditing::PlaceActors(FText& Error, bool* OutStarted)
 	for (const auto& [Id, Actor] : Shown)
 		if (!IsPlaced(*Actor, *Anchor) && IsProtected(Actor->GetPackage())) return false;
 	if (OutStarted) *OutStarted = true;
-	for (auto* Actor : Unused) World->EditorDestroyActor(Actor, true);
 	const FRailwayPlainActorScope Plain;
 	for (const auto& View : Tracks())
 	{
@@ -890,8 +932,21 @@ bool URailwayTrackEditing::PlaceActors(FText& Error, bool* OutStarted)
 		if (!IsPlaced(*Actor, *Anchor))
 		{
 			Actor->Modify();
-			Actor->AttachToActor(Anchor, FAttachmentTransformRules::SnapToTargetIncludingScale);
+			Actor->GetRootComponent()->Modify();
+			if (!Actor->AttachToActor(Anchor, FAttachmentTransformRules::SnapToTargetIncludingScale))
+			{
+				Error = FText::Format(LOCTEXT("NoAttachment", "'{0}' could not be attached to the Railway Route Anchor of the level."), FText::FromString(Actor->GetActorLabel()));
+				return false;
+			}
 		}
+	}
+	// Last, because a removed actor is the hardest to bring back.
+	for (auto* Actor : Unused)
+	{
+		const FString Label = Actor->GetActorLabel();
+		if (World->EditorDestroyActor(Actor, true)) continue;
+		Error = FText::Format(LOCTEXT("NoRemoval", "The actor '{0}' has no track any more, but it could not be removed from the level."), FText::FromString(Label));
+		return false;
 	}
 	return true;
 }
@@ -901,9 +956,11 @@ bool URailwayTrackEditing::RestoreActors(FText& Error)
 	// Only the level changes, so the asset may be write-protected.
 	Reread();
 	if (!CanShow(Error)) return false;
-	FScopedTransaction Transaction(LOCTEXT("RestoreActorsUndo2", "Show Missing Tracks"));
-	const bool bComplete = ActorsAreComplete();
-	if (bComplete || !PlaceActors(Error)) Transaction.Cancel();
+	if (!ActorsAreComplete())
+	{
+		FEdit Edit(*this, LOCTEXT("RestoreActorsUndo2", "Show Missing Tracks"));
+		Edit.Place(Error);
+	}
 	URailwayEditorSubsystem::Get()->RefreshSoon();
 	return Error.IsEmpty();
 }
@@ -926,9 +983,8 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 			Error = LOCTEXT("PartInvalid2", "The preview is not valid, so nothing was changed. Read the reason in Track Placement.");
 			return false;
 		}
-	auto* Target = TargetAsset(Error);
-	if (!Target) return false;
 	// A branch belongs to the asset of its turnout. In different assets the sleepers are not fitted to each other.
+	URailwayTrackGeometryDefinition* Target = nullptr;
 	for (const auto& Line : Commit.Lines)
 		if (Line.Extend.IsNone() && Line.From)
 		{
@@ -938,10 +994,13 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 				Error = LOCTEXT("FromGone", "The turnout where the track begins does not exist any more. Start again.");
 				return false;
 			}
-			Target = From->Asset.Get();
-			break;
+			if (!Target) Target = From->Asset.Get();
 		}
+	bool bNew = false;
+	if (!Target) Target = TargetAsset(Error, bNew);
+	if (!Target) return false;
 	FEdit Edit(*this, Commit.Lines.Num() > 1 ? LOCTEXT("LayParallelUndo", "Lay Parallel Tracks") : LOCTEXT("LayTrackUndo", "Lay Track"));
+	if (bNew) Edit.Created = Target;
 	TSet<FName> Changed;
 	for (auto& Line : Commit.Lines)
 	{
@@ -960,6 +1019,7 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 				Error = FText::Format(LOCTEXT("ExtendConnected", "The end of '{0}' is connected with another track. Disconnect it first."), View->Stored()->DisplayName);
 				return false;
 			}
+			if (Error = WhyNotClear({Line.Extend, ERailwayTrackEnd::End}); !Error.IsEmpty()) return false;
 			auto* Asset = View->Asset.Get();
 			Edit.Touch(Asset);
 			Append(Desc, Line.Part, NewElementId);
@@ -995,9 +1055,16 @@ bool URailwayTrackEditing::Commit(FRailwayTrackCommit& Commit, FText& Error)
 			Error = LOCTEXT("PartMoved2", "The track would not end where the preview ends, so nothing was changed. Move the mouse a little and click again.");
 			return false;
 		}
-		// Named by the user, so it does not matter what else lies in this place.
+		// Named by the user, so it is this port or nothing. Another end in the same place would be a connection that nobody has asked for.
 		const FRailwayJointEnd Start(Line.Id, ERailwayTrackEnd::Start);
-		if (Commit.bConnect && Line.Extend.IsNone() && Line.From && WhyNotConnected(*Line.From, Start).IsEmpty()) Edit.Join({{*Line.From, Start}});
+		if (!Commit.bConnect || !Line.Extend.IsNone() || !Line.From) continue;
+		if (const FText Why = WhyNotConnected(*Line.From, Start); !Why.IsEmpty())
+		{
+			const auto From = LookAt(*Line.From);
+			Error = FText::Format(LOCTEXT("FromRefused", "The track cannot begin at '{0}', so nothing was changed. {1}"), From ? From->Name : FText::FromString(Line.From->ToString()), Why);
+			return false;
+		}
+		Edit.Join({{*Line.From, Start}});
 	}
 	if (Commit.bConnect) Edit.Join(OpenPairs(Changed));
 	return Edit.Finish(Error);
@@ -1046,6 +1113,7 @@ bool URailwayTrackEditing::DisconnectEnds(const TArray<FRailwayJointEnd>& Ends, 
 bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FText& Error)
 {
 	if (!CanChange(Error)) return false;
+	if (Error = WhyAmbiguous(Items); !Error.IsEmpty()) return false;
 	TMap<FName, TBitArray<>> Gone;
 	for (const auto& Item : Items)
 	{
@@ -1084,6 +1152,7 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 			Error = LOCTEXT("CutInvalid2", "The track is not valid, so only the whole track can be deleted. Select the whole track to delete it.");
 			return false;
 		}
+		TSet<FGuid> SectionsUsed;
 		for (const auto& Range : Keep)
 		{
 			auto& Piece = Pieces.Add_GetRef(Old);
@@ -1103,8 +1172,10 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 				if (First > Last) continue;
 				Section.FirstElement = Old.Data.HorizontalElements[First].ElementId;
 				Section.LastElement = Old.Data.HorizontalElements[Last].ElementId;
-				// A section that is cut in two keeps its ID in the first piece.
-				if (Pieces.Num() > 1 && Pieces[0].Sections.ContainsByPredicate([&](const auto& S) { return S.SectionId == Section.SectionId; })) Section.SectionId = FGuid::NewGuid();
+				// A section that is cut keeps its ID in the first piece that has a part of it.
+				bool bUsed = false;
+				SectionsUsed.Add(Section.SectionId, &bUsed);
+				if (bUsed) Section.SectionId = FGuid::NewGuid();
 				Piece.Sections.Add(Section);
 			}
 		}
@@ -1129,6 +1200,7 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 bool URailwayTrackEditing::CreateSection(const TArray<FRailwaySelectionItem>& Items, const FText& Name, FText& Error, FGuid* OutId)
 {
 	if (!CanChange(Error)) return false;
+	if (Error = WhyAmbiguous(Items); !Error.IsEmpty()) return false;
 	const FRailwayTrackView* Track = nullptr;
 	TBitArray<> Chosen;
 	for (const auto& Item : Items)
@@ -1182,6 +1254,7 @@ bool URailwayTrackEditing::CreateSection(const TArray<FRailwaySelectionItem>& It
 bool URailwayTrackEditing::RemoveSections(const TArray<FRailwaySelectionItem>& Items, FText& Error)
 {
 	if (!CanChange(Error)) return false;
+	if (Error = WhyAmbiguous(Items); !Error.IsEmpty()) return false;
 	FEdit Edit(*this, LOCTEXT("RemoveSectionUndo", "Remove Track Section"));
 	int32 Removed = 0;
 	for (const auto& Item : Items)
@@ -1201,6 +1274,7 @@ bool URailwayTrackEditing::RemoveSections(const TArray<FRailwaySelectionItem>& I
 bool URailwayTrackEditing::SetName(const FRailwaySelectionItem& Item, const FText& Name, FText& Error)
 {
 	if (!CanChange(Error)) return false;
+	if (Error = WhyAmbiguous({Item}); !Error.IsEmpty()) return false;
 	int32 First, Last;
 	const auto* View = FindOwner(Item, First, Last);
 	if (!View || Name.IsEmptyOrWhitespace() || Item.Kind == RailwaySelection::Segment)
@@ -1391,7 +1465,7 @@ void URailwayTrackEditing::Validate(TArray<FRailwayEditorIssue>& Issues)
 	}
 	for (const auto& [File, Why] : Unreadable)
 		Issues.Add({Error, TEXT("Track.Unreadable"), FText::Format(LOCTEXT("UnreadableWhat", "{0}: {1}"), FText::FromString(File), Why),
-			LOCTEXT("UnreadableFix", "Restore an earlier version of the file. Until then the tracks of the route are shown but cannot be changed."), {}});
+			LOCTEXT("UnreadableFix", "Restore an earlier version of the file, or move it out of the project if it does not belong to it. Until then the tracks of the route are shown but cannot be changed."), {}});
 	ValidateWholeRoute(Issues);
 	ValidateTurnouts(Issues);
 	for (const auto& View : Tracks())

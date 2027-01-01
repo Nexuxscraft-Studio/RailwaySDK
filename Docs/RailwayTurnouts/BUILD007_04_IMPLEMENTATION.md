@@ -1,6 +1,6 @@
 # Build 007.4 — connection of turnouts with track: implementation and tests
 
-Specification: [TRACK_INTEGRATION](TRACK_INTEGRATION.md), [VALIDATION_AND_TESTS §4](VALIDATION_AND_TESTS.md). Review: [BUILD007_04_REVIEW](REVIEWS/BUILD007_04_REVIEW.md). Start commit: `5db39e0` (`master` with 007.3, PR 58). Branch `feature/build007-04-track-integration`. **Every dimension in code and tests is synthetic.**
+Specification: [TRACK_INTEGRATION](TRACK_INTEGRATION.md), [VALIDATION_AND_TESTS §4](VALIDATION_AND_TESTS.md). Reviews: [author](REVIEWS/BUILD007_04_REVIEW.md), [Codex](REVIEWS/BUILD007_04_CODEX_REVIEW.md), [answer to Codex](REVIEWS/BUILD007_04_CORRECTIONS.md). This report describes the state after the corrections. Start commit: `5db39e0` (`master` with 007.3, PR 58). Branch `feature/build007-04-track-integration`. **Every dimension in code and tests is synthetic.**
 
 Turnouts can be inserted, connected and removed by C++ in the editor. There is no picture (007.5), no tool or button (007.6), and a placed turnout cannot be moved or updated (007.9).
 
@@ -13,7 +13,7 @@ Turnouts can be inserted, connected and removed by C++ in the editor. There is n
 | `RailwayTurnoutPlacement.h` | `FRailwayTurnoutRequest` (what and where), `FRailwayTurnoutInsertPlan`, `FRailwayTurnoutRemovePlan` |
 | `URailwayTrackEditing` | `PlanInsertTurnout`, `InsertTurnout`, `PlanRemoveTurnout`, `RemoveTurnout`, `DeleteTurnout`; `JointAt`, `LookAt`, `Turnouts`, `FindTurnout`, `DisconnectEnds`. `NearestEnd`, `OpenPairs`, `Connect` and `WhyNotConnected` use "track end or port" |
 
-A plan is only calculated: no undo step, no changed data. `InsertTurnout` carries out exactly this plan, or refuses it if the track, one of its two joints or the values of the definition that decide the paths are different now. `RemoveTurnout` plans again by itself, as `Join` does.
+A plan is only calculated: no undo step, no changed data. `InsertTurnout` carries out exactly this plan, or refuses it if another route is open, the plan was altered after it was calculated, or the track, its asset, one of its two joints or the values of the definition that decide the paths are different now. `RemoveTurnout` takes an ID, not a plan, and plans again by itself, as `Join` does: it always carries out what is right for the present data, which may differ from an earlier preview. Its result says what was done.
 
 The saved format is unchanged (schema 3). RailwayEditor now names RailwayTurnouts and RailwayDefinitions as public dependencies, because the new header uses their types. RailwayTrack still does not know RailwayTurnouts.
 
@@ -22,8 +22,8 @@ The saved format is unchanged (schema 3). RailwayEditor now names RailwayTurnout
 | | Condition | Solution | Test |
 |---|---|---|---|
 | 1 | every caller uses `JointAt` | `RailwayTrackEditing`, `RailwayTrackChanging`, `RailwayTrackLaying`, `RailwayHeightProfile`, `RailwayTrackProperties` ask for a typed end (track end or port). No product code calls `ConnectionAt`; it stays for old tests | `Turnouts.Ends`, `TurnoutEditing.Beside`, `.Limits` |
-| 2 | geometry that cannot be read | an asset of the route that cannot be loaded, has no readable entry in the asset registry, or a damaged file beside the saved route or used by a track actor blocks every change. The message names the file; *Route Validation* reports `Track.Unreadable`. Damaged files of other routes do not block | `Turnouts.Unreadable` |
-| 3 | old undo steps | the editor remembers for each step the state of all geometry assets before and after it. If an undo or redo does not fit the present state **and** would change turnouts, the schema, or tear or double a joint, it is taken back at once with a message. The history is not cleared, and the same step works again when it fits | `Turnouts.OldSteps`, `TurnoutEditing.History` |
+| 2 | geometry that cannot be read | an asset of the route that cannot be loaded, has no readable entry in the asset registry, or any asset file in the content folders of the project and its plugins that the registry does not know, blocks every change. Nobody can tell to which route such a file belongs, so it blocks also if it belongs to another one. The message names the file; *Route Validation* reports `Track.Unreadable`. A file whose entry names another route does not block | `Turnouts.Unreadable`, `TurnoutFindings.H4Unreadable` |
+| 3 | old undo steps | the editor remembers for each step the state of all geometry assets before and after it. If an undo or redo does not fit the present state **and** would change turnouts, the schema, or tear or double a joint, it is taken back with a message. Steps that the engine carries out before that are taken back too, in the opposite order. Routes that are not open are protected as well. The history is not cleared, and the same step works again when it fits | `Turnouts.OldSteps`, `TurnoutEditing.History`, `TurnoutFindings.H1Stacked`, `.H1OtherRoute`, `.H2History` |
 | 4 | time of the checks | §6 | `Turnouts.Scale` |
 
 The engine does not ask before an undo, so a step cannot be prevented, only taken back. This happens with the next frame and before every change; until then changes are refused.
@@ -57,11 +57,11 @@ Paths are not in `Tracks()`: they have no actor, cannot be picked and cannot be 
 
 ## 4. Undo and failures
 
-One undo step for each command, with tracks, turnouts, joints, all assets and actors. Before anything is written, all assets are checked for being readable, writable and unique. After writing, `FEdit::Finish` checks every touched track and turnout and all joints of the route; if one would be torn or doubled, all four arrays, the actors and the "modified" mark come back and no step remains. The tests compare every number bit by bit and texts as shown. Bytes of packages are not compared.
+One undo step for each command, with tracks, turnouts, joints, all assets and actors. Before anything is written, all assets are checked for being readable, writable and unique. After writing, `FEdit::Finish` checks every touched track and turnout and all joints of the route; if one would be torn, doubled or get worse than before, or an ID would exist twice, all four arrays, the same actors with their names and places, and the "modified" marks of all packages come back and no step remains. An asset that was made for the change disappears again. If the level cannot be restored completely, a message says so and advises not to save. The tests compare every number bit by bit and texts as shown. Bytes of packages are not compared.
 
 ## 5. The lock
 
-**Removed.** Each mutation goes through `CanChange` and `FEdit`; a search found no other place in the product that writes to the four arrays except the undo protection of §2. What still blocks every change: data of a newer SDK, unreadable files, write protection, the same track, turnout or path twice, and an undo that is being taken back. Damage that existed before does not block work elsewhere, but the end of a track at a turnout with damaged paths cannot be moved.
+**Removed.** Each mutation goes through `CanChange` and `FEdit`; a search found no other place in the product that writes to the four arrays except the undo protection of §2. What still blocks every change: data of a newer SDK, unreadable files, write protection, the same track, turnout or path twice, and an undo that is being taken back. Damage that existed before does not block work elsewhere, but it must not get worse: a damaged joint may stay or get better, an end at something unreadable keeps its place, and an end with several or incomplete connections has to be disconnected before it is joined, extended or replaced.
 
 ## 6. Time of the checks
 
@@ -84,12 +84,12 @@ One asset, three tracks and three joints for each turnout, NullRHI, Development,
 |---|---|
 | `RailwaySDKEditor Win64 Development`, UE 5.9, `-DisableAdaptiveUnity` | succeeded |
 | `Test-TrackCore.ps1`, `Test-TurnoutCore.ps1` | 0 failures; 29 of 29 |
-| NullRHI, new: `Railway.Editor.TurnoutEditing` | 10 of 10 |
-| NullRHI: turnouts, definitions, saving, geo import | 34 of 34 |
+| NullRHI, new: `Railway.Editor.TurnoutEditing`, `Railway.Editor.TurnoutFindings` | 10 of 10, 43 of 43 |
+| NullRHI: turnouts, definitions, saving, geo import | 36 of 36 (two of them `TurnoutFindings`) |
 | NullRHI: connect, undo, lay, split, join, reverse, `GeometryEdit`, `Placement`, … | 38 of 38 |
 | NullRHI: `Railway.Track`, `Railway.Turnouts`, `Railway.Rendering` | 95 of 95 |
 | NullRHI: construction, range, height, profile, selection, snapping, messages | 14 of 14 |
-| NullRHI: own copy, restart, terrain, selection | 9 of 10, see below |
+| NullRHI: own copy, restart, terrain, selection | 9 of 10, not stable, see below |
 | NullRHI: `Railway.Editor.Wizard` | 9 of 9, see below |
 
 | New test | Content | Specification |
@@ -103,19 +103,21 @@ One asset, three tracks and three joints for each turnout, NullRHI, Development,
 | `.Beside` | every operation of §3, level and in a gradient; damaged and duplicated turnout | C04 |
 | `.Remove` | 8 combinations of directions; every row of §3 | C03 |
 | `.History` | seven steps back and forward twice, over two assets; range of the panel | |
+| `TurnoutFindings.*` (43) | the findings of the review by Codex and the gaps it names, see [answer](REVIEWS/BUILD007_04_CORRECTIONS.md) | C04, C05 |
 | `.Limits` | each tolerance inside and outside, three ports, both ends of a track (78 cases); an end with two joints | G05 |
 
-No expected value of an existing test was changed. **Removed:** `Turnouts.Guard`, which tested the lock; `.Beside` takes its place.
+One expected text of an existing test was changed (`Tracks.Connect`, the message about ends in use), no expected number. **Removed:** `Turnouts.Guard`, which tested the lock; `.Beside` takes its place.
 
 ### 7.1 Not explained
 
 - `Profile.FlatTerrain` failed once: a file of its test route could not be removed at the end, while two other test editors were running. All its other checks passed, and it passed alone. The cause is not proven.
+- `Profile.Terrain` and `Terrain.TracksLeaveIt` fail now and then, on 007.3 too ([comparison](REVIEWS/BUILD007_04_CORRECTIONS.md#runs)).
 - `Wizard.ExistingLevel`, `.Faults` and `.Window` failed in 007.3 and on its base. Here they passed in one run, alone on the computer. **Nothing was changed there, so this is no correction.** The known deviation of the base stays open.
 - In one run three terrain tests disturbed each other, because they saved assets in the same project copy at the same time. This was a fault in how they were started; repeated one after the other, `Terrain.TracksLeaveIt` and `Profile.Terrain` passed.
 
 ### 7.2 NOT RUN
 
-D3D12, editor window, Shipping, cook, package, all other historic regression tests. Undo by hand in the editor. A failure of the level itself after actors were placed: only the existing tests of write protection cover it.
+D3D12, editor window, Shipping, cook, package, all other historic regression tests. Undo by hand in the editor. Codex has not examined the corrections.
 
 ## 8. Differences from the specification
 
@@ -124,7 +126,7 @@ D3D12, editor window, Shipping, cook, package, all other historic regression tes
 | E1 | equal elements are merged when removing | not if one of them belongs to a section | the specification also says that the middle belongs to no section; one element could not do both |
 | E2 | a refusal names the station and the nearest suitable place | only the reason | the place is offered by the tool of 007.6 |
 | E3 | the pivot comes from the main track | the branch in a gradient keeps the centre line | its heights are calculated for it; another pivot would give other heights |
-| E4 | warning if a short rest is left | not made | optional; needs the sleeper spacing of the construction |
+| E4 | warning if a short rest is left | not made | needs the sleeper spacing of the construction. The specification asks for it, so this is open and not approved |
 | E5 | a drawn branch is added in the same step | not part of the interface | needs the tool of 007.6. Connecting or laying it is a second step |
 
 ## 9. Limits
@@ -132,4 +134,5 @@ D3D12, editor window, Shipping, cook, package, all other historic regression tes
 - **A branch in a gradient has a small cant at its end** (1 mm at 1 % in the test). The laying tool refuses to go on with a *straight* there, because the cant would need a transition. Track with the same cant can be connected. Level turnouts are not affected. To be solved with the tool of 007.6.
 - Inserting only in straights without cant and with constant gradient. `CutInterval` has no such limit.
 - Undo protection keeps its knowledge only while the editor runs, as the history itself.
+- A damaged geometry file of any route blocks changes until it is restored or moved out of the project (§2).
 - Turnouts are invisible: after inserting, the level shows a gap until 007.5.

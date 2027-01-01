@@ -1021,7 +1021,7 @@ FChanged MergeElements(const FTrackAlignmentDesc& Track, std::size_t Index)
 	auto& E = R.Track.Horizontal;
 	const double L = LengthOf(R.Track);
 	R.Map = {{0, L, 0, L}};
-	if (Index + 1 >= E.size()) return Fail(R, EChange::OutOfTrack), R;
+	if (E.size() < 2 || Index > E.size() - 2) return Fail(R, EChange::OutOfTrack), R;
 	auto &A = E[Index], &B = E[Index + 1];
 	if (A.Type != B.Type || A.Type == EHorizontalElementType::Clothoid || std::abs(A.StartCurvature - B.StartCurvature) > K_SameCurvature) return Fail(R, EChange::Kind), R;
 	if (A.Type == EHorizontalElementType::Arc && std::abs(TurnOf(A) + TurnOf(B)) >= 2 * K_Pi) return Fail(R, EChange::FullCircle), R;

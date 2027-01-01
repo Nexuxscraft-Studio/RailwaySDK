@@ -6,6 +6,7 @@
 #include "EditCore/ProfileFromGround.h"
 #include "EditCore/TrackGeometryEdit.h"
 #include "Tests/TrackPlacementCases.inl"
+#include <limits>
 #include <random>
 
 namespace Railway::Edit::Tests
@@ -876,6 +877,11 @@ inline void CutIntervals(const FCheck& C)
 	const FBuilt Whole = Proven(C, "Merged", M.Track);
 	if (Whole.Track) Same(C, "Merged", Differ(*T.Track, *Whole.Track, 0, L, [](double X) { return X; }));
 	C.True("Different elements are not merged", Has(MergeElements(D, 0).Issues, EChange::Kind) && Has(MergeElements(D, 8).Issues, EChange::OutOfTrack));
+	FTrackAlignmentDesc Single = D, None = D;
+	Single.Horizontal.resize(1);
+	None.Horizontal.clear();
+	for (const std::size_t Index : {D.Horizontal.size() - 1, D.Horizontal.size(), std::numeric_limits<std::size_t>::max() - 1, std::numeric_limits<std::size_t>::max()})
+		C.True("No element behind this index", Has(MergeElements(D, Index).Issues, EChange::OutOfTrack) && Has(MergeElements(Single, Index).Issues, EChange::OutOfTrack) && Has(MergeElements(None, Index).Issues, EChange::OutOfTrack));
 }
 
 inline void HardCuts(const FCheck& C)

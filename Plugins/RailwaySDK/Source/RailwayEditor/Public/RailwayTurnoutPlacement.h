@@ -41,10 +41,15 @@ struct FRailwayTurnoutInsertPlan
 	TOptional<FRailwayStoredTrack> Base;
 	TOptional<Railway::Track::Unreal::FRailwayJoint> Joints[2]; // at start and end of the track
 	Railway::Turnouts::FTurnoutPathValues Values;
+	TWeakObjectPtr<const UObject> Route, Asset; // the open route, and the asset of the track
 
 	bool IsValid() const { return Problems.IsEmpty(); }
 	/** The port on the side of the smaller stations. */
 	FRailwayTurnoutPort PortAt(bool bAtFrom) const;
+
+private:
+	friend struct FRailwayTurnoutPlanSeal;
+	uint64 Seal = 0; // over everything above. A plan is carried out as it was calculated, so a changed one is refused.
 };
 
 struct FRailwayTurnoutRemovePlan

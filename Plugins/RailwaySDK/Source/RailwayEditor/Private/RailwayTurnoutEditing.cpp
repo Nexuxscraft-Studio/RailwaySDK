@@ -3,6 +3,7 @@
 #include "RailwayTrackChangeTools.h"
 #include "RailwayTrackEditStep.h"
 #include "RailwayTrackText.h"
+#include "RailwayTurnoutPlanSeal.h"
 #include "RailwayVisualDefinitions.h"
 #include "TrackUnreal/RailwayTrackJoints.h"
 
@@ -175,6 +176,15 @@ FRailwayTurnoutPort FRailwayTurnoutInsertPlan::PortAt(bool bAtFrom) const
 
 FRailwayTurnoutInsertPlan URailwayTrackEditing::PlanInsertTurnout(const FRailwayTurnoutRequest& Request)
 {
+	auto Plan = CalculateTurnout(Request);
+	Plan.Route = Route();
+	if (const auto* View = Find(Request.Track)) Plan.Asset = View->Asset.Get();
+	FRailwayTurnoutPlanSeal::Set(Plan);
+	return Plan;
+}
+
+FRailwayTurnoutInsertPlan URailwayTrackEditing::CalculateTurnout(const FRailwayTurnoutRequest& Request)
+{
 	FRailwayTurnoutInsertPlan Plan;
 	Plan.Request = Request;
 	const auto Refuse = [&Plan](const FText& Why) { Plan.Problems.Add(Why); return Plan; };
@@ -219,7 +229,8 @@ FRailwayTurnoutInsertPlan URailwayTrackEditing::PlanInsertTurnout(const FRailway
 		// Only an open end can be made longer. The tool never joins tracks by itself.
 		const double InFront = Plan.From < -SamePlace ? -Plan.From : 0, Behind = Plan.To > Length + SamePlace ? Plan.To - Length : 0;
 		for (const auto& [Over, End] : {MakeTuple(InFront, ERailwayTrackEnd::Start), MakeTuple(Behind, ERailwayTrackEnd::End)})
-			if (const auto& Joint = Plan.Joints[int32(End)]; Over > 0 && Joint)
+			if (const FText Why = Over > 0 ? WhyNotClear({Request.Track, End}) : FText(); !Why.IsEmpty()) return Refuse(Why);
+			else if (const auto& Joint = Plan.Joints[int32(End)]; Over > 0 && Joint)
 			{
 				const auto Partner = LookAt(Joint->Partner);
 				return Refuse(FText::Format(LOCTEXT("TurnoutReaches", "The turnout would reach {0} m into '{1}'. Join both tracks first or move it."), Number(Over, 3), Partner ? Partner->Name : FText::FromString(Joint->Partner.ToString())));
@@ -386,6 +397,8 @@ void URailwayTrackEditing::CheckNewTurnout(FRailwayTurnoutInsertPlan& Plan, cons
 			if (Built) Compare(Port, MakeView(*Rest, *Built, End->End));
 			else Plan.Problems.Add(LOCTEXT("TurnoutRest", "The rest of the track would not be valid."));
 		}
+		else if (const FText Why = Plan.Base && !Plan.bAtEnd ? WhyNotClear({Plan.Request.Track, bAtFrom ? ERailwayTrackEnd::Start : ERailwayTrackEnd::End}) : FText(); !Why.IsEmpty())
+			Plan.Problems.Add(Why); // the turnout would take the place of this end
 		else if (Plan.Base && !Plan.bAtEnd)
 			if (const auto& Joint = Plan.Joints[int32(bAtFrom ? ERailwayTrackEnd::Start : ERailwayTrackEnd::End)])
 			{
@@ -403,6 +416,16 @@ bool URailwayTrackEditing::InsertTurnout(const FRailwayTurnoutInsertPlan& Plan, 
 		Error = FText::Format(LOCTEXT("InsertRefused", "The turnout cannot be inserted. {0}"), FText::Join(INVTEXT(" "), Plan.Problems));
 		return false;
 	}
+	if (!Plan.Route.IsValid() || Plan.Route.Get() != Route())
+	{
+		Error = LOCTEXT("InsertOtherRoute", "This plan was made for another route, so it was not carried out. Plan the turnout again in the open route.");
+		return false;
+	}
+	if (!FRailwayTurnoutPlanSeal::IsIntact(Plan))
+	{
+		Error = LOCTEXT("InsertChanged", "This plan is not what was calculated, so it was not carried out. Plan the turnout again with the new values.");
+		return false;
+	}
 	const FName Track = Plan.Request.Track;
 	const auto IsCurrent = [&]
 	{
@@ -415,7 +438,7 @@ bool URailwayTrackEditing::InsertTurnout(const FRailwayTurnoutInsertPlan& Plan, 
 		if (Track.IsNone()) return true;
 		const auto* View = Find(Track);
 		const auto* Stored = View ? View->Stored() : nullptr;
-		return Stored && FRailwayStoredTrack::StaticStruct()->CompareScriptStruct(Stored, &*Plan.Base, 0)
+		return Stored && Plan.Base && View->Asset.Get() == Plan.Asset.Get() && FRailwayStoredTrack::StaticStruct()->CompareScriptStruct(Stored, &*Plan.Base, 0)
 			&& SameJoint(Plan.Joints[0], JointAt({Track, ERailwayTrackEnd::Start})) && SameJoint(Plan.Joints[1], JointAt({Track, ERailwayTrackEnd::End}));
 	};
 	if (Plan.Turnout.TurnoutId.IsNone() || !IsCurrent())
@@ -423,10 +446,12 @@ bool URailwayTrackEditing::InsertTurnout(const FRailwayTurnoutInsertPlan& Plan, 
 		Error = LOCTEXT("InsertOutdated", "The track, its connections or the turnout definition were changed in the meantime, so the preview does not fit any more. Nothing was changed.");
 		return false;
 	}
-	auto* Asset = Track.IsNone() ? TargetAsset(Error) : Find(Track)->Asset.Get();
+	bool bNew = false;
+	auto* Asset = Track.IsNone() ? TargetAsset(Error, bNew) : Find(Track)->Asset.Get();
 	if (!Asset) return false;
 
 	FEdit Edit(*this, LOCTEXT("InsertTurnoutUndo", "Insert Turnout"));
+	if (bNew) Edit.Created = Asset;
 	Edit.Notes = Plan.Notes;
 	Edit.Touch(Asset);
 	Asset->Turnouts.Add(Plan.Turnout);
@@ -482,8 +507,11 @@ FRailwayTurnoutRemovePlan URailwayTrackEditing::PlanRemoveTurnout(FName TurnoutI
 	{
 		auto& Side = Sides[I];
 		Side.Port = PortOf(I == 0 ? RailwayTurnoutNames::Toe : RailwayTurnoutNames::Through);
+		// With damaged connections nobody can say which track goes on here.
+		if (const FText Why = WhyNotClear(Side.Port); !Why.IsEmpty()) return Refuse(Why);
 		const auto* Joint = JointAt(Side.Port);
 		if (!Joint) continue;
+		if (const FText Why = WhyNotClear(Joint->Partner); !Why.IsEmpty()) return Refuse(Why);
 		const auto* Neighbour = Joint->Partner.IsPort() ? nullptr : Find(Joint->Partner.Track);
 		const auto* Stored = Neighbour ? Neighbour->Stored() : nullptr;
 		if (Stored && Side.Track.Set(*Stored)) Side.End = FRailwayTrackEnd{Joint->Partner.Track, Joint->Partner.End};

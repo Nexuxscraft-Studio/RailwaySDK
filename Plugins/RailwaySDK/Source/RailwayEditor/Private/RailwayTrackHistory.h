@@ -4,6 +4,7 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Hash/CityHash.h"
+#include "RailwayTrackJointCheck.h"
 #include "RailwayTrackProperties.h"
 #include "Serialization/ObjectWriter.h"
 
@@ -14,6 +15,10 @@
  *
  * How it is noticed: for every step the content of the assets before and after it is known as a hash. A step fits if the content is
  * exactly what the step left behind. Then its result is a state that existed before. Otherwise its result is checked.
+ *
+ * A step cannot be taken back while the engine is still inside of it, and it may carry out more steps before the next frame. The state
+ * before the first refused step is kept, every later step is only noted, and all of them are taken back in the opposite order.
+ * The steps of a route stay in the history when another one is opened, so its assets are protected too.
  */
 struct URailwayTrackEditing::FHistory
 {
@@ -34,11 +39,12 @@ struct URailwayTrackEditing::FHistory
 	URailwayTrackEditing& Owner;
 	TWeakObjectPtr<UTransBuffer> Buffer;
 	TMap<FGuid, FStep> Steps;
-	TMap<TWeakObjectPtr<FAsset>, FCopy> Saved; // during a step
-	TMap<FGuid, FText> Broken;
-	int32 Doubled = 0;
-	FGuid Refused; // waits to be taken back, which is not possible inside of the step
-	bool bRefusedUndo = false, bSettling = false;
+	TMap<TWeakObjectPtr<FAsset>, FCopy> Saved; // before a step, and from a refusal until it is settled
+	FJointCheck Before;
+	struct FPending { FGuid Id; bool bUndo; };
+	TArray<FPending> Pending; // the refused step, then everything that came after it
+	bool bCut = false; // a new step has erased the undone ones, so they cannot be done again
+	bool bSettling = false;
 	FText Why;
 
 	explicit FHistory(URailwayTrackEditing& InOwner) : Owner(InOwner) {}
@@ -74,24 +80,84 @@ struct URailwayTrackEditing::FHistory
 		}
 		return CityHash64(reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num());
 	}
-	FState Now()
+	static FState HashesOf(const TArray<FAsset*>& Assets)
 	{
 		FState Result;
-		for (const auto& Asset : Owner.Assets())
-			if (Asset.IsValid()) Result.Add(Asset, HashOf(*Asset));
+		for (auto* Asset : Assets) Result.Add(Asset, HashOf(*Asset));
 		return Result;
 	}
-	/** Steps without tracks, for example of a moved light, are none of our business. */
-	bool IsOurs(const FTransactionContext& Context) const
+	/** All geometry assets of the routes that a step has changed. Steps without tracks, for example of a moved light, are none of our business. */
+	TArray<FAsset*> AssetsOf(const FTransactionContext& Context) const
 	{
+		TArray<FAsset*> Result;
 		const auto* Step = Buffer->GetTransaction(Buffer->FindTransactionIndex(Context.TransactionId));
-		return Step && Owner.Assets().ContainsByPredicate([Step](const auto& Asset) { return Asset.IsValid() && Step->ContainsObject(Asset.Get()); });
+		if (!Step) return Result;
+		TArray<UObject*> Objects;
+		Step->GetTransactionObjects(Objects);
+		TSet<FSoftObjectPath> Routes;
+		for (UObject* Object : Objects)
+			if (auto* Asset = Cast<FAsset>(Object); IsValid(Asset))
+			{
+				Result.AddUnique(Asset);
+				Routes.Add(Asset->Route.ToSoftObjectPath());
+			}
+		if (Result.IsEmpty()) return Result;
+		const auto& Open = Owner.Assets();
+		if (Open.ContainsByPredicate([&Result](const auto& A) { return Result.Contains(A.Get()); }))
+			for (const auto& Asset : Open)
+				if (Asset.IsValid()) Result.AddUnique(Asset.Get());
+		Routes.Remove(FSoftObjectPath());
+		for (TObjectIterator<FAsset> It(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage); It; ++It)
+			if (!It->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor) && Routes.Contains(It->Route.ToSoftObjectPath())) Result.AddUnique(*It);
+		return Result;
+	}
+	bool IsOpen(const FAsset* Asset) const { return Owner.Assets().ContainsByPredicate([Asset](const auto& A) { return A.Get() == Asset; }); }
+	/** An end as it is saved, also of a route that is not open and has no views. */
+	static TOptional<FRailwayEndView> LookIn(TConstArrayView<const FAsset*> Assets, const FRailwayJointEnd& End)
+	{
+		FRailwayEndView View;
+		View.End = End;
+		for (const auto* Asset : Assets)
+			if (const auto* Track = End.IsPort() ? nullptr : Asset->FindTrack(End.Track))
+			{
+				FString Error;
+				const auto Built = FAsset::BuildTrack(Track->Data, Error);
+				if (!Built) return {};
+				const auto Here = Railway::Track::EndOf(*Built, End.End == ERailwayTrackEnd::Start);
+				View.Name = Track->DisplayName;
+				View.States.Add({Track->Data.SegmentId, End.End == ERailwayTrackEnd::Start ? Railway::Track::Reverse(Here) : Here, Track->Data.GaugeMeters, Track->Data.CantReferenceWidthMeters, Track->Data.CantPivot, Track->Data.GaugeMeasurementDepthMeters});
+				return View;
+			}
+			else if (const auto* Turnout = End.IsPort() ? Asset->FindTurnout(End.Port.Turnout) : nullptr)
+			{
+				View.Name = Turnout->DisplayName;
+				View.States = Railway::Track::Unreal::PortStates(*Turnout, End.Port.Port);
+				if (View.States.IsEmpty()) return {};
+				return View;
+			}
+		return {};
+	}
+	/** Joints of the assets in Saved. */
+	FJointCheck CheckJoints() const
+	{
+		TArray<const FAsset*> Assets;
+		bool bOpen = true;
+		for (const auto& [Asset, Copy] : Saved)
+			if (Asset.IsValid())
+			{
+				Assets.Add(Asset.Get());
+				bOpen &= IsOpen(Asset.Get());
+			}
+		return bOpen ? FJointCheck(Owner) : FJointCheck(Assets, [&Assets](const FRailwayJointEnd& End) { return LookIn(Assets, End); });
 	}
 
 	void OnState(const FTransactionContext& Context, ETransactionStateEventType Type)
 	{
-		if (Type != ETransactionStateEventType::TransactionFinalized || !IsOurs(Context)) return;
-		Steps.Add(Context.TransactionId).After = Now();
+		if (Type != ETransactionStateEventType::TransactionFinalized) return;
+		bCut |= !Pending.IsEmpty();
+		const auto Assets = AssetsOf(Context);
+		if (Assets.IsEmpty()) return;
+		Steps.Add(Context.TransactionId).After = HashesOf(Assets);
 		// The history forgets old steps, and all undone ones with a new step.
 		if (Steps.Num() > 2 * Buffer->GetQueueLength() + 16)
 			for (auto It = Steps.CreateIterator(); It; ++It)
@@ -99,11 +165,10 @@ struct URailwayTrackEditing::FHistory
 	}
 	void OnBefore(const FTransactionContext& Context)
 	{
+		if (bSettling || IsWaiting()) return; // what counts is the state before the refused step
 		Saved.Reset();
-		if (!IsOurs(Context)) return;
-		for (const auto& Asset : Owner.Assets())
-			if (Asset.IsValid()) Saved.Add(Asset, {Asset->Tracks, Asset->Connections, Asset->Turnouts, Asset->TurnoutConnections, Asset->SchemaVersion, HashOf(*Asset)});
-		if (!bSettling) Owner.CheckJoints(Broken, Doubled);
+		for (auto* Asset : AssetsOf(Context)) Saved.Add(Asset, {Asset->Tracks, Asset->Connections, Asset->Turnouts, Asset->TurnoutConnections, Asset->SchemaVersion, HashOf(*Asset)});
+		if (!Saved.IsEmpty()) Before = CheckJoints();
 	}
 	void OnUndo(const FTransactionContext& Context, bool bDone) { OnAfter(Context, bDone, true); }
 	void OnRedo(const FTransactionContext& Context, bool bDone) { OnAfter(Context, bDone, false); }
@@ -122,7 +187,14 @@ struct URailwayTrackEditing::FHistory
 	}
 	void OnAfter(const FTransactionContext& Context, bool bDone, bool bUndo)
 	{
-		if (!bDone || Saved.IsEmpty()) return;
+		// Going back after a refusal proves nothing: the other side of the step still lacks the turnouts.
+		if (!bDone || bSettling) return;
+		if (IsWaiting())
+		{
+			Pending.Add({Context.TransactionId, bUndo});
+			return;
+		}
+		if (Saved.IsEmpty()) return;
 		auto& Step = Steps.FindOrAdd(Context.TransactionId);
 		const FState& Expected = bUndo ? Step.After : Step.Before;
 		bool bKnown = Expected.Num() == Saved.Num();
@@ -131,15 +203,17 @@ struct URailwayTrackEditing::FHistory
 			const auto* Hash = Expected.Find(Asset);
 			bKnown &= Hash && *Hash == Copy.Hash;
 		}
-		if (!bSettling && !bKnown)
+		if (!bKnown)
 			if (Why = WhyNot(); !Why.IsEmpty())
 			{
-				Refused = Context.TransactionId;
-				bRefusedUndo = bUndo;
+				Pending = {{Context.TransactionId, bUndo}};
+				bCut = false;
 				return; // Saved stays until Settle
 			}
-		// Going back after a refusal proves nothing: the other side of the step still lacks the turnouts.
-		if (!bSettling) (bUndo ? Step.Before : Step.After) = Now();
+		TArray<FAsset*> Assets;
+		for (const auto& [Asset, Copy] : Saved)
+			if (Asset.IsValid()) Assets.Add(Asset.Get());
+		(bUndo ? Step.Before : Step.After) = HashesOf(Assets);
 		Saved.Reset();
 	}
 	/** What a step has damaged that did not fit to the present data. */
@@ -153,27 +227,33 @@ struct URailwayTrackEditing::FHistory
 			if (!SameTurnouts(Copy, *Asset)) return NSLOCTEXT("RailwayEditor", "HistoryTurnouts", "turnouts were changed after it without a step of their own, and it would discard them");
 			bTurnouts |= !Asset->Turnouts.IsEmpty() || !Asset->TurnoutConnections.IsEmpty();
 		}
-		if (!bTurnouts) return {};
-		TMap<FGuid, FText> NowBroken;
-		int32 NowDoubled = 0;
-		Owner.CheckJoints(NowBroken, NowDoubled);
-		for (const auto& [Id, Text] : NowBroken)
-			if (!Broken.Contains(Id)) return Text;
-		return NowDoubled > Doubled ? NSLOCTEXT("RailwayEditor", "HistoryDoubled", "an end would be connected twice") : FText();
+		return bTurnouts ? CheckJoints().WhyWorse(Before) : FText();
 	}
 
-	/** Takes a refused step back: the other direction of the same step brings back every object exactly as it was. */
+	bool IsWaiting() const { return !Pending.IsEmpty(); }
+	/** The step that undo or redo would carry out now. Expired ones are passed over by the engine. */
+	FGuid Next(bool bRedo) const
+	{
+		const int32 Count = Buffer->UndoBuffer.Num(), Done = Count - Buffer->UndoCount;
+		for (int32 I = bRedo ? Done : Done - 1; I >= 0 && I < Count; I += bRedo ? 1 : -1)
+			if (!Buffer->UndoBuffer[I]->HasExpired()) return Buffer->UndoBuffer[I]->GetId();
+		return {};
+	}
+	/** Takes a refused step and everything after it back: the other direction of the same steps brings back every object exactly as it was. */
 	void Settle()
 	{
-		if (!Refused.IsValid() || bSettling || GIsTransacting || !Buffer.IsValid() || Buffer->IsActive()) return;
+		if (!IsWaiting() || bSettling || GIsTransacting || !Buffer.IsValid() || Buffer->IsActive()) return;
 		TGuardValue Guard(bSettling, true);
 		const auto Data = MoveTemp(Saved);
-		const FGuid Id = Refused;
-		Refused.Invalidate();
-		const bool bPossible = (bRefusedUndo ? Buffer->GetRedoContext() : Buffer->GetUndoContext()).TransactionId == Id;
-		if (bPossible) bRefusedUndo ? Buffer->Redo() : Buffer->Undo();
-		// An undo without redo leaves nothing to go back to.
-		bool bCopied = false;
+		const auto Back = MoveTemp(Pending);
+		Saved.Reset();
+		Pending.Reset();
+		// All or nothing: an undo without redo, or a new step, leaves nothing to go back to.
+		bool bBack = !bCut;
+		for (const auto& Step : Back) bBack &= Buffer->FindTransactionIndex(Step.Id) != INDEX_NONE;
+		for (int32 I = Back.Num() - 1; bBack && I >= 0; --I) bBack = Next(Back[I].bUndo) == Back[I].Id && (Back[I].bUndo ? Buffer->Redo() : Buffer->Undo());
+		bCut = false;
+		bool bShow = false;
 		for (const auto& [Asset, Copy] : Data)
 		{
 			if (!Asset.IsValid() || HashOf(*Asset) == Copy.Hash) continue;
@@ -183,11 +263,14 @@ struct URailwayTrackEditing::FHistory
 			Asset->TurnoutConnections = Copy.TurnoutConnections;
 			Asset->SchemaVersion = Copy.Schema;
 			Asset->MarkChanged();
-			bCopied = true;
+			bBack = false;
+			bShow |= IsOpen(Asset.Get());
 		}
-		if (bCopied)
-			if (FText Error; !Owner.PlaceActors(Error)) UE_LOG(LogTemp, Warning, TEXT("Railway: %s"), *Error.ToString());
-		RailwayTrackSelection::Tell(FText::Format(bRefusedUndo ? NSLOCTEXT("RailwayEditor", "UndoRefused", "This step cannot be undone: {0}. Nothing was changed.") : NSLOCTEXT("RailwayEditor", "RedoRefused", "This step cannot be done again: {0}. Nothing was changed."), Why));
+		const FText Result = bBack ? NSLOCTEXT("RailwayEditor", "SettledAll", "Nothing was changed.")
+			: NSLOCTEXT("RailwayEditor", "SettledTracks", "All tracks and turnouts are as before, but the step could not be taken back as a whole: other objects that belong to it may have changed, and the undo history may be shorter.");
+		RailwayTrackSelection::Tell(FText::Format(Back[0].bUndo ? NSLOCTEXT("RailwayEditor", "UndoRefused2", "This step cannot be undone: {0}. {1}") : NSLOCTEXT("RailwayEditor", "RedoRefused2", "This step cannot be done again: {0}. {1}"), Why, Result));
+		if (FText Error; bShow && !Owner.PlaceActors(Error))
+			RailwayTrackSelection::Tell(FText::Format(NSLOCTEXT("RailwayEditor", "SettledLevel", "The level does not show all tracks: {0} Choose Show Missing Tracks in the menu Route."), Error));
 		URailwayEditorSubsystem::Get()->RefreshSoon();
 	}
 };

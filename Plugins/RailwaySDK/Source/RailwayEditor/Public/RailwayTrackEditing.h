@@ -91,7 +91,7 @@ struct FRailwayTrackCommit
 		Railway::Edit::FPart Part;
 		double Offset = 0; // from the track laid by hand
 		FName Id; // out: the track that contains the part
-		/** Only for a new track: the port where it begins. It goes into the asset of the turnout, and is connected there first if bConnect and it fits. */
+		/** Only for a new track: the port where it begins. It goes into the asset of the turnout. With bConnect it is connected exactly there, or the whole commit is refused. */
 		TOptional<FRailwayJointEnd> From;
 	};
 	TArray<FLine> Lines;
@@ -162,10 +162,11 @@ public:
 	const FRailwayTrackView* FindOwner(const FRailwaySelectionItem& Item, int32& First, int32& Last);
 	/** Takes back an undo or redo that would have damaged turnouts. Runs by itself with the next frame and before every change. */
 	void SettleHistory();
-	/** Assets may have changed on disk or in memory. */
-	void Reread()
+	/** Assets may have changed on disk or in memory. bFiles: also search all content folders for files that cannot be read, even if that was done a moment ago. */
+	void Reread(bool bFiles = true)
 	{
 		bAssetsKnown = false;
+		bSearchFiles |= bFiles;
 		CheckedVisuals.RemoveAll([](const auto& C) { return C.bMissing; });
 	}
 
@@ -276,10 +277,12 @@ public:
 private:
 	struct FEdit;
 	struct FHistory; // what undo and redo may do
+	struct FJointCheck;
 	TSharedPtr<FHistory> History;
 	int32 Changing = 0;
 	TArray<FText> Notes;
 	bool CanChange(FText& WhyNot);
+	FRailwayTurnoutInsertPlan CalculateTurnout(const FRailwayTurnoutRequest& Request);
 	void CheckNewTurnout(FRailwayTurnoutInsertPlan& Plan, const URailwayTurnoutDefinition& Definition);
 	void ValidateWholeRoute(TArray<FRailwayEditorIssue>& Issues);
 	void ValidateTurnouts(TArray<FRailwayEditorIssue>& Issues);
@@ -287,12 +290,15 @@ private:
 	bool ShowTracks(float);
 	void Update();
 	void Evaluate(FRailwayTrackView& View, const FRailwayStoredTrack& Stored);
-	URailwayTrackGeometryDefinition* TargetAsset(FText& Error);
+	/** bNew: it was only made in memory, and FEdit has to keep or discard it. */
+	URailwayTrackGeometryDefinition* TargetAsset(FText& Error, bool& bNew);
 	/** OutStarted: the level may have been changed, also if it fails. */
 	bool PlaceActors(FText& Error, bool* OutStarted = nullptr);
 	bool RemoveJoints(TFunctionRef<bool(const FRailwayJointEnd&)> IsAffected, const FText& Nothing, FText& Error);
-	/** Joints that do not fit or have a missing side, by their ID, and the number of ends that are used more than once. */
-	void CheckJoints(TMap<FGuid, FText>& Broken, int32& Doubled);
+	/** Damaged connections at this end: several ones, or one without exactly one partner. Whoever wants to change the end must not choose one of them. */
+	FText WhyNotClear(const FRailwayJointEnd& End);
+	/** Several segments or sections with this ID. */
+	FText WhyAmbiguous(const TArray<FRailwaySelectionItem>& Items);
 	TArray<const URailwayTrackGeometryDefinition*> Loaded();
 	FText NewName() const;
 	const URailwayRouteDefinition* Route() const;
@@ -304,11 +310,14 @@ private:
 	TArray<FRailwayTurnoutView> TurnoutViews;
 	TMap<FName, int32> TurnoutById;
 	Railway::Track::Unreal::FRailwayJointIndex Joints;
+	TMap<FRailwayJointEnd, FText> Unclear; // ends with damaged connections
+	TMap<FGuid, int32> DoubleIds; // segments, sections and connections that exist more than once in the route, with the number of the further ones
 	struct FSpot { FRailwayJointEnd End; Railway::Track::FTrackVec2 Position; };
 	TMultiMap<FIntPoint, FSpot> EndGrid;
 	FSoftObjectPath KnownRoute;
 	FString Protected; // package with a write-protected file
 	FText Blocked, Twice; // why nothing can be changed: newer or unreadable file; the same track, turnout or path in two assets
+	TSharedPtr<class FRailwayContentFiles> Files;
 	TArray<TPair<FString, FText>> Unreadable; // files that may contain tracks of the route but cannot be read, with the reason
 	TMap<FGuid, FIntPoint> Elements; // view and place in it
 	struct FChecked { FSoftObjectPath Visual; double Gauge, Depth, Width, OutWidth; FText Why, Warning; bool bMissing; };
@@ -316,5 +325,5 @@ private:
 	FDelegateHandle PropertyHandle, TransactionHandle, FilesHandle;
 	uint32 Version = 0;
 	FTSTicker::FDelegateHandle Ticker;
-	bool bAssetsKnown = false, bUpdating = false;
+	bool bAssetsKnown = false, bSearchFiles = true, bUpdating = false;
 };

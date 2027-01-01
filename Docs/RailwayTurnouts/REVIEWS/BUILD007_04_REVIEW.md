@@ -1,6 +1,6 @@
 # Review of Build 007.4 (connection of turnouts with track)
 
-2026-12-31. **This is the review of the author (Claude Code), not an independent one.** Codex has not examined this build yet. Method: reading the whole difference of the product code to `5db39e0`, a search for all places that write tracks, joints and turnouts, and tests.
+2026-12-31. **This is the review of the author (Claude Code), not an independent one.** Codex examined `e2c3bcf` after it and found nine faults that this review had missed: [review](BUILD007_04_CODEX_REVIEW.md), [answer](BUILD007_04_CORRECTIONS.md). Where this text differs from them, they are right. Method: reading the whole difference of the product code to `5db39e0`, a search for all places that write tracks, joints and turnouts, and tests.
 
 ## Findings
 

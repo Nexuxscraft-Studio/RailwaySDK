@@ -290,7 +290,7 @@ void URailwayEditorSubsystem::Refresh()
 	}
 	else Current.Reset();
 
-	if (auto* Tracks = URailwayTrackEditing::Get()) Tracks->Reread(); // before the outline and the checks read them
+	if (auto* Tracks = URailwayTrackEditing::Get()) Tracks->Reread(false); // before the outline and the checks read them
 	Parts = Current ? RailwayRouteOutline::Build(*Current) : nullptr;
 	Found.Reset();
 	if (Current)

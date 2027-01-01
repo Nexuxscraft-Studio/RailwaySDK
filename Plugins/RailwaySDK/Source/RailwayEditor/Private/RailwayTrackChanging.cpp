@@ -51,13 +51,14 @@ TArray<FText> URailwayTrackEditing::BrokenBy(const TMap<FName, const FTrackAlign
 		const auto A = LookAt(EndA), B = LookAt(EndB);
 		if (A.IsSet() != B.IsSet())
 		{
-			// A turnout with damaged paths keeps its place. If it is repaired later, its neighbour must still be there.
+			// What cannot be read keeps its place. If it is repaired later, its neighbour must still be there.
 			const auto& Lost = A ? EndB : EndA;
 			const auto* Turnout = Lost.IsPort() ? FindTurnout(Lost.Port.Turnout) : nullptr;
 			auto New = A ? *A : *B;
 			const auto Old = New;
-			if (Turnout && Renew(New) && !Compare(New.Leaving(), Railway::Edit::Reverse(Old.Leaving())).IsContinuous())
-				Broken.Add(FText::Format(LOCTEXT("WouldLeave", "'{0}' is connected with '{1}', whose saved paths are damaged. Its end cannot be moved. Repair the turnout, or disconnect it first."), Old.Name, Turnout->Name()));
+			if (Renew(New) && !FJointCheck::IsSamePlace(Old, New))
+				Broken.Add(Turnout ? FText::Format(LOCTEXT("WouldLeave", "'{0}' is connected with '{1}', whose saved paths are damaged. Its end cannot be moved. Repair the turnout, or disconnect it first."), Old.Name, Turnout->Name())
+					: FText::Format(LOCTEXT("WouldLeaveLost", "'{0}' is connected with something that does not exist or is not valid ({1}). Its end cannot be moved. Repair it, or disconnect it first."), Old.Name, FText::FromString(Lost.ToString())));
 		}
 		if (!A || !B) return; // broken before, reported by the validation
 		auto NewA = *A, NewB = *B;
@@ -67,7 +68,13 @@ TArray<FText> URailwayTrackEditing::BrokenBy(const TMap<FName, const FTrackAlign
 		const FText Why = WhyNotMeeting(NewA, NewB, &bStep), Before = WhyNotMeeting(*A, *B, &bStepBefore);
 		if (Warnings && Why.IsEmpty() && bStep && !bStepBefore)
 			Warnings->Add(FText::Format(LOCTEXT("WouldStep", "The curvature would change suddenly at the connection between '{0}' and '{1}'."), A->Name, B->Name));
-		if (Why.IsEmpty() || !Before.IsEmpty()) return;
+		if (Why.IsEmpty()) return;
+		if (!Before.IsEmpty())
+		{
+			if (FJointCheck::FMisfit(NewA, NewB).IsWorseThan(FJointCheck::FMisfit(*A, *B)))
+				Broken.Add(FText::Format(LOCTEXT("WouldWorsen", "The connection between '{0}' and '{1}' is damaged already and would get worse. {2} Repair it, or disconnect the tracks first."), A->Name, B->Name, Why));
+			return;
+		}
 		Broken.Add(FText::Format(LOCTEXT("WouldBreak", "The connection between '{0}' and '{1}' would be torn apart. {2} Keep the connected end in its place, or disconnect the tracks first."), A->Name, B->Name, Why));
 	});
 	return Broken;
@@ -199,6 +206,8 @@ FRailwayJoinPlan URailwayTrackEditing::PlanJoin(FName Kept, FName Added)
 			EndA = X;
 			EndB = Y;
 		}
+	for (const auto& [Track, End] : {MakeTuple(Kept, EndA), MakeTuple(Added, EndB)})
+		if (const FText Why = WhyNotClear({Track, End}); !Why.IsEmpty()) Plan.Problems.Add(Why);
 	Plan.bReverse = EndA == EndB;
 	Plan.bAddedFirst = EndA == ERailwayTrackEnd::Start;
 	for (const auto& [Track, End, Other, OtherSide] : {MakeTuple(Kept, EndA, Added, EndB), MakeTuple(Added, EndB, Kept, EndA)})

@@ -329,7 +329,7 @@ bool FRailwayTracksConnectTest::RunTest(const FString&)
 	// Used ends are refused with the reason.
 	S.Geometry = ERailwayLayGeometry::Straight;
 	Hand.Click(400, 100, false);
-	TestTrue(TEXT("Branch needs a turnout"), Hand.Says(Bad, TEXT("turnout")));
+	TestTrue(TEXT("It is used, and the message says what to do"), Hand.Says(Bad, TEXT("already connected with")) && Hand.Says(Bad, TEXT("Disconnect it first")));
 
 	// A track that starts at a start runs the other way and is a new one.
 	Hand.Click(0, 0);

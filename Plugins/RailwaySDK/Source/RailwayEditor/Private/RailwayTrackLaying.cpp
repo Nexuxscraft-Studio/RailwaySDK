@@ -205,6 +205,13 @@ bool FRailwayTrackLaying::GaugeOf(FTrackGaugeDesc& Out, FRailwayLayPreview& Say)
 	return Why.IsEmpty();
 }
 
+FText FRailwayTrackLaying::PartnerOf(const FRailwayJointEnd& End) const
+{
+	const auto* Joint = Editing.JointAt(End);
+	const auto Partner = Joint ? Editing.LookAt(Joint->Partner) : TOptional<FRailwayEndView>();
+	return Partner ? Partner->Name : Joint ? FText::FromString(Joint->Partner.ToString()) : FText();
+}
+
 /** Lines that would begin at the mouse, or at Fixed. bAdopt: a click; the settings take over the values of the track that continues. */
 bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLines, bool& bDirection, bool& bGrade, bool bAdopt, const FEnd* Fixed)
 {
@@ -219,7 +226,7 @@ bool FRailwayTrackLaying::StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLin
 		const auto From = *Editing.LookAt(*Held);
 		if (Editing.JointAt(*Held) && Set().Connect != ERailwayConnectMode::None)
 		{
-			Out.Say(Error, FText::Format(LOCTEXT("StartUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 007."), From.Name));
+			Out.Say(Error, FText::Format(LOCTEXT("StartUsed2", "'{0}' is already connected with '{1}' at this end. Disconnect it first, or choose an open end."), From.Name, PartnerOf(*Held)));
 			End = From.Leaving();
 			return false;
 		}
@@ -329,7 +336,7 @@ void FRailwayTrackLaying::PreviewSegment()
 		Now.Snap = Held;
 		Now.Snaps.Add(FText::Format(LOCTEXT("SnapEnd", "Endpoint of '{0}'"), Name));
 		if (Editing.JointAt(*Held) && S.Connect != ERailwayConnectMode::None)
-			Now.Say(Error, FText::Format(LOCTEXT("JoinUsed", "This end of '{0}' is already connected. Branches need a turnout, which is planned for Build 007."), Name));
+			Now.Say(Error, FText::Format(LOCTEXT("JoinUsed2", "'{0}' is already connected with '{1}' at this end. Disconnect it first, or choose an open end."), Name, PartnerOf(*Held)));
 		if (FMath::Abs(GoalGauge - Gauge.Gauge) > 1e-6)
 			Now.Say(S.Connect == ERailwayConnectMode::None ? Warning : Error, FText::Format(LOCTEXT("JoinGauge", "'{0}' has a gauge of {1} mm, the new track has {2} mm. Choose the same gauge in Track Placement."), Name, Number(GoalGauge * 1000, 0), Number(Gauge.Gauge * 1000, 0)));
 		if (S.bSnapDirection)
