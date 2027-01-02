@@ -18,6 +18,7 @@
  *
  * A step cannot be taken back while the engine is still inside of it, and it may carry out more steps before the next frame. The state
  * before the first refused step is kept, every later step is only noted, and all of them are taken back in the opposite order.
+ * Later steps may belong to other routes: their assets are kept from before the first step that changes them.
  * The steps of a route stay in the history when another one is opened, so its assets are protected too.
  */
 struct URailwayTrackEditing::FHistory
@@ -165,10 +166,12 @@ struct URailwayTrackEditing::FHistory
 	}
 	void OnBefore(const FTransactionContext& Context)
 	{
-		if (bSettling || IsWaiting()) return; // what counts is the state before the refused step
-		Saved.Reset();
-		for (auto* Asset : AssetsOf(Context)) Saved.Add(Asset, {Asset->Tracks, Asset->Connections, Asset->Turnouts, Asset->TurnoutConnections, Asset->SchemaVersion, HashOf(*Asset)});
-		if (!Saved.IsEmpty()) Before = CheckJoints();
+		if (bSettling) return;
+		if (!IsWaiting()) Saved.Reset();
+		// After a refusal the state before the refused step counts. A later step may change assets of other routes, and this is their last healthy state.
+		for (auto* Asset : AssetsOf(Context))
+			if (!Saved.Contains(Asset)) Saved.Add(Asset, {Asset->Tracks, Asset->Connections, Asset->Turnouts, Asset->TurnoutConnections, Asset->SchemaVersion, HashOf(*Asset)});
+		if (!Saved.IsEmpty() && !IsWaiting()) Before = CheckJoints();
 	}
 	void OnUndo(const FTransactionContext& Context, bool bDone) { OnAfter(Context, bDone, true); }
 	void OnRedo(const FTransactionContext& Context, bool bDone) { OnAfter(Context, bDone, false); }
@@ -227,7 +230,9 @@ struct URailwayTrackEditing::FHistory
 			if (!SameTurnouts(Copy, *Asset)) return NSLOCTEXT("RailwayEditor", "HistoryTurnouts", "turnouts were changed after it without a step of their own, and it would discard them");
 			bTurnouts |= !Asset->Turnouts.IsEmpty() || !Asset->TurnoutConnections.IsEmpty();
 		}
-		return bTurnouts ? CheckJoints().WhyWorse(Before) : FText();
+		const auto Now = CheckJoints();
+		if (Now.HasNewDoubles(Before)) return NSLOCTEXT("RailwayEditor", "HistoryTwice", "it would bring back an ID that something else in the route uses now");
+		return bTurnouts ? Now.WhyWorse(Before) : FText();
 	}
 
 	bool IsWaiting() const { return !Pending.IsEmpty(); }

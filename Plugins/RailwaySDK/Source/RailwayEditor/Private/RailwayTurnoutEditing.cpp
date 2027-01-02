@@ -446,6 +446,12 @@ bool URailwayTrackEditing::InsertTurnout(const FRailwayTurnoutInsertPlan& Plan, 
 		Error = LOCTEXT("InsertOutdated", "The track, its connections or the turnout definition were changed in the meantime, so the preview does not fit any more. Nothing was changed.");
 		return false;
 	}
+	// The comparison only sees what the plan knows. What else would forbid a new plan now forbids this one too, for example a second connection.
+	if (const auto Now = CalculateTurnout(Plan.Request); !Now.IsValid())
+	{
+		Error = FText::Format(LOCTEXT("InsertRefused", "The turnout cannot be inserted. {0}"), FText::Join(INVTEXT(" "), Now.Problems));
+		return false;
+	}
 	bool bNew = false;
 	auto* Asset = Track.IsNone() ? TargetAsset(Error, bNew) : Find(Track)->Asset.Get();
 	if (!Asset) return false;

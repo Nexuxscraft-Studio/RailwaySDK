@@ -3,7 +3,7 @@
 #include "RailwayTrackEditing.h"
 
 /**
- * How well every joint holds at one moment. Made before and after a step and compared, so that damage from before neither blocks work
+ * How well every joint holds at one moment, and which IDs are in use. Made before and after a step and compared, so that damage from before neither blocks work
  * elsewhere nor excuses new damage: a joint may stay as it is or get better, but never worse.
  */
 struct URailwayTrackEditing::FJointCheck
@@ -61,15 +61,58 @@ struct URailwayTrackEditing::FJointCheck
 	};
 	TMap<FGuid, TArray<FState>> Joints; // one for each ID, unless the data are damaged
 	TMap<FRailwayJointEnd, TArray<FGuid>> Uses; // also by records without a partner
+	TMap<FGuid, int32> IdCount; // how often each ID of a segment, section or connection is used
+	TMap<FName, int32> NameCount; // the same for tracks, turnouts and paths
 
 	FJointCheck() = default;
 	FJointCheck(TConstArrayView<const FAsset*> Assets, TFunctionRef<TOptional<FRailwayEndView>(const FRailwayJointEnd&)> Look)
 	{
 		Railway::Track::Unreal::ForEachJoint(Assets, [&](const auto&, const FGuid& Id, const FRailwayJointEnd& A, const FRailwayJointEnd& B) { Joints.FindOrAdd(Id).Add({A, B, Look(A), Look(B)}); });
 		ForEachUse(Assets, [&](const FGuid& Id, const FRailwayJointEnd& End, bool) { Uses.FindOrAdd(End).Add(Id); });
+		ForEachId(Assets, [this](const FGuid& Id) { ++IdCount.FindOrAdd(Id); });
+		for (const auto* Asset : Assets)
+		{
+			if (!Asset) continue;
+			for (const auto& Track : Asset->Tracks) ++NameCount.FindOrAdd(Track.Data.SegmentId);
+			for (const auto& Turnout : Asset->Turnouts)
+			{
+				++NameCount.FindOrAdd(Turnout.TurnoutId);
+				for (const auto& Path : Turnout.Paths) ++NameCount.FindOrAdd(Path.Data.SegmentId);
+			}
+		}
 	}
 	/** The open route. */
 	explicit FJointCheck(URailwayTrackEditing& Owner) : FJointCheck(Owner.Loaded(), [&Owner](const FRailwayJointEnd& End) { return Owner.LookAt(End); }) {}
+
+	/** Every ID that has to be unique in the route. */
+	static void ForEachId(TConstArrayView<const FAsset*> Assets, TFunctionRef<void(const FGuid&)> Visit)
+	{
+		for (const auto* Asset : Assets)
+		{
+			if (!Asset) continue;
+			for (const auto& Track : Asset->Tracks)
+			{
+				for (const auto& Element : Track.Data.HorizontalElements) Visit(Element.ElementId);
+				for (const auto& Section : Track.Sections) Visit(Section.SectionId);
+			}
+			for (const auto& Turnout : Asset->Turnouts)
+				for (const auto& Path : Turnout.Paths)
+					for (const auto& Element : Path.Data.HorizontalElements) Visit(Element.ElementId);
+			for (const auto& C : Asset->Connections) Visit(C.ConnectionId);
+			for (const auto& C : Asset->TurnoutConnections) Visit(C.ConnectionId);
+		}
+	}
+	/** Whether an ID is used more than once now, and more often than Before. */
+	bool HasNewDoubles(const FJointCheck& Before) const
+	{
+		const auto More = [](const auto& Now, const auto& Old)
+		{
+			for (const auto& [Id, Count] : Now)
+				if (Count > 1 && Count > Old.FindRef(Id)) return true;
+			return false;
+		};
+		return More(IdCount, Before.IdCount) || More(NameCount, Before.NameCount);
+	}
 
 	/** Every end that a record names, also in damaged records. bClear: the record has exactly one partner. */
 	static void ForEachUse(TConstArrayView<const FAsset*> Assets, TFunctionRef<void(const FGuid&, const FRailwayJointEnd&, bool bClear)> Visit)

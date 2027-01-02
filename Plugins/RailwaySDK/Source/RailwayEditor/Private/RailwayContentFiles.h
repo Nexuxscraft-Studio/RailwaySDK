@@ -11,13 +11,15 @@ class FRailwayContentFiles
 public:
 	/**
 	 * Names of the packages. The search takes longer in a large project, so without bNow an answer is used again for
-	 * twenty times as long as the search took. Not for use while the registry is still searching itself.
+	 * twenty times as long as the search took. That is only for display: whoever wants to write needs bNow. Not for use while the registry is still searching itself.
 	 */
 	const TArray<FString>& Unreadable(bool bNow);
+	/** Content folders that the last search could not finish, so there may be more files. */
+	const TArray<FString>& Unsearched() const { return Partly; }
 
 private:
 	struct FFile { FDateTime Time; int64 Size = 0; };
 	TMap<FString, FFile> Tried; // given to the registry once, without success
-	TArray<FString> Found;
+	TArray<FString> Found, Partly;
 	double Until = 0;
 };

@@ -282,6 +282,7 @@ private:
 	int32 Changing = 0;
 	TArray<FText> Notes;
 	bool CanChange(FText& WhyNot);
+	bool CanBegin(FText& WhyNot) const;
 	FRailwayTurnoutInsertPlan CalculateTurnout(const FRailwayTurnoutRequest& Request);
 	void CheckNewTurnout(FRailwayTurnoutInsertPlan& Plan, const URailwayTurnoutDefinition& Definition);
 	void ValidateWholeRoute(TArray<FRailwayEditorIssue>& Issues);

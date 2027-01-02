@@ -17,6 +17,7 @@ const TArray<FString>& FRailwayContentFiles::Unreadable(bool bNow)
 	const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
 	const FString Extension = FPackageName::GetAssetPackageExtension();
 	TArray<FString> Roots;
+	Partly.Reset();
 	FPackageName::QueryRootContentPaths(Roots);
 	for (const FString& Root : Roots)
 	{
@@ -24,8 +25,8 @@ const TArray<FString>& FRailwayContentFiles::Unreadable(bool bNow)
 		if (Root.StartsWith(TEXT("/Temp/")) || Root.StartsWith(TEXT("/Engine/")) || !FPackageName::TryConvertLongPackageNameToFilename(Root, Folder)) continue;
 		Folder = FPaths::ConvertRelativePathToFull(Folder);
 		FPaths::NormalizeDirectoryName(Folder);
-		if (FPaths::IsUnderDirectory(Folder, Engine)) continue;
-		IFileManager::Get().IterateDirectoryStatRecursively(*Folder, [&](const TCHAR* Path, const FFileStatData& Data)
+		if (FPaths::IsUnderDirectory(Folder, Engine) || !IFileManager::Get().DirectoryExists(*Folder)) continue;
+		const bool bAll = IFileManager::Get().IterateDirectoryStatRecursively(*Folder, [&](const TCHAR* Path, const FFileStatData& Data)
 		{
 			const FStringView Name(Path);
 			if (Data.bIsDirectory || !Name.EndsWith(Extension)) return true;
@@ -37,6 +38,7 @@ const TArray<FString>& FRailwayContentFiles::Unreadable(bool bNow)
 			if (!IsKnown(Package)) Unknown.Add({Package, Path, {Data.ModificationTime, Data.FileSize}});
 			return true;
 		});
+		if (!bAll) Partly.Add(Root);
 	}
 	// A new file may only be unknown because nobody has told the registry yet.
 	TArray<FString> New;

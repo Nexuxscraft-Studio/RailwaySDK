@@ -162,6 +162,7 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 		{
 			if (!Files) Files = MakeShared<FRailwayContentFiles>();
 			for (const FString& Package : Files->Unreadable(bSearchFiles)) Unreadable.Emplace(Package, Header);
+			for (const FString& Folder : Files->Unsearched()) Unreadable.Emplace(Folder, LOCTEXT("UnsearchedFolder", "The folder could not be searched completely. It may contain tracks of this route."));
 			bSearchFiles = false;
 		}
 		Registry.GetAssetsByClass(URailwayTrackGeometryDefinition::StaticClass()->GetClassPathName(), Saved);
@@ -261,14 +262,6 @@ void URailwayTrackEditing::Update()
 	DoubleIds.Reset();
 	Unclear.Reset();
 	Twice = {};
-	TSet<FGuid> Ids;
-	const auto ClaimId = [&](const FGuid& Id)
-	{
-		bool bUsed = false;
-		Ids.Add(Id, &bUsed);
-		if (bUsed) ++DoubleIds.FindOrAdd(Id);
-		return !bUsed;
-	};
 	++Version;
 	for (const auto& Asset : Now)
 	{
@@ -293,8 +286,7 @@ void URailwayTrackEditing::Update()
 			}
 			ById.Add(View.Id, Views.Num() - 1);
 			for (int32 I = 0; I < Stored.Data.HorizontalElements.Num(); ++I)
-				if (const FGuid& Id = Stored.Data.HorizontalElements[I].ElementId; ClaimId(Id)) Elements.Add(Id, {Views.Num() - 1, I});
-			for (const auto& Section : Stored.Sections) ClaimId(Section.SectionId);
+				if (const FGuid& Id = Stored.Data.HorizontalElements[I].ElementId; !Elements.Contains(Id)) Elements.Add(Id, {Views.Num() - 1, I});
 			if (!View.Track) continue;
 			for (const auto End : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End})
 			{
@@ -321,10 +313,7 @@ void URailwayTrackEditing::Update()
 			};
 			bool bFirst = Claim(Stored.TurnoutId);
 			for (const auto& Path : Stored.Paths)
-			{
 				bFirst &= Claim(Path.Data.SegmentId);
-				for (const auto& Element : Path.Data.HorizontalElements) ClaimId(Element.ElementId);
-			}
 			const int32* Before = OldTurnoutIds.Find(Stored.TurnoutId);
 			auto& View = TurnoutViews.AddDefaulted_GetRef();
 			if (Before && OldTurnouts[*Before].Id == Stored.TurnoutId && FRailwayStoredTurnout::StaticStruct()->CompareScriptStruct(&OldTurnouts[*Before].Data, &Stored, 0))
@@ -359,11 +348,13 @@ void URailwayTrackEditing::Update()
 		if (bUsed) Unclear.Add(End, LOCTEXT("EndTwice", "'{0}' has more than one connection, so its data are damaged. Disconnect it first."));
 		else if (!bClear) Unclear.Add(End, LOCTEXT("EndHalf", "'{0}' has a connection without exactly one partner, so its data are damaged. Disconnect it first."));
 	});
-	for (const auto* Asset : All)
+	TSet<FGuid> Ids;
+	FJointCheck::ForEachId(All, [&](const FGuid& Id)
 	{
-		for (const auto& C : Asset->Connections) ClaimId(C.ConnectionId);
-		for (const auto& C : Asset->TurnoutConnections) ClaimId(C.ConnectionId);
-	}
+		bool bUsed = false;
+		Ids.Add(Id, &bUsed);
+		if (bUsed) ++DoubleIds.FindOrAdd(Id);
+	});
 	OnTracksChanged.Broadcast();
 }
 
@@ -807,12 +798,21 @@ bool URailwayTrackEditing::CanEdit(FText& WhyNot)
 	return false;
 }
 
-/** CanEdit runs in every frame and uses what was known at the last refresh; a change looks at the files again. */
+/** The engine can only cancel a step as a whole. A change that fails inside of the step of somebody else would discard that step too. */
+bool URailwayTrackEditing::CanBegin(FText& WhyNot) const
+{
+	if (!GEditor->IsTransactionActive()) return true;
+	WhyNot = LOCTEXT("TracksNested", "Tracks and turnouts cannot be changed inside of another step of the undo history. Finish that step first.");
+	return false;
+}
+
+/** CanEdit runs in every frame and uses what was known at the last refresh; a change searches all files again. */
 bool URailwayTrackEditing::CanChange(FText& WhyNot)
 {
 	Notes.Reset();
+	if (!CanBegin(WhyNot)) return false;
 	SettleHistory();
-	Reread(false);
+	Reread();
 	return CanEdit(WhyNot);
 }
 
@@ -953,6 +953,7 @@ bool URailwayTrackEditing::PlaceActors(FText& Error, bool* OutStarted)
 
 bool URailwayTrackEditing::RestoreActors(FText& Error)
 {
+	if (!CanBegin(Error)) return false;
 	// Only the level changes, so the asset may be write-protected.
 	Reread();
 	if (!CanShow(Error)) return false;

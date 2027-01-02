@@ -1,10 +1,11 @@
-// Regression tests for the findings H1-H5, M1 and M2 of the Codex review of Build 007.4. All dimensions are synthetic.
+// Regression tests for the findings H1-H5, M1, M2 and N1-N5 of both Codex reviews of Build 007.4. All dimensions are synthetic.
 #include "RailwayTurnoutEditingTestTools.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/SceneComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "RailwayTurnoutPlanSeal.h"
 
 namespace RailwayTurnoutFindingTest
 {
@@ -454,6 +455,21 @@ bool FRailwayFindingUnreadableTest::RunTest(const FString&)
 		Editing().Reread();
 		Why = {};
 		Check(TEXT("A readable file does not block"), Editing().CanEdit(Why), Why);
+		// Every change searches all files, so the time for many of them matters.
+		const FString Late = Files.File(TEXT("Geometry/Late"));
+		TArray<FString> Many;
+		for (int32 I = 0; I < 3000; ++I) Many.Add(Files.File(*FString::Printf(TEXT("Many/%d/File%d"), I / 100, I)));
+		for (const FString& File : Many) IFileManager::Get().Copy(*File, *Late);
+		const double First = FPlatformTime::Seconds();
+		Editing().Reread();
+		Editing().CanEdit(Why);
+		const double From = FPlatformTime::Seconds();
+		for (int32 I = 0; I < 5; ++I)
+		{
+			Editing().Reread();
+			Editing().CanEdit(Why);
+		}
+		AddInfo(FString::Printf(TEXT("SCALE searching 3000 more files: first %.0f ms, then %.1f ms"), (From - First) * 1000, (FPlatformTime::Seconds() - From) * 1000 / 5));
 	}
 	return true;
 }
@@ -591,29 +607,328 @@ bool FRailwayFindingSavedRouteTest::RunTest(const FString&)
 	return true;
 }
 
-/** H5: inside of a step of somebody else the engine cannot take back a part. The data are restored, and the user is told about the level. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayFindingNestedTest, "Railway.Editor.TurnoutFindings.H5Nested", RailwayTrackTest::TestFlags)
-bool FRailwayFindingNestedTest::RunTest(const FString&)
+/** N1: the engine cannot cancel a part of a step. Inside of a step of somebody else every change is refused before it begins, and that step goes on. */
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRailwayFindingNestedTest, "Railway.Editor.TurnoutFindings.N1Nested", RailwayTrackTest::TestFlags)
+void FRailwayFindingNestedTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+	Names = {TEXT("EarlyFailure"), TEXT("SecondSpawn"), TEXT("ShowMissing"), TEXT("EveryCommand")};
+	for (int32 I = 0; I < Names.Num(); ++I) Commands.Add(FString::FromInt(I));
+}
+bool FRailwayFindingNestedTest::RunTest(const FString& Command)
 {
 	using namespace RailwayTurnoutFindingTest;
+	const int32 Case = FCString::Atoi(*Command);
 	FText Error;
 	FSetup S(*this);
-	const FName Main = S.Line(*S.A, {0, 0}, 0, 0, {100}), Missing = S.Line(*S.A, {0, 50}, 0, 0, {100});
+	UWorld* World = S.Bench.Test.World;
+	const FName Main = S.Line(*S.A, {0, 0}, 0, 0, {100}), Missing = S.Line(*S.A, {0, 50}, 0, 0, {100}), Next = S.Line(*S.A, {100, 0}, 0, 0, {100});
 	S.Changed();
 	Editing().RestoreActors(Error);
-	for (TActorIterator<ARailwayTrackActor> It(S.Bench.Test.World); It; ++It)
-		if (It->TrackId == Missing) S.Bench.Test.World->DestroyActor(*It);
+	const FName T = S.Insert(TEXT("Insert"), S.Request(Next, 40));
+	for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
+		if (It->TrackId == Missing) World->DestroyActor(*It);
+	const FLight Light(World);
+	auto Plan = Editing().PlanInsertTurnout(S.Request(Main, 40));
+	Plan.Turnout.Paths[0].Data.HorizontalElements[0].LengthMeters = -1; // fails after writing
+	FRailwayTurnoutPlanSeal::Set(Plan);
 	const auto Before = S.All();
-	AddExpectedMessagePlain(TEXT("could not be restored"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("Do not save it"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	const auto Actors = ActorsOf(World);
+	TSet<UPackage*> Dirty;
+	for (TObjectIterator<UPackage> It; It; ++It)
+		if (It->IsDirty()) Dirty.Add(*It);
+	const int32 Steps = UndoSteps();
+	const auto Same = [&](const TCHAR* When)
+	{
+		TestTrue(FString(When) + TEXT(": every value is as before"), S.All() == Before);
+		TestTrue(FString(When) + TEXT(": the same actors, and the missing one is still missing"), ActorsOf(World) == Actors);
+	};
+	const auto Refused = [&](const TCHAR* What, TFunctionRef<bool(FText&)> Change)
+	{
+		FText Why;
+		TestFalse(FString(What) + TEXT(" is refused"), Change(Why));
+		TestTrue(FString(What) + TEXT(" says why: ") + Why.ToString(), Why.ToString().Contains(TEXT("another step")));
+		Same(What);
+		TestTrue(FString(What) + TEXT(": the other step is still open"), GEditor->IsTransactionActive() && GUndo);
+	};
 	{
 		const FScopedTransaction Outer(INVTEXT("Somebody else"));
-		const FFailingSpawn Failing(S.Bench.Test.World, 2);
-		TestFalse(TEXT("Refused"), Editing().Split(Main, 50, Error));
-		TestTrue(TEXT("Every value is back"), S.All() == Before);
+		Light.Move(100);
+		if (Case == 0) Refused(TEXT("A plan that fails"), [&](FText& E) { return Editing().InsertTurnout(Plan, E); });
+		else if (Case == 1)
+		{
+			const FFailingSpawn Failing(World, 2);
+			Refused(TEXT("Split"), [&](FText& E) { return Editing().Split(Main, 50, E); });
+		}
+		else if (Case == 2)
+		{
+			const FFailingSpawn Failing(World, 1);
+			Refused(TEXT("Show Missing Tracks"), [&](FText& E) { return Editing().RestoreActors(E); });
+		}
+		else
+		{
+			Refused(TEXT("Split"), [&](FText& E) { return Editing().Split(Main, 50, E); });
+			Refused(TEXT("Reverse"), [&](FText& E) { return Editing().Reverse({Main}, E); });
+			Refused(TEXT("Delete"), [&](FText& E) { return Editing().Delete({{RailwaySelection::Track, Main.ToString()}}, E); });
+			Refused(TEXT("Rename"), [&](FText& E) { return Editing().SetName({RailwaySelection::Track, Main.ToString()}, INVTEXT("Other"), E); });
+			Refused(TEXT("Disconnect"), [&](FText& E) { return Editing().DisconnectEnds({FRailwayTurnoutPort{T, Toe}}, E); });
+			Refused(TEXT("Remove turnout"), [&](FText& E) { return Editing().RemoveTurnout(T, E); });
+			Refused(TEXT("Delete turnout"), [&](FText& E) { return Editing().DeleteTurnout(T, E); });
+			auto Commit = NewTrack(*this);
+			Refused(TEXT("Lay"), [&](FText& E) { return Editing().Commit(Commit, E); });
+		}
+		Light.Move(200);
 	}
-	TestTrue(TEXT("Shown again: ") + Error.ToString(), (Error = {}, Editing().RestoreActors(Error)) && Editing().ActorsAreComplete());
+	for (TObjectIterator<UPackage> It; It; ++It)
+		if (It->IsDirty() && !Dirty.Contains(*It) && *It != Light.Actor->GetPackage()) AddError(TEXT("Modified now: ") + It->GetName());
+	TestEqual(TEXT("The other step is one step"), UndoSteps(), Steps + 1);
+	TestTrue(TEXT("Undo"), Undo() && Light.X() == 0);
+	Editing().SettleHistory();
+	Same(TEXT("Undo"));
+	TestTrue(TEXT("Redo"), Redo() && Light.X() == 200);
+	Editing().SettleHistory();
+	Same(TEXT("Redo"));
+	TestTrue(TEXT("Afterwards it works: ") + Error.ToString(), Editing().Split(Main, 50, Error));
 	S.Clean(TEXT("Afterwards"));
+	return true;
+}
+
+/** N2: a refused step and the ones after it can belong to different routes. */
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRailwayFindingTwoRoutesTest, "Railway.Editor.TurnoutFindings.N2TwoRoutes", RailwayTrackTest::TestFlags)
+void FRailwayFindingTwoRoutesTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+	Names = {TEXT("SecondWithoutRedo"), TEXT("ThenNewStep"), TEXT("Redos"), TEXT("TwiceInTheSecond")};
+	for (int32 I = 0; I < Names.Num(); ++I) Commands.Add(FString::FromInt(I));
+}
+bool FRailwayFindingTwoRoutesTest::RunTest(const FString& Command)
+{
+	using namespace RailwayTurnoutFindingTest;
+	AddExpectedMessagePlain(TEXT("This step cannot be"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	const int32 Case = FCString::Atoi(*Command);
+	FText Error;
+	FSetup S(*this);
+	UWorld* World = S.Bench.Test.World;
+	auto* First = S.Bench.Test.Route.Get();
+	const FName MainA = S.Line(*S.A, {0, 0}, 0, 0, {100});
+	S.Changed();
+	Editing().RestoreActors(Error);
+	const TStrongObjectPtr<URailwayRouteDefinition> Other(DuplicateObject(First, GetTransientPackage()));
+	Other->DefinitionId = TEXT("OtherRoute");
+	FActorSpawnParameters Args;
+	Args.ObjectFlags |= RF_Transactional;
+	World->SpawnActor<ARailwayRouteAnchor>(FVector::ZeroVector, FRotator::ZeroRotator, Args)->Route = Other.Get();
+	const TStrongObjectPtr<URailwayTrackGeometryDefinition> C(MakeAsset(Other.Get()));
+	const FName MainC = S.Line(*C, {0, 200}, 0, 0, {100});
+	C->MarkChanged();
+	const FLight Light(World);
+
+	const auto Open = [&](URailwayRouteDefinition* Route) { TestTrue(TEXT("Open"), URailwayEditorSubsystem::Get()->OpenRoute(Route, Error)); };
+	Open(Other.Get());
+	Editing().RestoreActors(Error);
+	TestTrue(TEXT("Split the second: ") + Error.ToString(), Editing().Split(MainC, 50, Error));
+	if (Case == 3) TestTrue(TEXT("Again: ") + Error.ToString(), Editing().Split(MainC, 20, Error));
+	Open(First);
+	TestTrue(TEXT("Split the first: ") + Error.ToString(), Editing().Split(MainA, 50, Error));
+	if (Case == 2) TestTrue(TEXT("Both undone"), Undo() && Undo());
+	Editing().SettleHistory();
+	const auto Add = [&](URailwayTrackGeometryDefinition& Asset, double Y)
+	{
+		auto Place = MakePlace(0);
+		Place.PositionMeters = {500, Y};
+		const auto Turnout = Make(*this, *S.Definition, ERailwayTurnoutHand::Right, Place);
+		Asset.Turnouts.Add(Turnout);
+		Asset.MarkChanged();
+		return Turnout.TurnoutId;
+	};
+	const FName TA = Add(*S.A, 500), TC = Add(*C, 700);
+	S.Changed();
+	const auto BeforeA = S.All(), BeforeC = Describe(*C);
+	switch (Case)
+	{
+	case 0: Undo(); GEditor->UndoTransaction(false); break;
+	case 1: Undo(); Undo(); Light.Move(100); break;
+	case 2: Redo(); Redo(); Light.Move(100); break;
+	default: Undo(); Undo(); Undo(); Light.Move(100); break;
+	}
+	FTSTicker::GetCoreTicker().Tick(0);
+	TestTrue(TEXT("The first route is back"), S.All() == BeforeA && S.A->FindTurnout(TA));
+	TestTrue(TEXT("The second route is back"), Describe(*C) == BeforeC && C->FindTurnout(TC));
+	if (Case == 1 || Case == 2 || Case == 3) TestEqual(TEXT("The new step stays"), Light.X(), 100.);
+	Open(Other.Get());
+	TestTrue(TEXT("Its level can be completed: ") + Error.ToString(), Editing().RestoreActors(Error) && Editing().ActorsAreComplete());
+	for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
+		if (It->Geometry.Get() == C.Get()) World->DestroyActor(*It);
+	Open(First);
+	return true;
+}
+
+/** N3: an end that got a second connection after the plan was made. */
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRailwayFindingLateJointTest, "Railway.Editor.TurnoutFindings.N3LateJoint", RailwayTrackTest::TestFlags)
+void FRailwayFindingLateJointTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+	Names = {TEXT("Start"), TEXT("End"), TEXT("StartTurned"), TEXT("EndTurned"), TEXT("Whole")};
+	for (int32 I = 0; I < Names.Num(); ++I) Commands.Add(FString::FromInt(I));
+}
+bool FRailwayFindingLateJointTest::RunTest(const FString& Command)
+{
+	using namespace RailwayTurnoutFindingTest;
+	const int32 Case = FCString::Atoi(*Command);
+	const bool bStart = Case == 0 || Case == 2 || Case == 4, bForward = Case != 2 && Case != 3;
+	const double Length = Case == 4 ? D0 : 100;
+	FText Error;
+	FSetup S(*this);
+	const FName Main = S.Line(*S.A, {0, 0}, 0, 0, {Length});
+	const double X = bStart ? -50 : Length;
+	const FName One = S.Line(*S.A, {X, 0}, 0, 0, {50}), Two = S.Line(*S.B, {X, 0}, 0, 0, {50});
+	const EEnd Mine = bStart ? EEnd::Start : EEnd::End, Theirs = bStart ? EEnd::End : EEnd::Start;
+	S.Joint(*S.A, One, Theirs, Main, Mine);
+	S.Changed();
+	Editing().RestoreActors(Error);
+	const auto Request = S.Request(Main, bStart == bForward ? (bStart ? 0 : Length) : bStart ? D0 : Length - D0, bForward);
+	const auto Plan = Editing().PlanInsertTurnout(Request);
+	for (const auto& P : Plan.Problems) AddError(TEXT("Possible: ") + P.ToString());
+	S.Joint(*S.B, Two, Theirs, Main, Mine);
+	S.Changed();
+	TestFalse(TEXT("A new plan is not possible"), Editing().PlanInsertTurnout(Request).IsValid());
+	S.Refused(TEXT("The old plan"), [&](FText& E) { return Editing().InsertTurnout(Plan, E); }, TEXT("more than one connection"));
+	S.B->Connections.Reset();
+	S.Changed();
+	S.Step(TEXT("Without the second connection"), [&](FText& E) { return Editing().InsertTurnout(Plan, E); });
+	return true;
+}
+
+/** N4: a file that turns up right after the last search. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayFindingNewFileTest, "Railway.Editor.TurnoutFindings.N4NewFile", RailwayTrackTest::TestFlags)
+bool FRailwayFindingNewFileTest::RunTest(const FString&)
+{
+	using namespace RailwayTurnoutFindingTest;
+	for (const TCHAR* Part : {TEXT("RailwayTurnoutFiles"), TEXT("Failed to load"), TEXT("cannot resolve")})
+		for (const auto Level : {ELogVerbosity::Error, ELogVerbosity::Warning}) AddExpectedMessagePlain(Part, Level, EAutomationExpectedMessageFlags::Contains, -1);
+	FText Error;
+	FSetup S(*this);
+	FFiles Files(*this);
+	const FName Main = S.Line(*S.A, {0, 0}, 0, 0, {100});
+	const FSavedRoute Saved(S, Files);
+	Editing().RestoreActors(Error);
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const FString File = Files.File(*FString::Printf(TEXT("Geometry/New%d"), I));
+		FText Why;
+		Editing().Reread(); // a search without a finding, which the editor may use again for a while
+		const bool bFree = Editing().CanEdit(Why);
+		const bool bWritten = FFileHelper::SaveStringToFile(TEXT("no package"), *File);
+		const auto Before = S.All();
+		const bool bDone = Editing().Split(Main, 50, Why);
+		if (!bFree || !bWritten) AddError(TEXT("The test could not be prepared"));
+		if (bDone || S.All() != Before || !Why.ToString().Contains(FString::Printf(TEXT("Geometry/New%d"), I))) AddError(TEXT("A change was made although a new file cannot be read"));
+		if (bDone) Undo();
+		for (int32 J = 0; J < 100 && IFileManager::Get().FileExists(*File); ++J)
+			if (!IFileManager::Get().Delete(*File, false, false, true)) FPlatformProcess::Sleep(0.05f);
+		// It works again at once, too.
+		const bool bAgain = Editing().Split(Main, 50, Why);
+		if (!bAgain) AddError(TEXT("Still blocked after the file was removed"));
+		if (bAgain) Undo();
+		Editing().SettleHistory();
+	}
+	return true;
+}
+
+/** N5: an old step must not bring back an ID that somebody else uses now. */
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRailwayFindingOldIdTest, "Railway.Editor.TurnoutFindings.N5OldId", RailwayTrackTest::TestFlags)
+void FRailwayFindingOldIdTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+	Names = {TEXT("SegmentUndo"), TEXT("SegmentRedo"), TEXT("SectionUndo"), TEXT("TrackUndo"), TEXT("ConnectionUndo"), TEXT("OldDamage"), TEXT("WithoutTurnout")};
+	for (int32 I = 0; I < Names.Num(); ++I) Commands.Add(FString::FromInt(I));
+}
+bool FRailwayFindingOldIdTest::RunTest(const FString& Command)
+{
+	using namespace RailwayTurnoutFindingTest;
+	const int32 Case = FCString::Atoi(*Command);
+	AddExpectedMessagePlain(TEXT("This step cannot be"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	FText Error;
+	FSetup S(*this);
+	const FName Main = S.Line(*S.A, {0, 0}, 0, 0, {100}), Next = S.Line(*S.A, {100, 0}, 0, 0, {100}), Far = S.Line(*S.B, {0, 50}, 0, 0, {60, 40});
+	if (Case != 6)
+	{
+		auto Place = MakePlace(0);
+		Place.PositionMeters = {500, 500};
+		S.B->Turnouts.Add(Make(*this, *S.Definition, ERailwayTurnoutHand::Right, Place)); // has nothing to do with it
+	}
+	S.Changed();
+	Editing().RestoreActors(Error);
+	auto& Foreign = S.B->FindTrack(Far)->Data.HorizontalElements[1].ElementId;
+	const auto Old = S.A->FindTrack(Main)->Data.HorizontalElements[0].ElementId;
+	const auto New = FGuid::NewGuid();
+	const auto Exchange = [&] { auto Other = DescOf(Main); Other.Horizontal[0].Id = DescOf(Far).Horizontal[1].Id; return Other; };
+	// Main gets another segment ID by a normal step: borrowed from Far, which gets a new one first.
+	const auto Rename = [&]
+	{
+		const auto D = Exchange();
+		Foreign = New;
+		S.Changed();
+		TestTrue(TEXT("Another ID: ") + Error.ToString(), Apply(Main, D, Error));
+	};
+	bool bUndo = true;
+	switch (Case)
+	{
+	case 0: case 6: Rename(); Foreign = Old; break;
+	case 1:
+	{
+		const auto Borrowed = Foreign;
+		Rename();
+		Undo();
+		Editing().SettleHistory();
+		Foreign = Borrowed;
+		bUndo = false;
+		break;
+	}
+	case 2:
+	{
+		FGuid Section;
+		TestTrue(TEXT("Section: ") + Error.ToString(), Editing().CreateSection({{RailwaySelection::Track, Main.ToString()}}, INVTEXT("One"), Error, &Section));
+		TestTrue(TEXT("Removed: ") + Error.ToString(), Editing().RemoveSections({{RailwaySelection::Section, Section.ToString()}}, Error));
+		S.B->FindTrack(Far)->Sections = {{Section, INVTEXT("Two"), S.B->FindTrack(Far)->Data.HorizontalElements[0].ElementId, Foreign}};
+		break;
+	}
+	case 3:
+	{
+		const auto Copy = *S.A->FindTrack(Main);
+		TestTrue(TEXT("Deleted: ") + Error.ToString(), Editing().Delete({{RailwaySelection::Track, Main.ToString()}}, Error));
+		S.B->Tracks.Add(Copy);
+		break;
+	}
+	case 4:
+	{
+		TestTrue(TEXT("Connect: ") + Error.ToString(), Editing().Connect({{FRailwayJointEnd(Main, EEnd::End), FRailwayJointEnd(Next, EEnd::Start)}}, Error));
+		const FGuid Id = S.A->Connections[0].ConnectionId;
+		TestTrue(TEXT("Disconnect: ") + Error.ToString(), Editing().DisconnectEnds({FRailwayJointEnd(Main, EEnd::End)}, Error));
+		const FName More = S.Line(*S.B, {60, 50}, 0, 0, {10}), Before = S.Line(*S.B, {50, 50}, 0, 0, {10});
+		S.B->Connections.Add({Id, Before, EEnd::End, More, EEnd::Start});
+		break;
+	}
+	default:
+	{
+		// Twice before the step and after it: that is no reason to refuse the undo of something else.
+		S.B->FindTrack(Far)->Data.HorizontalElements[0].ElementId = S.A->FindTrack(Next)->Data.HorizontalElements[0].ElementId;
+		S.Changed();
+		TestTrue(TEXT("Name: ") + Error.ToString(), Editing().SetName({RailwaySelection::Track, Main.ToString()}, INVTEXT("New name"), Error));
+		S.B->FindTrack(Far)->DisplayName = INVTEXT("Changed outside");
+		S.Changed();
+		Undo();
+		Editing().SettleHistory();
+		TestFalse(TEXT("Undone"), S.A->FindTrack(Main)->DisplayName.EqualTo(INVTEXT("New name")));
+		return true;
+	}
+	}
+	S.Changed();
+	Editing().RestoreActors(Error);
+	const auto Issues = [&] { return HasTrackIssue(TEXT("Track.SegmentTwice")) || HasTrackIssue(TEXT("Track.Duplicate")); };
+	TestFalse(TEXT("No ID is there twice"), Issues());
+	const auto Before = S.All();
+	const int32 Steps = UndoSteps();
+	TestTrue(TEXT("The engine does it"), bUndo ? Undo() : Redo());
+	Editing().SettleHistory();
+	TestTrue(TEXT("It was taken back"), S.All() == Before && UndoSteps() == Steps);
+	TestFalse(TEXT("Still no ID twice"), Issues());
 	return true;
 }
 

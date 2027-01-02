@@ -213,7 +213,7 @@ private:
 	}
 	/**
 	 * Lets the open step put every object back that it has changed, as the engine does before it cancels a step. Only that brings back
-	 * the same actors with their names and places. Not possible inside of a step of somebody else, which goes on.
+	 * the same actors with their names and places. CanBegin makes sure that it is not the step of somebody else.
 	 */
 	static bool TakeBack()
 	{
