@@ -619,7 +619,7 @@ bool FRailwayWizardWindowTest::RunTest(const FString&)
 	});
 
 	// Georeferenced route, all pages.
-	const FString Suffix = FGuid::NewGuid().ToString().Left(4);
+	const FString Suffix = FGuid::NewGuid().ToString().Right(4);
 	Step([User, Suffix]
 	{
 		User.Type(TEXT("Name"), TEXT("Gernrode WizardUi ") + Suffix);
