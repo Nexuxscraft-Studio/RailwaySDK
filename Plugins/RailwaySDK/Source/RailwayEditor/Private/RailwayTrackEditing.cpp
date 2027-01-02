@@ -141,6 +141,54 @@ const URailwayRouteDefinition* URailwayTrackEditing::Route() const
 	return Editor && Editor->Context() ? Editor->Context()->Route.Get() : nullptr;
 }
 
+TArray<URailwayTrackGeometryDefinition*> URailwayTrackEditing::FindAssets(const FSoftObjectPath& Path, bool bNow, FUnreadable& OutUnreadable)
+{
+	TArray<URailwayTrackGeometryDefinition*> Found;
+	TArray<FAssetData> Saved;
+	auto& Registry = IAssetRegistry::GetChecked();
+	// A file with a damaged header is not known to the asset registry at all, so nobody would miss its tracks. It may lie anywhere in the
+	// project and its route cannot be told. First, because the search also finds files that are only new. A route that was never saved has none.
+	const FText Header = LOCTEXT("UnreadableHeader", "The file exists, but its content cannot be read. It may contain tracks of this route.");
+	const FString Home = Path.GetLongPackageName();
+	if (Home != GetTransientPackage()->GetName() && FPackageName::DoesPackageExist(Home) && !Registry.IsLoadingAssets())
+	{
+		if (!Files) Files = MakeShared<FRailwayContentFiles>();
+		for (const FString& Package : Files->Unreadable(bNow)) OutUnreadable.Emplace(Package, Header);
+		for (const FString& Folder : Files->Unsearched()) OutUnreadable.Emplace(Folder, LOCTEXT("UnsearchedFolder", "The folder could not be searched completely. It may contain tracks of this route."));
+	}
+	Registry.GetAssetsByClass(URailwayTrackGeometryDefinition::StaticClass()->GetClassPathName(), Saved);
+	for (const auto& Data : Saved)
+	{
+		const auto IsOfRoute = [&](const FSoftObjectPath& Of) { return Of == Path || Registry.GetRedirectedObjectPath(Of) == Path; };
+		FString Value;
+		const bool bKnown = Data.GetTagValue(GET_MEMBER_NAME_CHECKED(URailwayTrackGeometryDefinition, Route), Value);
+		if (bKnown && !IsOfRoute(FSoftObjectPath(Value))) continue;
+		auto* Asset = Cast<URailwayTrackGeometryDefinition>(Data.GetAsset());
+		if (!Asset)
+			OutUnreadable.Emplace(Data.PackageName.ToString(), bKnown ? LOCTEXT("UnreadableOwn", "It contains tracks of this route but could not be loaded.") : LOCTEXT("UnreadableUnknown", "It contains tracks, but it could not be loaded and its route is not known."));
+		// Without the entry in the asset registry only the asset itself knows its route.
+		else if (bKnown || IsOfRoute(Asset->Route.ToSoftObjectPath())) Found.AddUnique(Asset);
+	}
+	// The level names its assets, also those of a route that was never saved.
+	const auto LookForFile = [&](const FString& Package)
+	{
+		TArray<FAssetData> Inside;
+		FString File;
+		if (Registry.GetAssetsByPackageName(FName(Package), Inside); !Inside.IsEmpty() || Registry.GetAssetPackageDataCopy(FName(Package)) || FRailwayContentFiles::IsLoaded(Package)) return;
+		if (FPackageName::DoesPackageExist(Package, &File) && !OutUnreadable.ContainsByPredicate([&Package](const auto& U) { return U.Key == Package; }))
+			OutUnreadable.Emplace(Package, Header);
+	};
+	if (const auto* World = GEditor->GetEditorWorldContext().World())
+		for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
+			if (!It->Geometry.IsNull() && !It->Geometry.Get()) LookForFile(It->Geometry.ToSoftObjectPath().GetLongPackageName());
+	// In memory only, for example not saved yet
+	for (TObjectIterator<URailwayTrackGeometryDefinition> It(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage); It; ++It)
+		if (It->Route.ToSoftObjectPath() == Path && (!It->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor))) Found.AddUnique(*It);
+	Found.Remove(nullptr);
+	Found.Sort([](const auto& A, const auto& B) { return A.GetPathName() < B.GetPathName(); });
+	return Found;
+}
+
 const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEditing::Assets()
 {
 	const auto* Open = Route();
@@ -149,52 +197,12 @@ const TArray<TWeakObjectPtr<URailwayTrackGeometryDefinition>>& URailwayTrackEdit
 	bSearchFiles |= Path != KnownRoute;
 	KnownRoute = Path;
 	bAssetsKnown = true;
-	TArray<URailwayTrackGeometryDefinition*> Found;
 	Unreadable.Reset();
+	TArray<URailwayTrackGeometryDefinition*> Found;
 	if (Open)
 	{
-		TArray<FAssetData> Saved;
-		auto& Registry = IAssetRegistry::GetChecked();
-		// A file with a damaged header is not known to the asset registry at all, so nobody would miss its tracks. It may lie anywhere in the
-		// project and its route cannot be told. First, because the search also finds files that are only new. A route that was never saved has none.
-		const FText Header = LOCTEXT("UnreadableHeader", "The file exists, but its content cannot be read. It may contain tracks of this route.");
-		if (Open->GetPackage() != GetTransientPackage() && FPackageName::DoesPackageExist(Open->GetPackage()->GetName()) && !Registry.IsLoadingAssets())
-		{
-			if (!Files) Files = MakeShared<FRailwayContentFiles>();
-			for (const FString& Package : Files->Unreadable(bSearchFiles)) Unreadable.Emplace(Package, Header);
-			for (const FString& Folder : Files->Unsearched()) Unreadable.Emplace(Folder, LOCTEXT("UnsearchedFolder", "The folder could not be searched completely. It may contain tracks of this route."));
-			bSearchFiles = false;
-		}
-		Registry.GetAssetsByClass(URailwayTrackGeometryDefinition::StaticClass()->GetClassPathName(), Saved);
-		for (const auto& Data : Saved)
-		{
-			const auto IsOfRoute = [&](const FSoftObjectPath& Of) { return Of == Path || Registry.GetRedirectedObjectPath(Of) == Path; };
-			FString Value;
-			const bool bKnown = Data.GetTagValue(GET_MEMBER_NAME_CHECKED(URailwayTrackGeometryDefinition, Route), Value);
-			if (bKnown && !IsOfRoute(FSoftObjectPath(Value))) continue;
-			auto* Asset = Cast<URailwayTrackGeometryDefinition>(Data.GetAsset());
-			if (!Asset)
-				Unreadable.Emplace(Data.PackageName.ToString(), bKnown ? LOCTEXT("UnreadableOwn", "It contains tracks of this route but could not be loaded.") : LOCTEXT("UnreadableUnknown", "It contains tracks, but it could not be loaded and its route is not known."));
-			// Without the entry in the asset registry only the asset itself knows its route.
-			else if (bKnown || IsOfRoute(Asset->Route.ToSoftObjectPath())) Found.AddUnique(Asset);
-		}
-		// The level names its assets, also those of a route that was never saved.
-		const auto LookForFile = [&](const FString& Package)
-		{
-			TArray<FAssetData> Inside;
-			FString File;
-			if (Registry.GetAssetsByPackageName(FName(Package), Inside); !Inside.IsEmpty() || Registry.GetAssetPackageDataCopy(FName(Package)) || FindPackage(nullptr, *Package)) return;
-			if (FPackageName::DoesPackageExist(Package, &File) && !Unreadable.ContainsByPredicate([&Package](const auto& U) { return U.Key == Package; }))
-				Unreadable.Emplace(Package, Header);
-		};
-		if (const auto* World = GEditor->GetEditorWorldContext().World())
-			for (TActorIterator<ARailwayTrackActor> It(World); It; ++It)
-				if (!It->Geometry.IsNull() && !It->Geometry.Get()) LookForFile(It->Geometry.ToSoftObjectPath().GetLongPackageName());
-		// In memory only, for example not saved yet
-		for (TObjectIterator<URailwayTrackGeometryDefinition> It(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage); It; ++It)
-			if (It->Route.ToSoftObjectPath() == Path && (!It->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor))) Found.AddUnique(*It);
-		Found.Remove(nullptr);
-		Found.Sort([](const auto& A, const auto& B) { return A.GetPathName() < B.GetPathName(); });
+		Found = FindAssets(Path, bSearchFiles, Unreadable);
+		bSearchFiles = false;
 	}
 	Known.Reset();
 	Protected.Reset();

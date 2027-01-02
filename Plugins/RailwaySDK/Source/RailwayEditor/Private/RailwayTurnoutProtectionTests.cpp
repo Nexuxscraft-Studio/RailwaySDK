@@ -172,6 +172,10 @@ bool FRailwayTurnoutUnreadableTest::RunTest(const FString&)
 	auto* Actor = Bench.Test.World->SpawnActor<ARailwayTrackActor>();
 	Actor->Geometry = TSoftObjectPtr<URailwayTrackGeometryDefinition>(FSoftObjectPath(Files.Mount + TEXT("Garbage.Garbage")));
 	Blocked(TEXT("Damaged header, used in the level"), TEXT("Garbage"));
+	{
+		const TStrongObjectPtr<UPackage> Empty(CreatePackage(*(Files.Mount + TEXT("Garbage")))); // what an attempt to load it can leave behind
+		Blocked(TEXT("Also after an attempt to load it"), TEXT("Garbage"));
+	}
 	Bench.Test.World->EditorDestroyActor(Actor, false);
 	Editing().Reread();
 	TestTrue(TEXT("Nobody needs it: ") + Why.ToString(), Editing().CanEdit(Why));

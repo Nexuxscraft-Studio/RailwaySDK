@@ -319,7 +319,10 @@ private:
 	FString Protected; // package with a write-protected file
 	FText Blocked, Twice; // why nothing can be changed: newer or unreadable file; the same track, turnout or path in two assets
 	TSharedPtr<class FRailwayContentFiles> Files;
-	TArray<TPair<FString, FText>> Unreadable; // files that may contain tracks of the route but cannot be read, with the reason
+	using FUnreadable = TArray<TPair<FString, FText>>;
+	/** Every geometry asset of a route, loaded if necessary. The route does not have to be open. bNow: search all content folders again. */
+	TArray<URailwayTrackGeometryDefinition*> FindAssets(const FSoftObjectPath& Path, bool bNow, FUnreadable& OutUnreadable);
+	FUnreadable Unreadable; // files that may contain tracks of the route but cannot be read, with the reason
 	TMap<FGuid, FIntPoint> Elements; // view and place in it
 	struct FChecked { FSoftObjectPath Visual; double Gauge, Depth, Width, OutWidth; FText Why, Warning; bool bMissing; };
 	TArray<FChecked> CheckedVisuals;

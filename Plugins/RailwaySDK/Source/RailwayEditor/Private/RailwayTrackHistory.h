@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RailwayTrackEditing.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Hash/CityHash.h"
@@ -19,12 +20,14 @@
  * A step cannot be taken back while the engine is still inside of it, and it may carry out more steps before the next frame. The state
  * before the first refused step is kept, every later step is only noted, and all of them are taken back in the opposite order.
  * Later steps may belong to other routes: their assets are kept from before the first step that changes them.
- * The steps of a route stay in the history when another one is opened, so its assets are protected too.
+ * The steps of a route stay in the history when another one is opened, so its assets are protected too. Some of them may not be in memory
+ * any more: they are loaded before the step, and if one cannot be read, nobody can tell what the step would damage, so it is refused.
  */
 struct URailwayTrackEditing::FHistory
 {
 	using FAsset = URailwayTrackGeometryDefinition;
-	using FState = TMap<TWeakObjectPtr<FAsset>, uint64>;
+	struct FMark { FSoftObjectPath Path; uint64 Hash = 0; };
+	using FState = TMap<TWeakObjectPtr<FAsset>, FMark>;
 	struct FStep { FState Before, After; };
 	/** Everything of one asset that a step can lose. */
 	struct FCopy
@@ -47,6 +50,7 @@ struct URailwayTrackEditing::FHistory
 	bool bCut = false; // a new step has erased the undone ones, so they cannot be done again
 	bool bSettling = false;
 	FText Why;
+	FText Incomplete; // why not all tracks of the routes of a step are known
 
 	explicit FHistory(URailwayTrackEditing& InOwner) : Owner(InOwner) {}
 	~FHistory()
@@ -84,11 +88,23 @@ struct URailwayTrackEditing::FHistory
 	static FState HashesOf(const TArray<FAsset*>& Assets)
 	{
 		FState Result;
-		for (auto* Asset : Assets) Result.Add(Asset, HashOf(*Asset));
+		for (auto* Asset : Assets) Result.Add(Asset, {FSoftObjectPath(Asset), HashOf(*Asset)});
 		return Result;
 	}
-	/** All geometry assets of the routes that a step has changed. Steps without tracks, for example of a moved light, are none of our business. */
-	TArray<FAsset*> AssetsOf(const FTransactionContext& Context) const
+	/** An asset that went out of memory and was loaded again is another object with the same path. */
+	static bool Fits(const FState& State, const TWeakObjectPtr<FAsset>& Asset, uint64 Hash)
+	{
+		if (const auto* Mark = State.Find(Asset)) return Mark->Hash == Hash;
+		const FSoftObjectPath Path(Asset.Get());
+		for (const auto& [Old, Mark] : State)
+			if (!Old.IsValid() && Mark.Path == Path) return Mark.Hash == Hash;
+		return false;
+	}
+	/**
+	 * All geometry assets of the routes that a step has changed. Steps without tracks, for example of a moved light, are none of our business.
+	 * OutIncomplete: also load what is not in memory, and say why that was not possible. Otherwise only what is there.
+	 */
+	TArray<FAsset*> AssetsOf(const FTransactionContext& Context, FText* OutIncomplete = nullptr) const
 	{
 		TArray<FAsset*> Result;
 		const auto* Step = Buffer->GetTransaction(Buffer->FindTransactionIndex(Context.TransactionId));
@@ -103,6 +119,7 @@ struct URailwayTrackEditing::FHistory
 				Routes.Add(Asset->Route.ToSoftObjectPath());
 			}
 		if (Result.IsEmpty()) return Result;
+		if (OutIncomplete) Owner.Reread();
 		const auto& Open = Owner.Assets();
 		if (Open.ContainsByPredicate([&Result](const auto& A) { return Result.Contains(A.Get()); }))
 			for (const auto& Asset : Open)
@@ -110,6 +127,14 @@ struct URailwayTrackEditing::FHistory
 		Routes.Remove(FSoftObjectPath());
 		for (TObjectIterator<FAsset> It(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage); It; ++It)
 			if (!It->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor) && Routes.Contains(It->Route.ToSoftObjectPath())) Result.AddUnique(*It);
+		if (!OutIncomplete) return Result;
+		FUnreadable Missing;
+		for (const auto& Path : Routes)
+			if (Path == Owner.KnownRoute) Missing.Append(Owner.Unreadable);
+			else
+				for (auto* Asset : Owner.FindAssets(Path, true, Missing)) Result.AddUnique(Asset);
+		if (IAssetRegistry::GetChecked().IsLoadingAssets()) *OutIncomplete = NSLOCTEXT("RailwayEditor", "HistoryScanning", "the editor is still searching for assets, so not all tracks of the route are known");
+		else if (!Missing.IsEmpty()) *OutIncomplete = FText::Format(NSLOCTEXT("RailwayEditor", "HistoryUnreadable", "not all tracks of the route are known, because {0} cannot be read"), FText::FromString(Missing[0].Key));
 		return Result;
 	}
 	bool IsOpen(const FAsset* Asset) const { return Owner.Assets().ContainsByPredicate([Asset](const auto& A) { return A.Get() == Asset; }); }
@@ -169,7 +194,10 @@ struct URailwayTrackEditing::FHistory
 		if (bSettling) return;
 		if (!IsWaiting()) Saved.Reset();
 		// After a refusal the state before the refused step counts. A later step may change assets of other routes, and this is their last healthy state.
-		for (auto* Asset : AssetsOf(Context))
+		FText Unknown;
+		const auto Assets = AssetsOf(Context, &Unknown);
+		if (!IsWaiting()) Incomplete = Unknown;
+		for (auto* Asset : Assets)
 			if (!Saved.Contains(Asset)) Saved.Add(Asset, {Asset->Tracks, Asset->Connections, Asset->Turnouts, Asset->TurnoutConnections, Asset->SchemaVersion, HashOf(*Asset)});
 		if (!Saved.IsEmpty() && !IsWaiting()) Before = CheckJoints();
 	}
@@ -200,12 +228,8 @@ struct URailwayTrackEditing::FHistory
 		if (Saved.IsEmpty()) return;
 		auto& Step = Steps.FindOrAdd(Context.TransactionId);
 		const FState& Expected = bUndo ? Step.After : Step.Before;
-		bool bKnown = Expected.Num() == Saved.Num();
-		for (const auto& [Asset, Copy] : Saved)
-		{
-			const auto* Hash = Expected.Find(Asset);
-			bKnown &= Hash && *Hash == Copy.Hash;
-		}
+		bool bKnown = Incomplete.IsEmpty() && Expected.Num() == Saved.Num();
+		for (const auto& [Asset, Copy] : Saved) bKnown &= Fits(Expected, Asset, Copy.Hash);
 		if (!bKnown)
 			if (Why = WhyNot(); !Why.IsEmpty())
 			{
@@ -222,6 +246,7 @@ struct URailwayTrackEditing::FHistory
 	/** What a step has damaged that did not fit to the present data. */
 	FText WhyNot()
 	{
+		if (!Incomplete.IsEmpty()) return Incomplete;
 		bool bTurnouts = false;
 		for (const auto& [Asset, Copy] : Saved)
 		{

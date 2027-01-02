@@ -17,6 +17,9 @@ public:
 	/** Content folders that the last search could not finish, so there may be more files. */
 	const TArray<FString>& Unsearched() const { return Partly; }
 
+	/** Whether a package is in memory with content. An attempt to load a damaged file can leave an empty one, which says nothing about the file. */
+	static bool IsLoaded(const FString& Package);
+
 private:
 	struct FFile { FDateTime Time; int64 Size = 0; };
 	TMap<FString, FFile> Tried; // given to the registry once, without success

@@ -1,4 +1,4 @@
-// Regression tests for the findings H1-H5, M1, M2 and N1-N5 of both Codex reviews of Build 007.4. All dimensions are synthetic.
+// Regression tests for the findings H1-H5, M1, M2 and N1-N7 of the Codex reviews of Build 007.4. All dimensions are synthetic.
 #include "RailwayTurnoutEditingTestTools.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -6,6 +6,10 @@
 #include "Components/SceneComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "RailwayTurnoutPlanSeal.h"
+#if PLATFORM_UNIX
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace RailwayTurnoutFindingTest
 {
@@ -975,6 +979,164 @@ bool FRailwayFindingOtherFileTest::RunTest(const FString& Command)
 	TestTrue(TEXT("The other file still has it"), Describe(*S.B) == Other);
 	return true;
 }
+
+/** N6: a step of a route that is not open any more, while a file of that route is not in memory. */
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRailwayFindingUnloadedTest, "Railway.Editor.TurnoutFindings.N6Unloaded", RailwayTrackTest::TestFlags)
+void FRailwayFindingUnloadedTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+	Names = {TEXT("Undo"), TEXT("Redo"), TEXT("Fits"), TEXT("FitsWithTurnout"), TEXT("Damaged"), TEXT("DamagedHeader")};
+	for (int32 I = 0; I < Names.Num(); ++I) Commands.Add(FString::FromInt(I));
+}
+bool FRailwayFindingUnloadedTest::RunTest(const FString& Command)
+{
+	using namespace RailwayTurnoutFindingTest;
+	const int32 Case = FCString::Atoi(*Command);
+	for (const TCHAR* Part : {TEXT("RailwayTurnoutFiles"), TEXT("Failed to load"), TEXT("cannot resolve"), TEXT("This step cannot be")})
+		for (const auto Level : {ELogVerbosity::Error, ELogVerbosity::Warning}) AddExpectedMessagePlain(Part, Level, EAutomationExpectedMessageFlags::Contains, -1);
+	// An own message must not look like one of the expected messages.
+	const auto Check = [this](const TCHAR* What, bool bOk) { if (!bOk) AddError(What); };
+	FText Error;
+	FSetup S(*this);
+	FFiles Files(*this);
+	const FName Main = S.Line(*S.A, {0, 0}, 0, 0, {100}), Far = S.Line(*S.B, {0, 50}, 0, 0, {60, 40});
+	const FSavedRoute Saved(S, Files);
+	Editing().RestoreActors(Error);
+	const FString Package = Files.Mount + TEXT("Third");
+	// A third file of the route. Only the file counts: nothing of it stays in memory.
+	const auto Write = [&](const FGuid& Segment)
+	{
+		const TStrongObjectPtr<UPackage> Temp(CreatePackage(*FString::Printf(TEXT("/Temp/RailwayTurnoutFiles/%s"), *FGuid::NewGuid().ToString())));
+		auto* Asset = NewObject<URailwayTrackGeometryDefinition>(Temp.Get(), TEXT("Third"), RF_Public | RF_Standalone | RF_Transactional);
+		Asset->DefinitionId = TEXT("Third");
+		Asset->DisplayName = INVTEXT("Synthetic tracks");
+		Asset->Route = Saved.Route;
+		const FName Line = S.Line(*Asset, {0, 90}, 0, 0, {60});
+		Asset->FindTrack(Line)->Data.HorizontalElements[0].ElementId = Segment;
+		Check(TEXT("The third file was written"), Files.Save(Asset, TEXT("Third")));
+		Asset->Route.Reset();
+		Asset->ClearFlags(RF_Standalone);
+	};
+	const auto Unload = [&]
+	{
+		if (auto* Loaded = FindPackage(nullptr, *Package))
+		{
+			ResetLoaders(Loaded);
+			ForEachObjectWithPackage(Loaded, [](UObject* Object) { Object->ClearFlags(RF_Standalone); return true; });
+		}
+		CollectGarbage(RF_NoFlags);
+		Check(TEXT("The third file is not in memory"), !FindPackage(nullptr, *Package));
+	};
+	const TStrongObjectPtr<URailwayRouteDefinition> Other(DuplicateObject(Saved.Route, GetTransientPackage()));
+	Other->DefinitionId = TEXT("OtherRoute");
+	const auto Open = [&](URailwayRouteDefinition* Route) { Check(TEXT("Open the route"), URailwayEditorSubsystem::Get()->OpenRoute(Route, Error)); };
+
+	auto& Foreign = S.B->FindTrack(Far)->Data.HorizontalElements[1].ElementId;
+	const FGuid Old = S.A->FindTrack(Main)->Data.HorizontalElements[0].ElementId, Borrowed = Foreign;
+	const auto First = Describe(*S.A);
+	if (Case == 3)
+	{
+		// The file is known to the step, goes out of memory and comes back. That is no change.
+		Write(FGuid::NewGuid());
+		Editing().Reread();
+		Check(TEXT("The third file is loaded"), Editing().Assets().Num() == 3);
+		const auto Plan = Editing().PlanInsertTurnout(S.Request(Main, 40));
+		Check(TEXT("Insert"), Editing().InsertTurnout(Plan, Error));
+	}
+	else
+	{
+		auto D = DescOf(Main);
+		D.Horizontal[0].Id = DescOf(Far).Horizontal[1].Id;
+		Foreign = FGuid::NewGuid();
+		S.Changed();
+		Check(TEXT("Another segment ID"), Apply(Main, D, Error));
+	}
+	if (Case == 1)
+	{
+		Undo();
+		Editing().SettleHistory();
+	}
+	Open(Other.Get());
+	// Outside of the history the free ID goes to the file that nobody has in memory.
+	if (Case != 3) Write(Case == 0 ? Old : Case == 1 ? Borrowed : FGuid::NewGuid());
+	if (Case >= 4)
+	{
+		TArray<uint8> Bytes;
+		FFileHelper::LoadFileToArray(Bytes, *Files.File(TEXT("Third")));
+		if (Case == 4) IAssetRegistry::GetChecked().ScanFilesSynchronous({Files.File(TEXT("Third"))}, true);
+		Bytes.SetNum(Case == 4 ? Bytes.Num() / 2 : 10);
+		FFileHelper::SaveArrayToFile(Bytes, *Files.File(TEXT("Third")));
+	}
+	Unload();
+	const auto Before = Describe(*S.A);
+	const int32 Steps = UndoSteps();
+	Check(TEXT("The engine does it"), Case == 1 ? Redo() : Undo());
+	FTSTicker::GetCoreTicker().Tick(0);
+	if (Case == 2 || Case == 3) Check(TEXT("A step that fits is done"), Describe(*S.A) == First && UndoSteps() == Steps - 1);
+	else Check(TEXT("It was taken back"), Describe(*S.A) == Before && UndoSteps() == Steps);
+	Open(Saved.Route);
+	if (Case < 4)
+	{
+		Check(TEXT("The third file is part of the route"), Editing().Assets().Num() == 3);
+		Check(TEXT("No ID is there twice"), !HasTrackIssue(TEXT("Track.SegmentTwice")));
+	}
+	Open(Other.Get());
+	Unload();
+	Open(Saved.Route);
+	return true;
+}
+
+#if PLATFORM_UNIX
+/** N7: a content folder that exists but cannot be entered or listed. */
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRailwayFindingNoAccessTest, "Railway.Editor.TurnoutFindings.N7NoAccess", RailwayTrackTest::TestFlags)
+void FRailwayFindingNoAccessTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+	Names = {TEXT("Missing"), TEXT("ParentClosed"), TEXT("ParentListOnly"), TEXT("RootClosed"), TEXT("RootListOnly"), TEXT("BelowClosed"), TEXT("BelowListOnly")};
+	for (int32 I = 0; I < Names.Num(); ++I) Commands.Add(FString::FromInt(I));
+}
+bool FRailwayFindingNoAccessTest::RunTest(const FString& Command)
+{
+	using namespace RailwayTurnoutFindingTest;
+	const int32 Case = FCString::Atoi(*Command);
+	for (const TCHAR* Part : {TEXT("RailwayTurnoutFiles"), TEXT("Failed to load"), TEXT("cannot resolve")})
+		for (const auto Level : {ELogVerbosity::Error, ELogVerbosity::Warning}) AddExpectedMessagePlain(Part, Level, EAutomationExpectedMessageFlags::Contains, -1);
+	const auto Check = [this](const TCHAR* What, bool bOk) { if (!bOk) AddError(What); };
+	FText Error, Why;
+	FSetup S(*this);
+	FFiles Files(*this), Elsewhere(*this);
+	const FName Main = S.Line(*S.A, {0, 0}, 0, 0, {100});
+	const FSavedRoute Saved(S, Files);
+	Editing().RestoreActors(Error);
+	const FString Parent = Elsewhere.Folder / TEXT("Parent"), Root = Parent / TEXT("Content"), Below = Root / TEXT("Geometry");
+	const FString Mount = TEXT("/RailwayTurnoutFiles_Closed_") + FGuid::NewGuid().ToString() + TEXT("/");
+	Check(TEXT("The folders were made"), IFileManager::Get().MakeDirectory(*(Case == 0 ? Parent : Below), true));
+	FPackageName::RegisterMountPoint(Mount, Root + TEXT("/"));
+	ON_SCOPE_EXIT { FPackageName::UnRegisterMountPoint(Mount, Root + TEXT("/")); };
+	Editing().Reread();
+	Check(TEXT("A folder that is empty or missing does not block"), Editing().CanEdit(Why));
+	if (Case == 0) return true;
+	const FString Closed = Case <= 2 ? Parent : Case <= 4 ? Root : Below;
+	// Somebody put a file there that the editor has never seen.
+	Check(TEXT("The file was written"), FFileHelper::SaveStringToFile(TEXT("no package"), *(Below / TEXT("Hidden.uasset"))));
+	const auto Before = S.All();
+	{
+		chmod(TCHAR_TO_UTF8(*Closed), Case % 2 ? 0 : S_IRUSR);
+		ON_SCOPE_EXIT { chmod(TCHAR_TO_UTF8(*Closed), S_IRWXU); };
+		if (access(TCHAR_TO_UTF8(*(Closed / TEXT("."))), X_OK) == 0)
+		{
+			AddWarning(TEXT("This user or file system ignores access rights, so nothing was tested."));
+			return true;
+		}
+		const bool bDone = Editing().Split(Main, 50, Why);
+		Check(TEXT("No change while a content folder cannot be searched"), !bDone && S.All() == Before);
+		Check(TEXT("The folder is named"), Why.ToString().Contains(Mount));
+		if (bDone) Undo();
+		Editing().SettleHistory();
+	}
+	IFileManager::Get().Delete(*(Below / TEXT("Hidden.uasset")));
+	Check(TEXT("It works again at once"), Editing().Split(Main, 50, Why));
+	return true;
+}
+#endif
 
 /** M1: IDs and ends over all assets of the route. */
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRailwayFindingIdentityTest, "Railway.Editor.TurnoutFindings.M1Identity", RailwayTrackTest::TestFlags)
