@@ -147,8 +147,7 @@ bool URailwayTrackEditing::Split(FName TrackId, double Station, FText& Error, FN
 	auto* Asset = View->Asset.Get();
 	const FRailwayStoredTrack Old = *Asset->FindTrack(TrackId);
 	FEdit Edit(*this, LOCTEXT("SplitUndo", "Split Track"));
-	for (const auto& Any : Assets())
-		if (Any.IsValid()) Edit.Touch(Any.Get()); // connections may be in any of them
+	Edit.Touch(Asset); // and MoveEnds the files with connections
 	FRailwayStoredTrack First = Old, Second = Old;
 	Unreal::FromDesc(Cut.First, First.Data);
 	Unreal::FromDesc(Cut.Second, Second.Data);
@@ -254,10 +253,10 @@ bool URailwayTrackEditing::Join(FName Kept, FName Added, FText& Error)
 		return false;
 	}
 	FEdit Edit(*this, LOCTEXT("JoinUndo", "Join Tracks"));
-	for (const auto& Any : Assets())
-		if (Any.IsValid()) Edit.Touch(Any.Get());
 	const auto *A = Find(Kept), *B = Find(Added);
 	auto *AssetA = A->Asset.Get(), *AssetB = B->Asset.Get();
+	Edit.Touch(AssetA);
+	Edit.Touch(AssetB);
 	FRailwayStoredTrack Old = *AssetB->FindTrack(Added);
 	if (Plan.bReverse)
 	{
@@ -303,8 +302,6 @@ bool URailwayTrackEditing::Reverse(const TArray<FName>& TrackIds, FText& Error)
 	if (!CanChange(Error)) return false;
 	TArray<FRailwayStationChange> Moved;
 	FEdit Edit(*this, LOCTEXT("ReverseUndo", "Reverse Track"));
-	for (const auto& Any : Assets())
-		if (Any.IsValid()) Edit.Touch(Any.Get());
 	for (const FName Id : TSet<FName>(TrackIds)) // turning a track twice would mix up its sections
 	{
 		const auto* View = Find(Id);
@@ -318,6 +315,7 @@ bool URailwayTrackEditing::Reverse(const TArray<FName>& TrackIds, FText& Error)
 		const auto Turned = Railway::Edit::Reverse(Desc, *View->Track);
 		Error = RailwayTrackText::Errors(Turned.Issues);
 		if (!Turned.IsValid()) return false;
+		Edit.Touch(View->Asset.Get());
 		auto& Stored = *View->Asset->FindTrack(Id);
 		const FRailwayStoredTrack Old = Stored;
 		RailwayTrackVisuals::Carry({{Old, View->Track->GetHorizontalLength(), Turned.Map}}, Stored, Railway::Edit::LengthOf(Turned.Track), Edit.Notes);

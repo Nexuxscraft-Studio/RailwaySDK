@@ -488,7 +488,9 @@ bool FGeoInputFileTest::RunTest(const FString&)
 	struct FAccepted { const TCHAR* What; FString Entry; const TCHAR* Relative; };
 	for (const FAccepted& C : TArray<FAccepted>{
 		{TEXT("absolute"), Root / TEXT("tile.tif"), TEXT("tile.tif")},
+#if PLATFORM_WINDOWS // elsewhere no absolute path starts with a backslash
 		{TEXT("backslashes"), (Root / TEXT("sub/deep.tif")).Replace(TEXT("/"), TEXT("\\")), TEXT("sub/deep.tif")},
+#endif
 		{TEXT("dot segments inside"), Root / TEXT("sub/../tile.tif"), TEXT("tile.tif")},
 		{TEXT("relative result of the file dialog"), Dialog, TEXT("tile.tif")},
 		{TEXT("file name"), TEXT("tile.tif"), TEXT("tile.tif")},

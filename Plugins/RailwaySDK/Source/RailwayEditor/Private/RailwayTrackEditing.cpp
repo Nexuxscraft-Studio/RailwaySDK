@@ -1131,12 +1131,11 @@ bool URailwayTrackEditing::Delete(const TArray<FRailwaySelectionItem>& Items, FT
 	}
 	FEdit Edit(*this, LOCTEXT("DeleteTrackUndo", "Delete Track"));
 	TArray<FRailwayStationChange> Moved;
-	for (const auto& Asset : Assets())
-		if (Asset.IsValid()) Edit.Touch(Asset.Get()); // connections may be in any of them
 	for (const auto& Entry : Gone)
 	{
 		const auto* View = Find(Entry.Key);
 		auto* Asset = View->Asset.Get();
+		Edit.Touch(Asset); // MoveEnds adds the files with connections. Any other file must not be part of the step: undo would reset it.
 		const FRailwayStoredTrack Old = *Asset->FindTrack(Entry.Key);
 		TArray<TPair<int32, int32>> Keep;
 		for (int32 I = 0; I < Entry.Value.Num(); ++I)

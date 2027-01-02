@@ -17,6 +17,30 @@ FString Fixture(const TCHAR* Name) { return IPluginManager::Get().FindPlugin(TEX
 
 }
 
+namespace
+{
+/** Stored values must be equal bit by bit everywhere. Evaluated ones were written on Windows, and sin and cos of other systems may round the last bit differently. */
+bool IsSameEvaluation(const FString& A, const FString& B)
+{
+#if PLATFORM_WINDOWS
+	return false;
+#else
+	FString NameA, NameB, BitsA, BitsB;
+	if (!A.StartsWith(TEXT("Evaluated ")) || !A.Split(TEXT("="), &NameA, &BitsA) || !B.Split(TEXT("="), &NameB, &BitsB) || NameA != NameB) return false;
+	TArray<FString> X, Y;
+	BitsA.ParseIntoArray(X, TEXT(" "));
+	BitsB.ParseIntoArray(Y, TEXT(" "));
+	if (X.Num() != 6 || Y.Num() != 6) return false;
+	for (int32 I = 0; I < 6; ++I)
+	{
+		const uint64 P = FCString::Strtoui64(*X[I], nullptr, 16), Q = FCString::Strtoui64(*Y[I], nullptr, 16);
+		if ((P > Q ? P - Q : Q - P) > 1) return false;
+	}
+	return true;
+#endif
+}
+}
+
 /** Files that Build 006.10 has really saved. Every value must be there, bit by bit, and nothing may be written. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTurnoutOldTracksTest, "Railway.Editor.Turnouts.OldTracks", RailwayTrackTest::TestFlags)
 bool FRailwayTurnoutOldTracksTest::RunTest(const FString&)
@@ -38,7 +62,7 @@ bool FRailwayTurnoutOldTracksTest::RunTest(const FString&)
 	TestTrue(TEXT("No turnouts"), Now.Remove(TEXT("Turnouts.Num=0")) == 1 && Now.Remove(TEXT("TurnoutConnections.Num=0")) == 1);
 	TestEqual(TEXT("Number of values"), Now.Num(), Expected.Num());
 	for (int32 I = 0; I < FMath::Min(Now.Num(), Expected.Num()); ++I)
-		if (Now[I] != Expected[I]) AddError(FString::Printf(TEXT("Changed: %s, before %s"), *Now[I], *Expected[I]));
+		if (Now[I] != Expected[I] && !IsSameEvaluation(Now[I], Expected[I])) AddError(FString::Printf(TEXT("Changed: %s, before %s"), *Now[I], *Expected[I]));
 	TArray<FText> Errors;
 	TestTrue(TEXT("Valid"), Asset->Validate(Errors));
 	for (const auto& E : Errors) AddError(E.ToString());

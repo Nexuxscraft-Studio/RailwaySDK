@@ -4,6 +4,8 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "RailwayEditorLog.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 
 const TArray<FString>& FRailwayContentFiles::Unreadable(bool bNow)
 {
@@ -13,7 +15,14 @@ const TArray<FString>& FRailwayContentFiles::Unreadable(bool bNow)
 	struct FUnknown { FString Package, File; FFile Info; };
 	TArray<FUnknown> Unknown;
 	int32 Count = 0;
-	const auto IsKnown = [&Registry](const FString& Package) { return Registry.DoesPackageExistOnDisk(FName(Package)) || FindPackage(nullptr, *Package); };
+	const auto IsKnown = [&Registry](const FString& Package)
+	{
+		if (Registry.DoesPackageExistOnDisk(FName(Package))) return true;
+		// An attempt to load a damaged file leaves an empty package in memory. That one says nothing about the file.
+		bool bContent = false;
+		if (UPackage* Loaded = FindPackage(nullptr, *Package)) ForEachObjectWithPackage(Loaded, [&bContent](UObject*) { bContent = true; return false; }, EGetObjectsFlags::None);
+		return bContent;
+	};
 	const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
 	const FString Extension = FPackageName::GetAssetPackageExtension();
 	TArray<FString> Roots;

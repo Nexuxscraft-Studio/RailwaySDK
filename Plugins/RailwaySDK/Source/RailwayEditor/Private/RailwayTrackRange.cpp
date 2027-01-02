@@ -162,7 +162,11 @@ void FRailwayTrackRange::OnSelectionChanged()
 		if (Set(Selected->Track, Selected->From, Selected->To, Ignored)) bFromSelection = Part.IsSet();
 		else Clear();
 	}
-	else if (Part && (bFromSelection || SelectedTrack() != Part->Track)) Clear();
+	else if (Part)
+	{
+		const FName Track = SelectedTrack(); // may bring news of changed tracks, and they may remove the range
+		if (Part && (bFromSelection || Track != Part->Track)) Clear();
+	}
 }
 
 /** A range that goes away would leave the whole track behind, so the user is told. */

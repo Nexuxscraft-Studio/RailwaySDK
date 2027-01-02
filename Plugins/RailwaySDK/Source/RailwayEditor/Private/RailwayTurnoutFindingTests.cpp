@@ -920,15 +920,59 @@ bool FRailwayFindingOldIdTest::RunTest(const FString& Command)
 	}
 	}
 	S.Changed();
-	Editing().RestoreActors(Error);
+	// Not RestoreActors: for the tracks added above it would be a step of its own, and Undo would only take that one back.
 	const auto Issues = [&] { return HasTrackIssue(TEXT("Track.SegmentTwice")) || HasTrackIssue(TEXT("Track.Duplicate")); };
 	TestFalse(TEXT("No ID is there twice"), Issues());
 	const auto Before = S.All();
 	const int32 Steps = UndoSteps();
 	TestTrue(TEXT("The engine does it"), bUndo ? Undo() : Redo());
 	Editing().SettleHistory();
-	TestTrue(TEXT("It was taken back"), S.All() == Before && UndoSteps() == Steps);
+	TestTrue(TEXT("It was taken back"), S.All() == Before);
+	TestEqual(TEXT("The step is still in the history"), UndoSteps(), Steps);
 	TestFalse(TEXT("Still no ID twice"), Issues());
+	return true;
+}
+
+/** N5: a step only contains the files that it changes, so its undo leaves what was added to another file afterwards. */
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRailwayFindingOtherFileTest, "Railway.Editor.TurnoutFindings.N5OtherFile", RailwayTrackTest::TestFlags)
+void FRailwayFindingOtherFileTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+{
+	Names = {TEXT("Delete"), TEXT("Split"), TEXT("Join"), TEXT("Reverse")};
+	for (int32 I = 0; I < Names.Num(); ++I) Commands.Add(FString::FromInt(I));
+}
+bool FRailwayFindingOtherFileTest::RunTest(const FString& Command)
+{
+	using namespace RailwayTurnoutFindingTest;
+	const int32 Case = FCString::Atoi(*Command);
+	FText Error;
+	FSetup S(*this);
+	const FName Main = S.Line(*S.A, {0, 0}, 0, 0, {100}), Next = S.Line(*S.A, {100, 0}, 0, 0, {100});
+	S.Line(*S.B, {0, 50}, 0, 0, {60});
+	S.Joint(*S.A, Main, EEnd::End, Next, EEnd::Start);
+	S.Changed();
+	Editing().RestoreActors(Error);
+	const auto Old = Describe(*S.A);
+	bool bDone = false;
+	switch (Case)
+	{
+	case 0: bDone = Editing().Delete({{RailwaySelection::Track, Main.ToString()}}, Error); break;
+	case 1: bDone = Editing().Split(Main, 50, Error); break;
+	case 2: bDone = Editing().Join(Main, Next, Error); break;
+	default: bDone = Editing().Reverse({Main}, Error);
+	}
+	TestTrue(TEXT("Done: ") + Error.ToString(), bDone);
+	const auto New = Describe(*S.A);
+	S.Line(*S.B, {0, 80}, 0, 0, {60});
+	S.Changed();
+	const auto Other = Describe(*S.B);
+	TestTrue(TEXT("Undo"), Undo());
+	Editing().SettleHistory();
+	TestTrue(TEXT("The step is undone"), Describe(*S.A) == Old);
+	TestTrue(TEXT("The other file keeps its new track"), Describe(*S.B) == Other);
+	TestTrue(TEXT("Redo"), Redo());
+	Editing().SettleHistory();
+	TestTrue(TEXT("Done again"), Describe(*S.A) == New);
+	TestTrue(TEXT("The other file still has it"), Describe(*S.B) == Other);
 	return true;
 }
 

@@ -134,7 +134,7 @@ bool FRailwayTurnoutUnreadableTest::RunTest(const FString&)
 	{
 		TArray<uint8> Bytes;
 		FFileHelper::LoadFileToArray(Bytes, *Files.File(Name));
-		Bytes.SetNum(FMath::Min(Keep, Bytes.Num()));
+		Bytes.SetNum(Keep < 0 ? FMath::Max(0, Bytes.Num() + Keep) : FMath::Min(Keep, Bytes.Num()));
 		FFileHelper::SaveArrayToFile(Bytes, *Files.File(Name));
 	};
 	const auto Blocked = [&](const TCHAR* What, const TCHAR* Name)
@@ -155,7 +155,7 @@ bool FRailwayTurnoutUnreadableTest::RunTest(const FString&)
 	if (!SaveTracks(TEXT("Own"), Route) || !SaveTracks(TEXT("Foreign"), FSoftObjectPath(TEXT("/Game/RailwaySchemaFixture/Route.Route")))) return false;
 	Registry.ScanFilesSynchronous({Files.File(TEXT("Own")), Files.File(TEXT("Foreign"))}, true);
 	Damage(TEXT("Own"), 1500);
-	Damage(TEXT("Foreign"), 1500);
+	Damage(TEXT("Foreign"), -16); // from the end: its header must stay readable, or nobody could tell that it belongs to another route
 	Blocked(TEXT("Damaged content"), TEXT("Own"));
 	const auto Remove = [&](const TCHAR* Name)
 	{
