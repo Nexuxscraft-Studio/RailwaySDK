@@ -3,6 +3,8 @@
 ## Changes and architecture impact
 
 ## Verification
+- Platform, UE/compiler, RHI and exact tested revision:
+- Linux checks / Windows checks (each separately):
 - Commands and observed results:
 - Checks NOT RUN and reason:
 - Data provenance / assumptions:

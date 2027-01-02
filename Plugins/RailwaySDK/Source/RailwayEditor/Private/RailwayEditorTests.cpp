@@ -377,7 +377,7 @@ bool FRailwayEditorModeTest::RunTest(const FString&)
 	TestFalse(TEXT("No tool is left over"), !Mode || Mode->IsRunning(Tool.Id));
 
 	// Input for the documentation: which planned keys does the engine already use?
-	for (const FKey Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::C, EKeys::X, EKeys::Tab, EKeys::Enter, EKeys::Escape, EKeys::F, EKeys::I, EKeys::Delete})
+	for (const FKey& Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::C, EKeys::X, EKeys::Tab, EKeys::Enter, EKeys::Escape, EKeys::F, EKeys::I, EKeys::Delete})
 		for (const FName Name : {FName("LevelEditor"), FName("LevelViewport"), FName("EditorViewport"), FName("MainFrame"), FName("GenericCommands"), FName("StandardToolCommands")})
 			if (const auto Used = FInputBindingManager::Get().FindCommandInContext(Name, FInputChord(Key), false))
 				AddInfo(FString::Printf(TEXT("Key %s is used by %s.%s"), *Key.ToString(), *Name.ToString(), *Used->GetCommandName().ToString()));
