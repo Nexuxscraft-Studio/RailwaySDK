@@ -64,7 +64,7 @@ Used as recommended by 007.2, without objection so far: DD-O4, MAT-O4, MAT-O5, P
 
 Used as recommended by 007.3 and not confirmed separately: VT-O1, VT-O4 (test procedure, carried out).
 
-Used as recommended by 007.4 and **not confirmed yet**: TI-O2 (`RemoveTurnout` makes the track continuous, `DeleteTurnout` leaves a gap). TI-O3: a placed turnout cannot be changed yet; only its rule for the neighbours is in effect, no connected end is moved. The differences E1–E5 of the [report](BUILD007_04_IMPLEMENTATION.md) are open too.
+**Confirmed by the owner on 2027-01-02, as implemented in 007.4:** TI-O2 (`RemoveTurnout` makes the track continuous, `DeleteTurnout` leaves a gap). TI-O3: a placed turnout cannot be changed yet; only its rule for the neighbours is in effect, no connected end is moved. The differences E1–E5 of the [report](BUILD007_04_IMPLEMENTATION.md) are accepted too.
 
 Open since the review by Codex: should a route save a list of its geometry packages? Then an unreadable file of another route would not have to block changes. It would change the project format, so nothing was done. Until then every unreadable asset file in the project blocks.
 

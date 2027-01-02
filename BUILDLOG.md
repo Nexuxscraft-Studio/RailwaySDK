@@ -924,7 +924,7 @@ See [implementation and tests](Docs/RailwayTurnouts/BUILD007_03_IMPLEMENTATION.m
 Found on the way: three tests `Railway.Editor.Wizard.*` fail because a file is in use; they fail on `197986b` too.
 Status: merged (PR 58, `5db39e0`).
 
-## Build 007.4 — connection of turnouts with track (in review)
+## Build 007.4 — connection of turnouts with track
 
 Branch `feature/build007-04-track-integration` from `master` at `5db39e0` (007.3 merged, PR 58). Date: 2026-12-31. All dimensions are synthetic.
 
@@ -937,7 +937,7 @@ Checks: `RailwaySDKEditor Win64 Development` compiled with `-DisableAdaptiveUnit
 NOT RUN: Shipping, cook, package, D3D12, editor window, the other historic regression tests.
 See [implementation and tests](Docs/RailwayTurnouts/BUILD007_04_IMPLEMENTATION.md), [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_REVIEW.md).
 2027-01-01: review by [Codex](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CODEX_REVIEW.md) of `e2c3bcf`: five high, two medium and two low findings, no merge of that state. All nine confirmed and [corrected](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CORRECTIONS.md); tests written first failed on the old code for H1–H5, M1 and M2. Final code: editor compiled; NullRHI 36 of 36, 38 of 38, 95 of 95, 41 of 41, 10 of 10 and 14 of 14; TurnoutCore 29 of 29, TrackCore 0 failures; group with saved terrain 9 of 10. Three terrain tests fail now and then, two of them on 007.3 too; cause unknown. No D3D12 run. Codex has not examined the corrections.
-Status: draft pull request, waits for the owner's approval. 007.5 is not started.
+Status: merged (PR 59); see the entries of 2027-01-02 below.
 
 ## Status correction and development platform update (2027-01-02)
 
@@ -964,7 +964,8 @@ Static review of `072c937`: one high (N6) and one medium finding (N7), merge to 
 
 Checks: `RailwaySDKEditor Linux Development` compiled; NullRHI 281 of 281 in eight groups (one test in two of them), without the Wizard.
 NOT RUN: Windows, Wizard, GPU, undo by hand in the editor window, Shipping, cook, package.
-Status: waits for an independent review of these corrections and for the owner. 007.5 is not started.
+Final [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CODEX_REVIEW_4.md) of `66dbf0b` by Codex: GO, 14 of 14 tests run independently. The owner confirmed TI-O2, TI-O3 and E1–E5, does not require Windows for this approval, and approved the merge.
+Status: merged (PR 59). The NOT RUN list stays open. 007.5 is not started.
 
 ## Linux PROJ follow-up to PR #60 (2027-01-02)
 
