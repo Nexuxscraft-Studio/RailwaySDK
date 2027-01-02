@@ -273,7 +273,7 @@ TSharedRef<SWidget> SRailwayRouteWizard::UndoView()
 		Box->AddSlot().AutoHeight().Padding(0, 8, 0, 4)[SNew(STextBlock).Text(Text).AutoWrapText(true)];
 		const auto IsTerrain = [bRemove](const auto& Item) { return Item.bRemove == bRemove && Item.bTerrain; };
 		if (const auto* First = Plan.FindByPredicate(IsTerrain))
-			Box->AddSlot().AutoHeight().Padding(12, 2)[Paragraph(FText::Format(bRemove ? LOCTEXT("UndoTerrain", "The generated terrain of the level: {0} files{1}") : LOCTEXT("UndoTerrainStays", "The generated terrain of the level: {0} files  ({2})"), Algo::CountIf(Plan, IsTerrain),
+			Box->AddSlot().AutoHeight().Padding(12, 2)[Paragraph(FText::Format(bRemove ? LOCTEXT("UndoTerrain", "The generated terrain of the level: {0} files{1}") : LOCTEXT("UndoTerrainStays", "The generated terrain of the level: {0} files  ({2})"), static_cast<int64>(Algo::CountIf(Plan, IsTerrain)),
 				Plan.ContainsByPredicate([&](const auto& Item) { return IsTerrain(Item) && Item.bUnverified; }) ? LOCTEXT("UndoTerrainUnverified", ", some made by the interrupted step, please check") : FText(), First->Reason), true)];
 		for (const auto& Item : Plan)
 			if (Item.bRemove == bRemove && (!Item.bTerrain || (bRemove && Item.bUnverified)))
@@ -325,7 +325,7 @@ TSharedRef<SWidget> SRailwayRouteWizard::DoneView()
 		if (Geodata->IsCurrent()) Lines = RailwayGeodataUi::DescribeCoverage(*Geodata->Check);
 		else // continued after an interruption: this window has not checked the files itself
 			for (const auto* Manifest : FRailwayGeodataImport::FindManifests(FName(Inputs.RouteId)))
-				Lines.Add(FText::Format(LOCTEXT("DoneTiles", "{0} of {1} tiles are complete. Details: Tools > Railway > Import Geodata."), Algo::CountIf(Manifest->Tiles, [](const auto& Tile) { return Tile.Coverage == ERailwayTileCoverage::Full; }), Manifest->Tiles.Num()));
+				Lines.Add(FText::Format(LOCTEXT("DoneTiles", "{0} of {1} tiles are complete. Details: Tools > Railway > Import Geodata."), static_cast<int64>(Algo::CountIf(Manifest->Tiles, [](const auto& Tile) { return Tile.Coverage == ERailwayTileCoverage::Full; })), Manifest->Tiles.Num()));
 		Section(LOCTEXT("DoneGeodata", "Geodata, checked and assigned"), Lines);
 	}
 	const bool bTerrain = RailwayWizard::WantsTerrain(Inputs);
