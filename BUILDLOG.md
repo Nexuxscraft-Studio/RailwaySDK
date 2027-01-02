@@ -947,6 +947,17 @@ Owner switched the primary development machine to native Kubuntu 26.04 LTS, UE 5
 
 This maintenance change reproduces those three source edits and updates the shared development instructions and status documents; no feature build number, schema, runtime architecture or Windows support is changed. Full Linux automation, Linux Shipping/cook/package, post-change Windows regression, and a validated Linux GPU test wrapper remain open. NOT RUN on this PR: Unreal compilation, automation, editor, GPU, Shipping, cook or packaging. See [development setup](Docs/DEVELOPMENT_SETUP.md).
 
+## Build 007.4 — second review and first Linux run (2027-01-02)
+
+Codex [re-reviewed](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CODEX_NACHREVIEW.md) `ca82238`: NO-GO with two high (N1, N2) and three medium findings (N3–N5). Corrections on branch `feature/build007-04-linux`, with `master` at `168f1ae` merged; see the [answer](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CORRECTIONS_2.md).
+
+- N1–N5 corrected. Delete, Split, Join and Reverse no longer record files they do not change, because their undo removed later work in those files.
+- Two product faults found by the first Linux run: a crash when the selection changes while a range is set, and a damaged file that no longer blocked changes after an attempt to load it. Three tests adapted to Linux.
+
+Checks: `RailwaySDKEditor Linux Development` compiled; NullRHI 268 of 268 in eight groups (one test in two of them), without the Wizard; TrackCore 0 failures, TurnoutCore 29 of 29 with g++.
+NOT RUN: Windows with these changes, Wizard, GPU, undo by hand in the editor window, Shipping, cook, package.
+Status: the NO-GO stands until the corrections are reviewed independently. 007.5 is not started.
+
 ## Linux PROJ follow-up to PR #60 (2027-01-02)
 
 Based on 5fb6cc4. Linux x64 uses UE's overlay-x64-linux PROJ and SQLite archives and OpenSSL SHA-256 for GCG grids. Win64 retains BCrypt. The first rerun passed CrsRegistry but five Wizard tests failed with shared route IDs. Wizard fixtures now use trailing GUID digits to avoid the shared time prefix. Assertions are unchanged.
