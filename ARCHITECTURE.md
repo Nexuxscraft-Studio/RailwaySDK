@@ -1,6 +1,6 @@
 # RailwaySDK architecture V1.6
 
-Status: agreed direction and proposed interfaces, not an implementation inventory. UE 5.9 is the chosen target; verify the installed patch version, compiler and optional plugin compatibility before compiling.
+Status: agreed direction and proposed interfaces, not an implementation inventory. UE 5.9 is the chosen target; verify the installed patch version, compiler and optional plugin compatibility before compiling. As of 2027-01-02, native Linux x64 (Clang/Vulkan) is the primary development platform and Win64 (MSVC/D3D12) remains a maintained target. Platform-specific build/test adapters must not change portable C++ geometry, saved schemas or runtime/editor boundaries. See [development setup](Docs/DEVELOPMENT_SETUP.md).
 
 ## System boundaries
 
@@ -113,7 +113,7 @@ The RailwayEditor architecture is specified in `Docs/RailwayEditor/` (start with
 
 ### Build 007 RailwayTurnouts (proposed)
 
-The RailwayTurnouts architecture is specified in `Docs/RailwayTurnouts/` (start with [ARCHITECTURE](Docs/RailwayTurnouts/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayTurnouts/DECISIONS.md)). The owner approved the decisions needed for 007.2 on 2026-12-29. The engine-free mathematics (007.2) the definitions and saved data (007.3) and the connection with track (007.4, in review) are implemented; the other points are proposals for later sub-builds.
+The RailwayTurnouts architecture is specified in `Docs/RailwayTurnouts/` (start with [ARCHITECTURE](Docs/RailwayTurnouts/ARCHITECTURE.md); decisions in [DECISIONS](Docs/RailwayTurnouts/DECISIONS.md)). The owner approved the decisions needed for 007.2 on 2026-12-29. The engine-free mathematics (007.2) and the definitions and saved data (007.3) are merged. Track integration (007.4) is implemented in draft PR #59 and awaits independent re-review and owner approval; the other points are proposals for later sub-builds.
 
 - A turnout is an entity of its own with ports and **paths that are normal RailwayTrack alignments**. It replaces an interval of a track. Rails, frog, blades and flangeways are calculated from the paths; the stored paths decide where the track lies.
 - New runtime module `RailwayTurnouts` (engine-free `TurnoutCore/` plus `TurnoutUnreal/`) above RailwayTrack. RailwayRendering, RailwayEditor and later RailwayPhysics read its layout and state. RailwayTrack stores the data of placed turnouts in the geometry asset (schema 3) but knows no turnout logic.

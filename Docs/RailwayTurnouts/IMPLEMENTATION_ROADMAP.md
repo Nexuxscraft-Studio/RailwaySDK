@@ -1,6 +1,6 @@
 # RailwayTurnouts — implementation roadmap
 
-Status: **proposal (P)**, needs the owner's approval. 007.2 is merged ([report](BUILD007_02_IMPLEMENTATION.md)); 007.3 is merged ([report](BUILD007_03_IMPLEMENTATION.md)); 007.4 is implemented and waits for approval ([report](BUILD007_04_IMPLEMENTATION.md)); 007.5 and later are not started. Each sub-build has its own branch, draft pull request, tests, independent review and approval, as in Build 006.
+Status (2027-01-02): 007.1 architecture approved; 007.2 ([report](BUILD007_02_IMPLEMENTATION.md), PR 57) and 007.3 ([report](BUILD007_03_IMPLEMENTATION.md), PR 58) merged. 007.4 track integration is in [draft PR 59](https://github.com/Nexuxscraft-Studio/RailwaySDK/pull/59): author corrections after independent review pushed, independent re-review and owner approval pending. 007.5–007.10 not started. The sequence and scope below are unchanged. Native Linux is now the primary development platform; Windows remains supported ([development setup](../DEVELOPMENT_SETUP.md)). Each sub-build has its own branch, draft pull request, tests, independent review and approval, as in Build 006.
 
 ## 1. Sub-builds
 

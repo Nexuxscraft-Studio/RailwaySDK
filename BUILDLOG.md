@@ -938,3 +938,17 @@ NOT RUN: Shipping, cook, package, D3D12, editor window, the other historic regre
 See [implementation and tests](Docs/RailwayTurnouts/BUILD007_04_IMPLEMENTATION.md), [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_REVIEW.md).
 2027-01-01: review by [Codex](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CODEX_REVIEW.md) of `e2c3bcf`: five high, two medium and two low findings, no merge of that state. All nine confirmed and [corrected](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CORRECTIONS.md); tests written first failed on the old code for H1–H5, M1 and M2. Final code: editor compiled; NullRHI 36 of 36, 38 of 38, 95 of 95, 41 of 41, 10 of 10 and 14 of 14; TurnoutCore 29 of 29, TrackCore 0 failures; group with saved terrain 9 of 10. Three terrain tests fail now and then, two of them on 007.3 too; cause unknown. No D3D12 run. Codex has not examined the corrections.
 Status: draft pull request, waits for the owner's approval. 007.5 is not started.
+
+## Status correction and development platform update (2027-01-02)
+
+GitHub master at `5db39e0`: 007.3 merged via PR #58 after the independent Codex re-review of `97ef7f8` (GO; partial M4/L2 limitations were not merge blockers). 007.4 remains in draft PR #59, head `ca822387`: author corrections follow the independent NO-GO of `e2c3bcf`. The corrections and their test evidence require independent re-review and owner approval before merge. 007.5 has not started. See the [roadmap](ROADMAP.md); this entry does not supersede the review gate.
+
+Owner switched the primary development machine to native Kubuntu 26.04 LTS, UE 5.9.0, Clang 20.1.8 and AMDGPU/RADV. Windows remains a supported target. The owner reported a successful native Linux Development Editor build after three small source fixes (FKey const reference, two explicit int64 format arguments and a unique ETrackHandleKind alias), an incremental build of 8/8 actions in 49.90 s, editor launch, opening an existing level, terrain and track rendering, interactive track laying and rejection of an invalid segment in the tested case. The exact local commit and logs were not supplied. These are owner-reported checks, not new runs on this PR.
+
+This maintenance change reproduces those three source edits and updates the shared development instructions and status documents; no feature build number, schema, runtime architecture or Windows support is changed. Full Linux automation, Linux Shipping/cook/package, post-change Windows regression, and a validated Linux GPU test wrapper remain open. NOT RUN on this PR: Unreal compilation, automation, editor, GPU, Shipping, cook or packaging. See [development setup](Docs/DEVELOPMENT_SETUP.md).
+
+## Linux PROJ follow-up to PR #60 (2027-01-02)
+
+Based on 5fb6cc4. Linux x64 uses UE's overlay-x64-linux PROJ and SQLite archives and OpenSSL SHA-256 for GCG grids. Win64 retains BCrypt. The first rerun passed CrsRegistry but five Wizard tests failed with shared route IDs. Wizard fixtures now use trailing GUID digits to avoid the shared time prefix. Assertions are unchanged.
+
+Ubuntu 26.04.1 x64, UE 5.9.0, Clang 20.1.8. RailwaySDKEditor Linux Development passed. One UnrealEditor-Cmd -NullRHI run repeated the 25 checks in the PR validation comment plus Railway.Geo.CrsRegistry. All 26 passed, including all eight previous failures. Seven Wizard tests logged warnings including missing watched directories, empty package names and malformed JSON. Exit 0, none skipped. NOT RUN here — Windows, GPU, external BKG controls, Shipping and packaging.

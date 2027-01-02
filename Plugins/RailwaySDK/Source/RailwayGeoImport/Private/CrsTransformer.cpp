@@ -9,8 +9,12 @@
 #if RAILWAY_WITH_PROJ
 THIRD_PARTY_INCLUDES_START
 #include <proj.h>
+#if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
 #include <bcrypt.h>
+#else
+#include <openssl/sha.h>
+#endif
 THIRD_PARTY_INCLUDES_END
 #endif
 
@@ -189,7 +193,11 @@ public:
         TArray<uint8> Bytes;
         if (!FFileHelper::LoadFileToArray(Bytes, *Policy.Gcg2016Path) || Bytes.Num() != Size) return false;
         uint8 Digest[32];
+#if PLATFORM_WINDOWS
         if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, Bytes.GetData(), Bytes.Num(), Digest, sizeof Digest) < 0)
+#else
+        if (!SHA256(Bytes.GetData(), Bytes.Num(), Digest))
+#endif
             return false;
         Hash = BytesToHex(Digest, sizeof Digest);
         if (!Hash.Equals(Policy.Gcg2016Sha256, ESearchCase::IgnoreCase)) return false;
