@@ -1,6 +1,6 @@
 # RailwayTurnouts — connection with track
 
-Status: specification of Build 007.1. **Implemented in 007.3: §2 and the data of §3, with `JointAt`** ([report](BUILD007_03_IMPLEMENTATION.md)). Inserting and changing track are not implemented (007.4). Code sketches are proposals. B, P and O as in [ARCHITECTURE](ARCHITECTURE.md). Statements about today's behaviour were read in the code (file and function are named), not tested again.
+Status: specification of Build 007.1. **Implemented in 007.3: §2 and the data of §3, with `JointAt`** ([report](BUILD007_03_IMPLEMENTATION.md)). **Implemented in 007.4: cutting, inserting, removing and changing track beside turnouts** ([report](BUILD007_04_IMPLEMENTATION.md), differences in its §8). Moving and updating a placed turnout are not implemented (007.9). Code sketches are proposals. B, P and O as in [ARCHITECTURE](ARCHITECTURE.md). Statements about today's behaviour were read in the code (file and function are named), not tested again.
 
 Short names: `Editing` = `RailwayTrackEditing.cpp`, `Changing` = `RailwayTrackChanging.cpp`, `EditCore` = `EditCore/TrackGeometryEdit.cpp`, all in RailwayEditor. `T1`, `T2` = the track before and behind the turnout, in the stations of the old track.
 

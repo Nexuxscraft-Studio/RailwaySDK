@@ -1,75 +1,82 @@
 // Changes of laid track as undo steps: geometry, split, join and reverse. The mathematics is in EditCore/TrackGeometryEdit.
+#include "RailwayTrackChangeTools.h"
 #include "RailwayTrackEditStep.h"
 #include "RailwayTrackText.h"
 #include "RailwayVisualDefinitions.h"
-#include "TrackUnreal/RailwayTrackConversion.h"
 
 #define LOCTEXT_NAMESPACE "RailwayEditor"
 
 using namespace Railway::Track;
 using Railway::Edit::FStationPiece;
 
+using namespace RailwayTrackChange;
+
 namespace
 {
-FTrackElementId NewChangeId() { return Unreal::ToElementId(FGuid::NewGuid()); }
-
-std::shared_ptr<const FTrackAlignment> BuildDesc(const FTrackAlignmentDesc& Desc)
-{
-	FTrackBuildReport Report;
-	return FTrackAlignmentBuilder::Build(Desc, {}, Report);
-}
-
 FText NameOfTrack(const FRailwayTrackView* View)
 {
 	const auto* Stored = View ? View->Stored() : nullptr;
 	return Stored ? Stored->DisplayName : LOCTEXT("MissingTrack", "missing track");
 }
-
-TArray<FStationPiece> ToArray(const std::vector<FStationPiece>& Map)
-{
-	TArray<FStationPiece> Result;
-	for (const auto& Piece : Map) Result.Add(Piece);
-	return Result;
-}
-
-/** Geometry, sections and direction of a turned track. Connections and constructions are not part of it. */
-void TurnStored(FRailwayStoredTrack& Track, const FTrackAlignmentDesc& Turned)
-{
-	Unreal::FromDesc(Turned, Track.Data);
-	for (auto& Section : Track.Sections) Swap(Section.FirstElement, Section.LastElement);
-	Algo::Reverse(Track.Sections);
-}
-
-ERailwayTrackEnd OtherEnd(ERailwayTrackEnd End) { return End == ERailwayTrackEnd::Start ? ERailwayTrackEnd::End : ERailwayTrackEnd::Start; }
 }
 
 TArray<FText> URailwayTrackEditing::BrokenBy(const TMap<FName, const FTrackAlignment*>& Changed, TArray<FText>* Warnings)
 {
 	TArray<FText> Broken;
 	Update();
-	for (const auto& Asset : Assets())
+	/** The end with the new geometry. False: nothing of it changes. */
+	const auto Renew = [&](FRailwayEndView& View)
 	{
-		if (!Asset.IsValid()) continue;
-		for (const auto& C : Asset->Connections)
+		bool bNew = false;
+		for (auto& State : View.States)
 		{
-			const auto *NewA = Changed.FindRef(C.TrackA), *NewB = Changed.FindRef(C.TrackB);
-			if (!NewA && !NewB) continue;
-			const auto *A = Find(C.TrackA), *B = Find(C.TrackB);
-			if (!A || !B || !A->Track || !B->Track) continue; // broken before, reported by the validation
-			const auto Leaving = [](const FTrackAlignment& Track, ERailwayTrackEnd End)
+			const auto* New = Changed.FindRef(State.Path);
+			if (!New) continue;
+			bNew = true;
+			bool bStart = View.End.End == ERailwayTrackEnd::Start;
+			if (View.End.IsPort())
 			{
-				const auto State = Railway::Edit::EndOf(Track, End == ERailwayTrackEnd::Start);
-				return End == ERailwayTrackEnd::Start ? Railway::Edit::Reverse(State) : State;
-			};
-			const auto Fits = [&](const FTrackAlignment& X, const FTrackAlignment& Y) { return WhyNotFitting(Leaving(X, C.EndA), Leaving(Y, C.EndB), A->Data.GaugeMeters, B->Data.GaugeMeters); };
-			const FText Why = Fits(NewA ? *NewA : *A->Track, NewB ? *NewB : *B->Track);
-			const auto Steps = [&](const FTrackAlignment& X, const FTrackAlignment& Y) { return Railway::Edit::Compare(Leaving(X, C.EndA), Leaving(Y, C.EndB)).HasCurvatureStep(); };
-			if (Warnings && Why.IsEmpty() && Steps(NewA ? *NewA : *A->Track, NewB ? *NewB : *B->Track) && !Steps(*A->Track, *B->Track))
-				Warnings->Add(FText::Format(LOCTEXT("WouldStep", "The curvature would change suddenly at the connection between '{0}' and '{1}'."), NameOfTrack(A), NameOfTrack(B)));
-			if (Why.IsEmpty() || !Fits(*A->Track, *B->Track).IsEmpty()) continue;
-			Broken.Add(FText::Format(LOCTEXT("WouldBreak", "The connection between '{0}' and '{1}' would be torn apart. {2} Keep the connected end in its place, or disconnect the tracks first."), NameOfTrack(A), NameOfTrack(B), Why));
+				const auto* Path = FindTurnout(View.End.Port.Turnout)->Data.Paths.FindByPredicate([&State](const auto& P) { return P.Data.SegmentId == State.Path; });
+				bStart = Path && Path->FromPort == View.End.Port.Port;
+			}
+			const auto End = Railway::Edit::EndOf(*New, bStart);
+			State.Leaving = bStart ? Railway::Edit::Reverse(End) : End;
 		}
-	}
+		return bNew;
+	};
+	Unreal::ForEachJoint(Loaded(), [&](const auto&, const FGuid&, const FRailwayJointEnd& EndA, const FRailwayJointEnd& EndB)
+	{
+		const auto IsNew = [&](const FRailwayJointEnd& End) { return End.IsPort() || Changed.Contains(End.Track); };
+		if (!IsNew(EndA) && !IsNew(EndB)) return;
+		const auto A = LookAt(EndA), B = LookAt(EndB);
+		if (A.IsSet() != B.IsSet())
+		{
+			// What cannot be read keeps its place. If it is repaired later, its neighbour must still be there.
+			const auto& Lost = A ? EndB : EndA;
+			const auto* Turnout = Lost.IsPort() ? FindTurnout(Lost.Port.Turnout) : nullptr;
+			auto New = A ? *A : *B;
+			const auto Old = New;
+			if (Renew(New) && !FJointCheck::IsSamePlace(Old, New))
+				Broken.Add(Turnout ? FText::Format(LOCTEXT("WouldLeave", "'{0}' is connected with '{1}', whose saved paths are damaged. Its end cannot be moved. Repair the turnout, or disconnect it first."), Old.Name, Turnout->Name())
+					: FText::Format(LOCTEXT("WouldLeaveLost", "'{0}' is connected with something that does not exist or is not valid ({1}). Its end cannot be moved. Repair it, or disconnect it first."), Old.Name, FText::FromString(Lost.ToString())));
+		}
+		if (!A || !B) return; // broken before, reported by the validation
+		auto NewA = *A, NewB = *B;
+		const bool bA = Renew(NewA), bB = Renew(NewB);
+		if (!bA && !bB) return;
+		bool bStep = false, bStepBefore = false;
+		const FText Why = WhyNotMeeting(NewA, NewB, &bStep), Before = WhyNotMeeting(*A, *B, &bStepBefore);
+		if (Warnings && Why.IsEmpty() && bStep && !bStepBefore)
+			Warnings->Add(FText::Format(LOCTEXT("WouldStep", "The curvature would change suddenly at the connection between '{0}' and '{1}'."), A->Name, B->Name));
+		if (Why.IsEmpty()) return;
+		if (!Before.IsEmpty())
+		{
+			if (FJointCheck::FMisfit(NewA, NewB).IsWorseThan(FJointCheck::FMisfit(*A, *B)))
+				Broken.Add(FText::Format(LOCTEXT("WouldWorsen", "The connection between '{0}' and '{1}' is damaged already and would get worse. {2} Repair it, or disconnect the tracks first."), A->Name, B->Name, Why));
+			return;
+		}
+		Broken.Add(FText::Format(LOCTEXT("WouldBreak", "The connection between '{0}' and '{1}' would be torn apart. {2} Keep the connected end in its place, or disconnect the tracks first."), A->Name, B->Name, Why));
+	});
 	return Broken;
 }
 
@@ -86,7 +93,7 @@ bool URailwayTrackEditing::Apply(const TArray<FRailwayTrackChange>& Changes, con
 			Error = LOCTEXT("ChangeOutdated", "The track was changed in the meantime, so the preview does not fit any more. Nothing was changed.");
 			return false;
 		}
-		auto& Track = Built.Add(Change.Track, BuildDesc(Change.Desc));
+		auto& Track = Built.Add(Change.Track, Build(Change.Desc));
 		if (!Track)
 		{
 			Error = LOCTEXT("ChangeNotBuilt", "The new geometry is not valid. Nothing was changed.");
@@ -133,15 +140,14 @@ bool URailwayTrackEditing::Split(FName TrackId, double Station, FText& Error, FN
 		Error = LOCTEXT("SplitInvalid", "Choose a place on a valid track first.");
 		return false;
 	}
-	const auto Cut = Railway::Edit::Split(Desc, *View->Track, Station, NewChangeId);
+	const auto Cut = Railway::Edit::Split(Desc, *View->Track, Station, NewId);
 	Error = RailwayTrackText::Errors(Cut.Issues);
 	if (!Cut.IsValid()) return false;
 
 	auto* Asset = View->Asset.Get();
 	const FRailwayStoredTrack Old = *Asset->FindTrack(TrackId);
 	FEdit Edit(*this, LOCTEXT("SplitUndo", "Split Track"));
-	for (const auto& Any : Assets())
-		if (Any.IsValid()) Edit.Touch(Any.Get()); // connections may be in any of them
+	Edit.Touch(Asset); // and MoveEnds the files with connections
 	FRailwayStoredTrack First = Old, Second = Old;
 	Unreal::FromDesc(Cut.First, First.Data);
 	Unreal::FromDesc(Cut.Second, Second.Data);
@@ -149,48 +155,23 @@ bool URailwayTrackEditing::Split(FName TrackId, double Station, FText& Error, FN
 	RailwayTrackVisuals::Carry({{Old, Length, Cut.FirstMap}}, First, Railway::Edit::LengthOf(Cut.First), Edit.Notes);
 	RailwayTrackVisuals::Carry({{Old, Length, Cut.SecondMap}}, Second, Railway::Edit::LengthOf(Cut.Second), Edit.Notes);
 	Second.Data.SegmentId = URailwayTrackGeometryDefinition::NewTrackId();
-	for (int32 N = 2;; ++N)
-	{
-		Second.DisplayName = FText::Format(LOCTEXT("PieceName", "{0} ({1})"), Old.DisplayName, N);
-		if (!Views.ContainsByPredicate([&Second](const auto& V) { const auto* S = V.Stored(); return S && S->DisplayName.EqualTo(Second.DisplayName); })) break;
-	}
-	First.Sections.Reset();
-	Second.Sections.Reset();
-	const int32 LastOfFirst = int32(Cut.Element), FirstOfSecond = LastOfFirst + (Cut.bInside ? 0 : 1);
-	const auto IdInSecond = [&](int32 Element) { return Second.Data.HorizontalElements[Element - FirstOfSecond].ElementId; };
-	for (const auto& Section : Old.Sections)
-	{
-		const int32 From = Old.FindElement(Section.FirstElement), To = Old.FindElement(Section.LastElement);
-		if (From <= LastOfFirst)
-		{
-			auto& Part = First.Sections.Add_GetRef(Section);
-			Part.LastElement = Old.Data.HorizontalElements[FMath::Min(To, LastOfFirst)].ElementId;
-		}
-		if (To >= FirstOfSecond)
-		{
-			auto& Part = Second.Sections.Add_GetRef(Section);
-			Part.FirstElement = IdInSecond(FMath::Max(From, FirstOfSecond));
-			Part.LastElement = IdInSecond(To);
-			if (From <= LastOfFirst) Part.SectionId = FGuid::NewGuid(); // the ID stays in the first part
-		}
-	}
-	for (const auto& Any : Assets())
-	{
-		if (!Any.IsValid()) continue;
-		for (auto& C : Any->Connections)
-		{
-			if (C.TrackA == TrackId && C.EndA == ERailwayTrackEnd::End) C.TrackA = Second.Data.SegmentId;
-			if (C.TrackB == TrackId && C.EndB == ERailwayTrackEnd::End) C.TrackB = Second.Data.SegmentId;
-		}
-	}
+	Second.DisplayName = PieceName(Old.DisplayName, Views);
+	TSet<FGuid> Used;
+	CutSections(Old, 0, First, Used);
+	CutSections(Old, int32(Cut.Element) + (Cut.bInside ? 0 : 1), Second, Used);
 	const int32 Index = Asset->Tracks.IndexOfByPredicate([&](const auto& T) { return T.Data.SegmentId == TrackId; });
 	Asset->Tracks[Index] = First;
 	Asset->Tracks.Insert(Second, Index + 1);
+	Edit.MoveEnds([&](FRailwayJointEnd& End)
+	{
+		if (End == FRailwayJointEnd(TrackId, ERailwayTrackEnd::End)) End.Track = Second.Data.SegmentId;
+		return true;
+	});
 	Edit.Changed();
-	const TPair<FRailwayTrackEnd, FRailwayTrackEnd> Joint(FRailwayTrackEnd{TrackId, ERailwayTrackEnd::End}, FRailwayTrackEnd{Second.Data.SegmentId, ERailwayTrackEnd::Start});
+	const TPair<FRailwayJointEnd, FRailwayJointEnd> Joint(FRailwayTrackEnd{TrackId, ERailwayTrackEnd::End}, FRailwayTrackEnd{Second.Data.SegmentId, ERailwayTrackEnd::Start});
 	Error = WhyNotConnected(Joint.Key, Joint.Value);
 	if (!Error.IsEmpty()) return false;
-	ConnectEnds({Joint});
+	Edit.Join({Joint});
 	if (!Edit.Finish(Error)) return false;
 	if (OutSecond) *OutSecond = Second.Data.SegmentId;
 	OnStationsChanged.Broadcast({{TrackId, TrackId, ToArray(Cut.FirstMap)}, {TrackId, Second.Data.SegmentId, ToArray(Cut.SecondMap)}});
@@ -216,19 +197,21 @@ FRailwayJoinPlan URailwayTrackEditing::PlanJoin(FName Kept, FName Added)
 	for (const auto X : {ERailwayTrackEnd::End, ERailwayTrackEnd::Start})
 		for (const auto Y : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End})
 		{
-			const auto* C = ConnectionAt({Kept, X});
+			const auto* C = JointAt({Kept, X});
 			const auto P = A->EndAt(X), Q = B->EndAt(Y);
-			const double Distance = C && C->Has(Added, Y) ? -1 : FMath::Sqrt(FMath::Square(Length(P.Position - Q.Position)) + FMath::Square(P.Elevation - Q.Elevation));
+			const double Distance = C && C->Partner == FRailwayJointEnd(Added, Y) ? -1 : FMath::Sqrt(FMath::Square(Length(P.Position - Q.Position)) + FMath::Square(P.Elevation - Q.Elevation));
 			if (Distance >= Least) continue;
 			Least = Distance;
 			EndA = X;
 			EndB = Y;
 		}
+	for (const auto& [Track, End] : {MakeTuple(Kept, EndA), MakeTuple(Added, EndB)})
+		if (const FText Why = WhyNotClear({Track, End}); !Why.IsEmpty()) Plan.Problems.Add(Why);
 	Plan.bReverse = EndA == EndB;
 	Plan.bAddedFirst = EndA == ERailwayTrackEnd::Start;
 	for (const auto& [Track, End, Other, OtherSide] : {MakeTuple(Kept, EndA, Added, EndB), MakeTuple(Added, EndB, Kept, EndA)})
-		if (const auto* C = ConnectionAt({Track, End}); C && !C->Has(Other, OtherSide))
-			Plan.Problems.Add(FText::Format(LOCTEXT("JoinUsedEnd", "The end of '{0}' is connected with a third track."), NameOfTrack(Find(Track))));
+		if (const auto* C = JointAt({Track, End}); C && !(C->Partner == FRailwayJointEnd(Other, OtherSide)))
+			Plan.Problems.Add(FText::Format(C->Partner.IsPort() ? LOCTEXT("JoinTurnout", "The end of '{0}' is connected with a turnout.") : LOCTEXT("JoinUsedEnd", "The end of '{0}' is connected with a third track."), NameOfTrack(Find(Track))));
 	const auto *StoredA = A->Stored(), *StoredB = B->Stored();
 	if (StoredA->VisualAt(EndA) != StoredB->VisualAt(EndB)) Plan.Notes.Add(LOCTEXT("JoinVisual", "Both parts keep their construction, so it changes at the joint."));
 	if (StoredA->Data.Rule != StoredB->Data.Rule || StoredA->Data.Track != StoredB->Data.Track) Plan.Problems.Add(LOCTEXT("JoinRules", "The tracks refer to different definitions or rules."));
@@ -238,7 +221,7 @@ FRailwayJoinPlan URailwayTrackEditing::PlanJoin(FName Kept, FName Added)
 	if (Plan.bReverse)
 	{
 		const auto Turned = Railway::Edit::Reverse(DescB, *B->Track);
-		TrackB = Turned.IsValid() ? BuildDesc(Turned.Track) : nullptr;
+		TrackB = Turned.IsValid() ? Build(Turned.Track) : nullptr;
 		if (!TrackB)
 		{
 			Plan.Problems.Add(LOCTEXT("JoinTurn", "The second track cannot be turned around."));
@@ -270,10 +253,10 @@ bool URailwayTrackEditing::Join(FName Kept, FName Added, FText& Error)
 		return false;
 	}
 	FEdit Edit(*this, LOCTEXT("JoinUndo", "Join Tracks"));
-	for (const auto& Any : Assets())
-		if (Any.IsValid()) Edit.Touch(Any.Get());
 	const auto *A = Find(Kept), *B = Find(Added);
 	auto *AssetA = A->Asset.Get(), *AssetB = B->Asset.Get();
+	Edit.Touch(AssetA);
+	Edit.Touch(AssetB);
 	FRailwayStoredTrack Old = *AssetB->FindTrack(Added);
 	if (Plan.bReverse)
 	{
@@ -281,19 +264,13 @@ bool URailwayTrackEditing::Join(FName Kept, FName Added, FText& Error)
 		Algo::Reverse(Old.Sections);
 	}
 	// Connections of the other ends go along; the one in the middle disappears.
-	const ERailwayTrackEnd Joint = Plan.bAddedFirst ? ERailwayTrackEnd::Start : ERailwayTrackEnd::End, AddedJoint = Plan.bReverse ? Joint : OtherEnd(Joint);
-	for (const auto& Any : Assets())
+	const ERailwayTrackEnd Joint = Plan.bAddedFirst ? ERailwayTrackEnd::Start : ERailwayTrackEnd::End, AddedJoint = Plan.bReverse ? Joint : Other(Joint);
+	Edit.MoveEnds([&](FRailwayJointEnd& End)
 	{
-		if (!Any.IsValid()) continue;
-		Any->Connections.RemoveAll([&](const auto& C) { return C.Has(Kept, Joint) && C.Has(Added, AddedJoint); });
-		for (auto& C : Any->Connections)
-			for (const auto& [Track, End] : {MakeTuple(&C.TrackA, &C.EndA), MakeTuple(&C.TrackB, &C.EndB)})
-				if (*Track == Added)
-				{
-					*Track = Kept;
-					*End = Joint; // the joined track ends there now
-				}
-	}
+		if (End == FRailwayJointEnd(Kept, Joint) || End == FRailwayJointEnd(Added, AddedJoint)) return false;
+		if (End.Track == Added) End = {Kept, Joint}; // the joined track ends there now
+		return true;
+	});
 	auto& Stored = *AssetA->FindTrack(Kept);
 	const FRailwayStoredTrack OldKept = Stored;
 	RailwayTrackVisuals::Carry({{OldKept, A->Track->GetHorizontalLength(), Plan.KeptMap}, {Old, B->Track->GetHorizontalLength(), Plan.AddedMap}}, Stored, Railway::Edit::LengthOf(Plan.Join.Track), Edit.Notes);
@@ -309,11 +286,11 @@ bool URailwayTrackEditing::Join(FName Kept, FName Added, FText& Error)
 	Edit.Changed();
 	// The added track may have moved by some micrometres. That must not open its other connection.
 	for (const auto End : {ERailwayTrackEnd::Start, ERailwayTrackEnd::End})
-		if (const auto* C = ConnectionAt({Kept, End}))
+		if (const auto* C = JointAt({Kept, End}))
 		{
-			const auto *X = Find(C->TrackA), *Y = Find(C->TrackB);
-			if (!X || !Y || !X->Track || !Y->Track) continue;
-			if (Error = WhyNotFitting(X->Leaving(C->EndA), Y->Leaving(C->EndB), X->Data.GaugeMeters, Y->Data.GaugeMeters); !Error.IsEmpty()) return false;
+			const auto X = LookAt({Kept, End}), Y = LookAt(C->Partner);
+			if (!X || !Y) continue;
+			if (Error = WhyNotMeeting(*X, *Y); !Error.IsEmpty()) return false;
 		}
 	if (!Edit.Finish(Error)) return false;
 	OnStationsChanged.Broadcast({{Kept, Kept, ToArray(Plan.KeptMap)}, {Added, Kept, ToArray(Plan.AddedMap)}});
@@ -325,8 +302,6 @@ bool URailwayTrackEditing::Reverse(const TArray<FName>& TrackIds, FText& Error)
 	if (!CanChange(Error)) return false;
 	TArray<FRailwayStationChange> Moved;
 	FEdit Edit(*this, LOCTEXT("ReverseUndo", "Reverse Track"));
-	for (const auto& Any : Assets())
-		if (Any.IsValid()) Edit.Touch(Any.Get());
 	for (const FName Id : TSet<FName>(TrackIds)) // turning a track twice would mix up its sections
 	{
 		const auto* View = Find(Id);
@@ -340,17 +315,17 @@ bool URailwayTrackEditing::Reverse(const TArray<FName>& TrackIds, FText& Error)
 		const auto Turned = Railway::Edit::Reverse(Desc, *View->Track);
 		Error = RailwayTrackText::Errors(Turned.Issues);
 		if (!Turned.IsValid()) return false;
+		Edit.Touch(View->Asset.Get());
 		auto& Stored = *View->Asset->FindTrack(Id);
 		const FRailwayStoredTrack Old = Stored;
 		RailwayTrackVisuals::Carry({{Old, View->Track->GetHorizontalLength(), Turned.Map}}, Stored, Railway::Edit::LengthOf(Turned.Track), Edit.Notes);
-		TurnStored(Stored, Turned.Track);
-		for (const auto& Any : Assets())
-			if (Any.IsValid())
-				for (auto& C : Any->Connections)
-				{
-					if (C.TrackA == Id) C.EndA = OtherEnd(C.EndA);
-					if (C.TrackB == Id) C.EndB = OtherEnd(C.EndB);
-				}
+		Turn(Stored, Turned.Track);
+		// A turnout is not turned with its neighbour: only the name of the end changes.
+		Edit.MoveEnds([&](FRailwayJointEnd& End)
+		{
+			if (!End.IsPort() && End.Track == Id) End.End = Other(End.End);
+			return true;
+		});
 		Moved.Add({Id, Id, ToArray(Turned.Map)});
 	}
 	if (Moved.IsEmpty())

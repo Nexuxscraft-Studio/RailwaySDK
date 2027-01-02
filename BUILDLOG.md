@@ -922,7 +922,22 @@ NOT RUN: Shipping, cook, package, D3D12, editor window, performance, the other h
 See [implementation and tests](Docs/RailwayTurnouts/BUILD007_03_IMPLEMENTATION.md), [both reviews](Docs/RailwayTurnouts/REVIEWS/BUILD007_03_REVIEW.md).
 2026-12-31: the owner confirmed eight decisions. Second review by the agent `railway-qa` (Claude, read-only): no blocker, nothing high. Four faults in the code, one message and the documentation corrected; new tests failed before and pass now. Repeated on the final code: editor compiled, NullRHI 61 of 61 and 95 of 95, TurnoutCore 29 of 29, TrackCore 0 failures. Review by Codex of `7e33a81`: one high and four medium findings, no merge of that state. All confirmed and corrected with tests that failed before: files of a newer SDK can no longer be overwritten, and four gaps in the checks are closed. Final code: editor compiled, NullRHI 65 of 65 and 95 of 95. Codex has not examined the corrections.
 Found on the way: three tests `Railway.Editor.Wizard.*` fail because a file is in use; they fail on `197986b` too.
-Status: draft pull request, waits for the owner's approval. 007.4 is not started.
+Status: merged (PR 58, `5db39e0`).
+
+## Build 007.4 — connection of turnouts with track
+
+Branch `feature/build007-04-track-integration` from `master` at `5db39e0` (007.3 merged, PR 58). Date: 2026-12-31. All dimensions are synthetic.
+
+- The four conditions of 007.3: one question for joints of ends and ports; unreadable geometry blocks changes; old undo steps that would damage turnouts are taken back; time of the checks measured, search for joints no longer quadratic.
+- `CutInterval`; inserting and removing a turnout as one undo step each, with a plan that changes nothing and is refused when it is outdated.
+- Split, Join, Reverse, Delete, Apply, Connect, Disconnect and laying work beside turnouts. The lock of all routes with turnouts is replaced by checks of each change.
+- No picture, no tool, no moving of placed turnouts. The saved format is unchanged.
+
+Checks: `RailwaySDKEditor Win64 Development` compiled with `-DisableAdaptiveUnity`; `Scripts/Test-TrackCore.ps1` 0 failures; `Scripts/Test-TurnoutCore.ps1` 29 of 29; NullRHI: new tests 10 of 10, regression 34 of 34, 38 of 38, 95 of 95 and 14 of 14; group with saved assets 9 of 10, `Profile.FlatTerrain` failed once when removing its test files and passed alone (cause not proven); Wizard 9 of 9 in one run. Three Wizard tests failed on earlier bases; nothing was changed there, so this deviation stays open.
+NOT RUN: Shipping, cook, package, D3D12, editor window, the other historic regression tests.
+See [implementation and tests](Docs/RailwayTurnouts/BUILD007_04_IMPLEMENTATION.md), [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_REVIEW.md).
+2027-01-01: review by [Codex](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CODEX_REVIEW.md) of `e2c3bcf`: five high, two medium and two low findings, no merge of that state. All nine confirmed and [corrected](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CORRECTIONS.md); tests written first failed on the old code for H1–H5, M1 and M2. Final code: editor compiled; NullRHI 36 of 36, 38 of 38, 95 of 95, 41 of 41, 10 of 10 and 14 of 14; TurnoutCore 29 of 29, TrackCore 0 failures; group with saved terrain 9 of 10. Three terrain tests fail now and then, two of them on 007.3 too; cause unknown. No D3D12 run. Codex has not examined the corrections.
+Status: merged (PR 59); see the entries of 2027-01-02 below.
 
 ## Status correction and development platform update (2027-01-02)
 
@@ -931,6 +946,26 @@ GitHub master at `5db39e0`: 007.3 merged via PR #58 after the independent Codex 
 Owner switched the primary development machine to native Kubuntu 26.04 LTS, UE 5.9.0, Clang 20.1.8 and AMDGPU/RADV. Windows remains a supported target. The owner reported a successful native Linux Development Editor build after three small source fixes (FKey const reference, two explicit int64 format arguments and a unique ETrackHandleKind alias), an incremental build of 8/8 actions in 49.90 s, editor launch, opening an existing level, terrain and track rendering, interactive track laying and rejection of an invalid segment in the tested case. The exact local commit and logs were not supplied. These are owner-reported checks, not new runs on this PR.
 
 This maintenance change reproduces those three source edits and updates the shared development instructions and status documents; no feature build number, schema, runtime architecture or Windows support is changed. Full Linux automation, Linux Shipping/cook/package, post-change Windows regression, and a validated Linux GPU test wrapper remain open. NOT RUN on this PR: Unreal compilation, automation, editor, GPU, Shipping, cook or packaging. See [development setup](Docs/DEVELOPMENT_SETUP.md).
+
+## Build 007.4 — second review and first Linux run (2027-01-02)
+
+Codex [re-reviewed](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CODEX_NACHREVIEW.md) `ca82238`: NO-GO with two high (N1, N2) and three medium findings (N3–N5). Corrections on branch `feature/build007-04-linux`, with `master` at `168f1ae` merged; see the [answer](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CORRECTIONS_2.md).
+
+- N1–N5 corrected. Delete, Split, Join and Reverse no longer record files they do not change, because their undo removed later work in those files.
+- Two product faults found by the first Linux run: a crash when the selection changes while a range is set, and a damaged file that no longer blocked changes after an attempt to load it. Three tests adapted to Linux.
+
+Checks: `RailwaySDKEditor Linux Development` compiled; NullRHI 268 of 268 in eight groups (one test in two of them), without the Wizard; TrackCore 0 failures, TurnoutCore 29 of 29 with g++.
+NOT RUN: Windows with these changes, Wizard, GPU, undo by hand in the editor window, Shipping, cook, package.
+Status: the NO-GO stands until the corrections are reviewed independently. 007.5 is not started.
+
+## Build 007.4 — third review (2027-01-02)
+
+Static review of `072c937`: one high (N6) and one medium finding (N7), merge to be held. Both confirmed by tests that failed first, and [corrected](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CORRECTIONS_3.md): undo and redo also check files of a route that are not in memory, and content folders without access rights block changes. Three related gaps closed.
+
+Checks: `RailwaySDKEditor Linux Development` compiled; NullRHI 281 of 281 in eight groups (one test in two of them), without the Wizard.
+NOT RUN: Windows, Wizard, GPU, undo by hand in the editor window, Shipping, cook, package.
+Final [review](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CODEX_REVIEW_4.md) of `66dbf0b` by Codex: GO, 14 of 14 tests run independently. The owner confirmed TI-O2, TI-O3 and E1–E5, does not require Windows for this approval, and approved the merge.
+Status: merged (PR 59). The NOT RUN list stays open. 007.5 is not started.
 
 ## Linux PROJ follow-up to PR #60 (2027-01-02)
 

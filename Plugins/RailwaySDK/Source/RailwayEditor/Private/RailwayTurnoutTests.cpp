@@ -13,62 +13,31 @@
 
 namespace RailwayTurnoutTest
 {
-/** Folder that is mounted for the duration of a test. */
-struct FFiles
-{
-	FAutomationTestBase& Test;
-	FString Folder, Mount;
-	TArray<TStrongObjectPtr<UPackage>> Loaded;
-
-	explicit FFiles(FAutomationTestBase& InTest) : Test(InTest)
-	{
-		const FString Id = FGuid::NewGuid().ToString();
-		Folder = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / TEXT("RailwayTurnoutFiles") / Id) + TEXT("/");
-		Mount = TEXT("/RailwayTurnoutFiles_") + Id + TEXT("/");
-		FPackageName::RegisterMountPoint(Mount, Folder);
-	}
-	~FFiles()
-	{
-		for (const auto& Package : Loaded) ResetLoaders(Package.Get());
-		FPackageName::UnRegisterMountPoint(Mount, Folder);
-		IFileManager::Get().DeleteDirectory(*Folder, false, true);
-	}
-	FString File(const TCHAR* Name) const { return Folder / Name + TEXT(".uasset"); }
-	/** The only asset of a file. */
-	template<class T>
-	T* Load(const TCHAR* Name)
-	{
-		UPackage* Package = LoadPackage(nullptr, *(Mount + Name), LOAD_None);
-		if (!Test.TestNotNull(FString(Name) + TEXT(" loads"), Package)) return nullptr;
-		Loaded.Emplace(Package);
-		T* Asset = nullptr;
-		ForEachObjectWithPackage(Package, [&](UObject* Object) { Asset = Cast<T>(Object); return !Asset; }, EGetObjectsFlags::None);
-		Test.TestNotNull(FString(Name) + TEXT(" has the asset"), Asset);
-		return Asset;
-	}
-	template<class T>
-	T* LoadCopy(const FString& Source, const TCHAR* Name)
-	{
-		return Test.TestTrue(TEXT("Copy the file (Git LFS content must be present)"), IFileManager::Get().Copy(*File(Name), *Source) == COPY_OK) ? Load<T>(Name) : nullptr;
-	}
-	/** Under another name, so that loading makes a new object. */
-	bool Save(UObject* Asset, const TCHAR* Name)
-	{
-		FSavePackageArgs Args;
-		Args.TopLevelFlags = RF_Public | RF_Standalone;
-		return Test.TestTrue(TEXT("Save"), UPackage::SavePackage(Asset->GetPackage(), nullptr, *File(Name), Args));
-	}
-};
-
 FString Fixture(const TCHAR* Name) { return IPluginManager::Get().FindPlugin(TEXT("RailwaySDK"))->GetBaseDir() / TEXT("Tests") / Name; }
 
-FRailwayStoredTurnout Make(FAutomationTestBase& Test, const URailwayTurnoutDefinition& D, ERailwayTurnoutHand Hand, const FTurnoutPlace& Place)
+}
+
+namespace
 {
-	FRailwayStoredTurnout T;
-	FRailwayFindings F;
-	Test.TestTrue(TEXT("Make a turnout"), MakeStoredTurnout(D, Hand, Place, T, F));
-	for (const auto& I : F.Items) Test.AddInfo(I.Message.ToString());
-	return T;
+/** Stored values must be equal bit by bit everywhere. Evaluated ones were written on Windows, and sin and cos of other systems may round the last bit differently. */
+bool IsSameEvaluation(const FString& A, const FString& B)
+{
+#if PLATFORM_WINDOWS
+	return false;
+#else
+	FString NameA, NameB, BitsA, BitsB;
+	if (!A.StartsWith(TEXT("Evaluated ")) || !A.Split(TEXT("="), &NameA, &BitsA) || !B.Split(TEXT("="), &NameB, &BitsB) || NameA != NameB) return false;
+	TArray<FString> X, Y;
+	BitsA.ParseIntoArray(X, TEXT(" "));
+	BitsB.ParseIntoArray(Y, TEXT(" "));
+	if (X.Num() != 6 || Y.Num() != 6) return false;
+	for (int32 I = 0; I < 6; ++I)
+	{
+		const uint64 P = FCString::Strtoui64(*X[I], nullptr, 16), Q = FCString::Strtoui64(*Y[I], nullptr, 16);
+		if ((P > Q ? P - Q : Q - P) > 1) return false;
+	}
+	return true;
+#endif
 }
 }
 
@@ -93,7 +62,7 @@ bool FRailwayTurnoutOldTracksTest::RunTest(const FString&)
 	TestTrue(TEXT("No turnouts"), Now.Remove(TEXT("Turnouts.Num=0")) == 1 && Now.Remove(TEXT("TurnoutConnections.Num=0")) == 1);
 	TestEqual(TEXT("Number of values"), Now.Num(), Expected.Num());
 	for (int32 I = 0; I < FMath::Min(Now.Num(), Expected.Num()); ++I)
-		if (Now[I] != Expected[I]) AddError(FString::Printf(TEXT("Changed: %s, before %s"), *Now[I], *Expected[I]));
+		if (Now[I] != Expected[I] && !IsSameEvaluation(Now[I], Expected[I])) AddError(FString::Printf(TEXT("Changed: %s, before %s"), *Now[I], *Expected[I]));
 	TArray<FText> Errors;
 	TestTrue(TEXT("Valid"), Asset->Validate(Errors));
 	for (const auto& E : Errors) AddError(E.ToString());
@@ -746,60 +715,6 @@ bool FRailwayTurnoutFilesTest::RunTest(const FString&)
 	auto* FutureTurnout = Files.Load<URailwayTurnoutDefinition>(TEXT("FutureTurnout"));
 	TestTrue(TEXT("Definition: version stays, nothing is migrated"), FutureTurnout && FutureTurnout->SchemaVersion == 3 && FutureTurnout->GaugeMeters == 1 && Rejects(*FutureTurnout, TEXT("SchemaVersion")));
 	if (FutureTurnout) NotWritten(FutureTurnout, TEXT("FutureTurnout"));
-	return true;
-}
-
-/** Until Build 007.4 no tool may change a route with turnouts, because the tools do not know the joints at ports. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRailwayTurnoutGuardTest, "Railway.Editor.Turnouts.Guard", RailwayTrackTest::TestFlags)
-bool FRailwayTurnoutGuardTest::RunTest(const FString&)
-{
-	using namespace RailwayTurnoutTest;
-	FBench Bench(*this);
-	const TStrongObjectPtr<URailwayTurnoutDefinition> D(MakeDefinition());
-	const TStrongObjectPtr<URailwayTrackGeometryDefinition> Asset(MakeAsset(Bench.Test.Route.Get())), Plain(MakeAsset(Bench.Test.Route.Get()));
-	AddConnectedTurnout(*this, *Asset, *D, ERailwayTurnoutHand::Right, MakePlace());
-	auto Place = MakePlace(0);
-	Place.PositionMeters = {500, 500};
-	const auto Free = Make(*this, *D, ERailwayTurnoutHand::Right, Place);
-	const FName Other = AddTrackAt(*Plain, PortStates(Free, RailwayTurnoutNames::Through)[0]);
-	URailwayEditorSubsystem::Get()->Refresh();
-	Editing().Reread();
-	TestEqual(TEXT("Tracks are shown"), Editing().Tracks().Num(), 4);
-	const auto Before = Describe(*Asset), PlainBefore = Describe(*Plain);
-	const FName Track = Asset->Tracks[0].Data.SegmentId;
-	const int32 Steps = UndoSteps();
-	FText Why;
-	TestTrue(TEXT("Refused with a reason"), !Editing().CanEdit(Why) && Why.ToString().Contains(TEXT("turnouts")));
-	// Every function that changes tracks, also for the asset without turnouts.
-	const auto Refused = [&](const TCHAR* What, TFunctionRef<bool(FText&)> Change)
-	{
-		FText Reason;
-		TestTrue(What, !Change(Reason) && Reason.ToString().Contains(TEXT("turnouts")));
-	};
-	for (const FName Id : {Track, Other})
-	{
-		const FRailwaySelectionItem Item{RailwaySelection::Track, Id.ToString()};
-		Refused(TEXT("Split"), [&](FText& E) { return Editing().Split(Id, 10, E); });
-		Refused(TEXT("Delete"), [&](FText& E) { return Editing().Delete({Item}, E); });
-		Refused(TEXT("Connect"), [&](FText& E) { return Editing().Connect({{FRailwayTrackEnd{Track, ERailwayTrackEnd::End}, FRailwayTrackEnd{Other, ERailwayTrackEnd::End}}}, E); });
-		Refused(TEXT("Disconnect"), [&](FText& E) { return Editing().Disconnect({Id}, E); });
-		Refused(TEXT("Join"), [&](FText& E) { return Editing().Join(Id, Id == Track ? Other : Track, E); });
-		Refused(TEXT("Reverse"), [&](FText& E) { return Editing().Reverse({Id}, E); });
-		Refused(TEXT("Create section"), [&](FText& E) { return Editing().CreateSection({Item}, INVTEXT("Section"), E); });
-		Refused(TEXT("Remove sections"), [&](FText& E) { return Editing().RemoveSections({Item}, E); });
-		Refused(TEXT("Name"), [&](FText& E) { return Editing().SetName(Item, INVTEXT("Name"), E); });
-		Refused(TEXT("Look"), [&](FText& E) { return Editing().SetVisual({Id}, {}, E); });
-		Refused(TEXT("Look of a part"), [&](FText& E) { return Editing().SetVisualRange(Id, 5, 10, {}, E); });
-		Refused(TEXT("Transition"), [&](FText& E) { return Editing().SetVisualBlend(Id, 0, 1, E); });
-	}
-	Refused(TEXT("New geometry"), [&](FText& E) { return Editing().Apply({}, INVTEXT("Test"), E); });
-	FRailwayTrackCommit Commit;
-	Refused(TEXT("New track"), [&](FText& E) { return Editing().Commit(Commit, E); });
-	TestTrue(TEXT("Nothing changed"), Describe(*Asset) == Before && Describe(*Plain) == PlainBefore && UndoSteps() == Steps);
-	// Without turnouts it works at once.
-	Asset->Turnouts.Reset();
-	Asset->TurnoutConnections.Reset();
-	TestTrue(TEXT("Allowed again: ") + Why.ToString(), Editing().CanEdit(Why) && Editing().Split(Other, 10, Why));
 	return true;
 }
 

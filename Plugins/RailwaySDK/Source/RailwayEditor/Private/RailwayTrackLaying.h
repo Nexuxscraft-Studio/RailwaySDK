@@ -17,7 +17,7 @@ struct FRailwayLayPreview
 	struct FCurve { TArray<FVector> Centre, Left, Right; };
 	TArray<FCurve> Curves; // route-local metres
 	FVector From = FVector::ZeroVector, To = FVector::ZeroVector; // shown if there is no part
-	TOptional<FRailwayTrackEnd> Snap; // the end that the mouse holds
+	TOptional<FRailwayJointEnd> Snap; // the end or port that the mouse holds
 	TArray<FText> Snaps; // active snaps in words
 	bool bHeight = true; // the height of From is known
 	TArray<FRailwayLayMessage> Messages;
@@ -60,7 +60,7 @@ public:
 	void AdjustElevation(double Steps);
 
 	/** Ends that fit and wait for a confirmation in Manual Connect. */
-	const TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>>& Offered() const { return Pairs; }
+	const FRailwayJointPairs& Offered() const { return Pairs; }
 	bool ConnectOffered(FText& Error);
 
 	/** Lines for the panel: name and value of the preview. */
@@ -81,18 +81,19 @@ private:
 	void PreviewSegment();
 	void Explain(const Railway::Edit::FIssue& Issue);
 	bool StartAt(FRailwayLayPreview& Out, TArray<FLine>& OutLines, bool& bOutDirection, bool& bOutGrade, bool bAdopt, const Railway::Edit::FEnd* Fixed = nullptr);
+	/** Name of what is connected with this end. */
+	FText PartnerOf(const FRailwayJointEnd& End) const;
 	/** Local height for a place from the settings, not from an end. */
 	bool HeightAt(const FVector2D& Plan, double& Z, FRailwayLayPreview& Out) const;
 	bool GaugeOf(Railway::Track::FTrackGaugeDesc& Out, FRailwayLayPreview& Say) const;
 	void FindTarget();
 	void AfterCommit();
 	TArray<double> Offsets() const;
-	FText NameOf(FName Track) const;
 
 	URailwayTrackEditing& Editing;
 	TArray<FLine> Lines; // empty: waiting for a start
 	bool bHasDirection = false, bHasGrade = false;
-	TOptional<FRailwayTrackEnd> StartedAt;
+	TOptional<FRailwayJointEnd> StartedAt;
 	FGuid Group;
 	Railway::Track::FTrackGaugeDesc Gauge;
 	double GaugeSetting = 0; // of the settings when the track was started
@@ -100,10 +101,10 @@ private:
 
 	TOptional<FRay> Ray;
 	TOptional<FVector2D> Plan; // under the mouse, before snapping
-	TOptional<FRailwayTrackEnd> Held;
+	TOptional<FRailwayJointEnd> Held;
 	int32 HeldOf = 0; // ends that were close enough
 	FRailwayLayPreview Now;
-	TArray<TPair<FRailwayTrackEnd, FRailwayTrackEnd>> Pairs;
+	FRailwayJointPairs Pairs;
 	FDelegateHandle Tracks, Settings;
 	FText Notice;
 	bool bBusy = false;

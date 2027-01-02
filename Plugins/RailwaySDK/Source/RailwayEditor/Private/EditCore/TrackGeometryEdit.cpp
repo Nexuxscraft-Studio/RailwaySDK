@@ -872,20 +872,19 @@ FTrackAlignmentDesc CutOut(const FTrackAlignmentDesc& Desc, const FTrackAlignmen
 	return D;
 }
 
-FSplit Split(const FTrackAlignmentDesc& Input, const FTrackAlignment& Track, double Station, const FNewId& NewId)
+namespace
 {
-	FSplit R;
-	FTrackAlignmentDesc Desc = Input;
-	Tidy(Desc);
-	const auto Bad = [&](EChange Code, double Value = 0) { R.Issues.push_back({Code, true, Station, Value, K_ShortestElement}); return R; };
-	const auto At = ElementBorders(Desc);
+/** Whether a tidy track can be cut here. A station that touches a border is moved onto it; otherwise bInside: an element is cut. */
+bool CheckCut(const FTrackAlignmentDesc& Desc, std::span<const double> At, double& Station, bool& bInside, std::vector<FChangeIssue>& Issues)
+{
+	const auto Bad = [&](EChange Code, double Value = 0) { Issues.push_back({Code, true, Station, Value, K_ShortestElement}); return false; };
 	const double Total = At.back();
 	if (!std::isfinite(Station) || Station < -K_SamePlace || Station > Total + K_SamePlace) return Bad(EChange::OutOfTrack);
 	if (Station < K_ShortestElement || Station > Total - K_ShortestElement) return Bad(EChange::AtTrackEnd);
 	const double Border = Nearest(At, Station);
-	R.bInside = std::abs(Border - Station) > K_SamePlace;
-	if (R.bInside && std::abs(Border - Station) < K_ShortestElement) return Bad(EChange::NextToBorder, Border);
-	if (!R.bInside) Station = Border;
+	bInside = std::abs(Border - Station) > K_SamePlace;
+	if (bInside && std::abs(Border - Station) < K_ShortestElement) return Bad(EChange::NextToBorder, Border);
+	if (!bInside) Station = Border;
 	// A short rest of a vertical curve or ramp could not be built, and Settle would have to change the heights.
 	const auto TooClose = [&](double Edge) { return std::abs(Edge - Station) > K_SamePlace && std::abs(Edge - Station) < K_Close; };
 	for (const auto& P : Desc.Profile)
@@ -894,6 +893,18 @@ FSplit Split(const FTrackAlignmentDesc& Input, const FTrackAlignment& Track, dou
 				if (TooClose(Edge)) return Bad(EChange::NextToPoint, Edge);
 	for (const auto& C : Desc.Cant)
 		if (TooClose(C.Station)) return Bad(EChange::NextToPoint, C.Station);
+	return true;
+}
+}
+
+FSplit Split(const FTrackAlignmentDesc& Input, const FTrackAlignment& Track, double Station, const FNewId& NewId)
+{
+	FSplit R;
+	FTrackAlignmentDesc Desc = Input;
+	Tidy(Desc);
+	const auto At = ElementBorders(Desc);
+	const double Total = At.back();
+	if (!CheckCut(Desc, At, Station, R.bInside, R.Issues)) return R;
 
 	R.Station = Station;
 	R.First = CutOut(Desc, Track, 0, Station, &R.Issues);
@@ -904,6 +915,123 @@ FSplit Split(const FTrackAlignmentDesc& Input, const FTrackAlignment& Track, dou
 	if (R.bInside) R.Second.Horizontal.front().Id = NewId();
 	R.FirstMap = {{0, Station, 0, R.First.Profile.back().Station}};
 	R.SecondMap = {{Station, Total, 0, R.Second.Profile.back().Station}};
+	return R;
+}
+
+bool FIntervalCut::IsValid() const
+{
+	return std::none_of(Issues.begin(), Issues.end(), [](const auto& I) { return I.bError; });
+}
+
+FIntervalCut CutInterval(const FTrackAlignmentDesc& Input, const FTrackAlignment& Track, double From, double To, const FNewId& NewId)
+{
+	FIntervalCut R;
+	FTrackAlignmentDesc Desc = Input;
+	Tidy(Desc);
+	const auto At = ElementBorders(Desc);
+	const double Total = At.back();
+	const bool bStart = std::abs(From) <= K_SamePlace, bEnd = std::abs(To - Total) <= K_SamePlace;
+	bool bCutFrom = false, bCutTo = false;
+	if (bStart) From = 0;
+	else if (!CheckCut(Desc, At, From, bCutFrom, R.Issues)) return R;
+	if (bEnd) To = Total;
+	else if (!CheckCut(Desc, At, To, bCutTo, R.Issues)) return R;
+	if (!(To - From >= K_ShortestElement))
+	{
+		R.Issues.push_back({EChange::TooShort, true, From, To - From, K_ShortestElement});
+		return R;
+	}
+	R.From = From;
+	R.To = To;
+	const auto KeepStart = [&Desc](FTrackAlignmentDesc& Part)
+	{
+		Part.StartPosition = Desc.StartPosition; // not evaluated, so that every bit stays
+		Part.StartHeading = Desc.StartHeading;
+	};
+	const auto Map = [](const FTrackAlignmentDesc& Part, double S0, double S1) { return std::vector<FStationPiece>{{S0, S1, 0, Part.Profile.back().Station}}; };
+	R.Inside = CutOut(Desc, Track, From, To, &R.Issues);
+	R.InsideMap = Map(R.Inside, From, To);
+	if (bStart) KeepStart(R.Inside);
+	else
+	{
+		R.Before = CutOut(Desc, Track, 0, From, &R.Issues);
+		KeepStart(*R.Before);
+		R.BeforeMap = Map(*R.Before, 0, From);
+	}
+	if (!bEnd)
+	{
+		R.After = CutOut(Desc, Track, To, Total, &R.Issues);
+		R.AfterMap = Map(*R.After, To, Total);
+	}
+	const bool bSame = bCutFrom && bCutTo && R.Inside.Horizontal.size() == 1; // one element in three pieces
+	if (bCutFrom) R.Inside.Horizontal.front().Id = NewId();
+	if (bCutTo && !bSame) R.Inside.Horizontal.back().Id = NewId();
+	if (bSame) R.After->Horizontal.front().Id = NewId();
+	return R;
+}
+
+FChanged Lengthen(const FTrackAlignmentDesc& Track, double AtStart, double AtEnd)
+{
+	FChanged R = Start(Track);
+	auto& D = R.Track;
+	const double Before = LengthOf(D);
+	R.Map = {{0, Before, 0, Before}};
+	if (!std::isfinite(AtStart + AtEnd) || AtStart < 0 || AtEnd < 0) return Fail(R, EChange::NotFinite), R;
+	const auto Check = [&](bool bAtStart)
+	{
+		const auto& E = bAtStart ? D.Horizontal.front() : D.Horizontal.back();
+		const auto &P = D.Profile;
+		const auto &C = D.Cant;
+		const std::size_t N = P.size(), M = C.size();
+		const double Station = bAtStart ? 0 : Before;
+		if (E.Type != EHorizontalElementType::Straight) Fail(R, EChange::Kind, Station);
+		if (bAtStart ? P[1].Station - P[1].VerticalCurveLength / 2 <= K_SamePlace : N > 2 && P[N - 2].Station + P[N - 2].VerticalCurveLength / 2 >= Before - K_SamePlace) Fail(R, EChange::InsideCurve, Station);
+		if (bAtStart ? C[0].Cant != C[1].Cant : C[M - 2].Cant != C[M - 1].Cant) Fail(R, EChange::PointOrder, Station);
+	};
+	if (AtStart > 0) Check(true);
+	if (AtEnd > 0) Check(false);
+	if (!R.IsValid()) return R;
+	if (AtEnd > 0)
+	{
+		const std::size_t N = D.Profile.size();
+		const double G = GradeOf(D.Profile[N - 2], D.Profile[N - 1]);
+		D.Horizontal.back().Length += AtEnd;
+		const double Total = LengthOf(D);
+		D.Profile.back().Elevation += G * (Total - D.Profile.back().Station);
+		D.Profile.back().Station = D.Cant.back().Station = Total;
+	}
+	if (AtStart > 0)
+	{
+		const double G = GradeOf(D.Profile[0], D.Profile[1]);
+		D.Horizontal.front().Length += AtStart;
+		D.StartPosition = D.StartPosition - FTrackVec2{std::cos(D.StartHeading) * AtStart, std::sin(D.StartHeading) * AtStart};
+		D.Profile.front().Elevation -= G * AtStart;
+		for (std::size_t I = 1; I < D.Profile.size(); ++I) D.Profile[I].Station += AtStart;
+		for (std::size_t I = 1; I < D.Cant.size(); ++I) D.Cant[I].Station += AtStart;
+	}
+	Settle(D, &R.Issues);
+	CheckHeights(R);
+	R.Map = {{0, Before, AtStart, AtStart + Before}};
+	return R;
+}
+
+FChanged MergeElements(const FTrackAlignmentDesc& Track, std::size_t Index)
+{
+	FChanged R = Start(Track);
+	auto& E = R.Track.Horizontal;
+	const double L = LengthOf(R.Track);
+	R.Map = {{0, L, 0, L}};
+	if (E.size() < 2 || Index > E.size() - 2) return Fail(R, EChange::OutOfTrack), R;
+	auto &A = E[Index], &B = E[Index + 1];
+	if (A.Type != B.Type || A.Type == EHorizontalElementType::Clothoid || std::abs(A.StartCurvature - B.StartCurvature) > K_SameCurvature) return Fail(R, EChange::Kind), R;
+	if (A.Type == EHorizontalElementType::Arc && std::abs(TurnOf(A) + TurnOf(B)) >= 2 * K_Pi) return Fail(R, EChange::FullCircle), R;
+	// The direction at the end stays exact, also if the curvatures differ in their last digits.
+	const double Turn = TurnOf(A) + TurnOf(B);
+	A.Length += B.Length;
+	if (A.StartCurvature != B.StartCurvature) A.StartCurvature = A.EndCurvature = Turn / A.Length;
+	E.erase(E.begin() + Index + 1);
+	Settle(R.Track, &R.Issues);
+	CheckHeights(R);
 	return R;
 }
 
