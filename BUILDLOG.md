@@ -958,6 +958,14 @@ Checks: `RailwaySDKEditor Linux Development` compiled; NullRHI 268 of 268 in eig
 NOT RUN: Windows with these changes, Wizard, GPU, undo by hand in the editor window, Shipping, cook, package.
 Status: the NO-GO stands until the corrections are reviewed independently. 007.5 is not started.
 
+## Build 007.4 — third review (2027-01-02)
+
+Static review of `072c937`: one high (N6) and one medium finding (N7), merge to be held. Both confirmed by tests that failed first, and [corrected](Docs/RailwayTurnouts/REVIEWS/BUILD007_04_CORRECTIONS_3.md): undo and redo also check files of a route that are not in memory, and content folders without access rights block changes. Three related gaps closed.
+
+Checks: `RailwaySDKEditor Linux Development` compiled; NullRHI 281 of 281 in eight groups (one test in two of them), without the Wizard.
+NOT RUN: Windows, Wizard, GPU, undo by hand in the editor window, Shipping, cook, package.
+Status: waits for an independent review of these corrections and for the owner. 007.5 is not started.
+
 ## Linux PROJ follow-up to PR #60 (2027-01-02)
 
 Based on 5fb6cc4. Linux x64 uses UE's overlay-x64-linux PROJ and SQLite archives and OpenSSL SHA-256 for GCG grids. Win64 retains BCrypt. The first rerun passed CrsRegistry but five Wizard tests failed with shared route IDs. Wizard fixtures now use trailing GUID digits to avoid the shared time prefix. Assertions are unchanged.
